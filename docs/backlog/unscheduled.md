@@ -160,6 +160,7 @@ Deferred from v0.7.6 to keep that sub-version focused on single-playlist prefere
 
 ## Playlist Link Enhancements
 
+- **Open the playlist in Apple Music** (S) — The Weekly Curator runs a workflow and wants to tap a link that opens its playlist on the phone. Today they have to look for it by name. **Decisions**: private stays the default, because a public playlist shows on the user's Apple Music profile and in search, with their name. "Public, with a link" is a choice of the "Create playlist" step, with that sentence beside it. A private playlist says where it is in Music. **Notes**: `isPublic` in the create call and `playParams.globalId` (`apple/API_NOTES.md`, tried 2026-12-27); on a read of an existing playlist, a `globalId` gives the link too. **Open**: whether the link still opens after the user hides the playlist from the profile.
 - ~~**Browse/Search User's Playlists from Connector**~~ → Scheduled as [v0.8.10: Editor Polish — Sub-Flows & Playlist Browse](v0.8.9-0.8.10.md#v0810-editor-polish---sub-flows--playlist-browse)
 - **MIRROR Sync Direction** (L) - True bidirectional sync with conflict detection and resolution UI. Currently only push (canonical→external) and pull (external→canonical) are supported.
 - **Sync History Table** (M) - Full audit trail of all sync operations per link, beyond the current last-sync summary. Browsable in the UI.
