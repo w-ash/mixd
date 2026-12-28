@@ -124,6 +124,20 @@ def _renewal_ended(renewal: asyncio.Task[StoredToken]) -> None:
         )
 
 
+async def finish_renewals(timeout_seconds: float) -> None:
+    """Let the renewals that are out reach their commit, before the process ends.
+
+    For the server's shutdown, when nobody starts a new one any more. It returns at
+    once when none is out.
+    """
+    if not _renewals:
+        return
+    logger.info("Waiting for sign-ins that are being renewed", count=len(_renewals))
+    _, pending = await asyncio.wait(_renewals, timeout=timeout_seconds)
+    if pending:
+        logger.warning("Sign-ins not renewed before the stop", count=len(pending))
+
+
 async def _renew(
     storage: TokenStorage,
     service: str,

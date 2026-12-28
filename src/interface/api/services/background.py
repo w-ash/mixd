@@ -33,8 +33,8 @@ _background_tasks: set[asyncio.Task[None]] = set()
 # `--timeout-graceful-shutdown 30` (Dockerfile CMD) rather than nested inside it:
 # `Server.shutdown()` waits for connections under that timeout, then awaits the
 # lifespan shutdown with no bound of its own. 15s leaves room for the rest of the
-# lifespan teardown (progress unsubscribe, adapter close, MCP manager exit) and
-# still lands near 45s worst case. Stragglers are logged and abandoned — the
+# lifespan teardown, of which the wait for sign-in renewals is the longest part
+# (``SHUTDOWN_RENEWAL_TIMEOUT_SECONDS`` in ``app.py``). Stragglers are logged and abandoned — the
 # process is going away either way.
 SHUTDOWN_DRAIN_TIMEOUT_SECONDS: Final = 15.0
 

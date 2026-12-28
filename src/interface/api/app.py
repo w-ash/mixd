@@ -26,6 +26,12 @@ from src.interface.api.routes.health import router as health_router
 
 logger = get_logger(__name__)
 
+# Fly kills the machine 300 seconds after SIGTERM (`kill_timeout`). Before the wait
+# for renewals, uvicorn's drain can take 30 of them and the background tasks' drain
+# 15. This leaves 15 for the rest of the shutdown. A renewal takes a second or so,
+# and its own time limits end one that hangs.
+SHUTDOWN_RENEWAL_TIMEOUT_SECONDS = 240.0
+
 # Resolve web/dist/ relative to project root (3 levels up from this file)
 _WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 
@@ -207,8 +213,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         # by SHUTDOWN_DRAIN_TIMEOUT_SECONDS, which is *additive* to uvicorn's
         # `--timeout-graceful-shutdown`, not nested inside it: `Server.shutdown()`
         # waits for connections under that timeout and only then awaits the
-        # lifespan shutdown, unbounded. Worst case is 30s + 15s, well inside Fly's
-        # 300s kill_timeout; stragglers are logged and abandoned.
+        # lifespan shutdown, unbounded; stragglers are logged and abandoned.
         from src.interface.api.services.background import (
             SHUTDOWN_DRAIN_TIMEOUT_SECONDS,
             cancel_all_background_tasks,
@@ -228,6 +233,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         for task in startup_tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        # Whoever could ask for a renewal is gone now, and the database still answers.
+        # The service may have ended the old refresh token, so a new one that isn't
+        # stored would sign the user out.
+        from src.infrastructure.connectors._shared.oauth import finish_renewals
+
+        await finish_renewals(SHUTDOWN_RENEWAL_TIMEOUT_SECONDS)
         await manager.unsubscribe(sub_id)
         # Close cached Anthropic clients so their httpx2 pools don't leak on exit.
         from src.infrastructure.chat.anthropic_adapter import aclose_all_adapters
