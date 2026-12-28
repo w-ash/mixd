@@ -10,7 +10,7 @@ table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**105 capabilities: 90 covered, 15 excluded.**
+**107 capabilities: 92 covered, 15 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ table is generated from
 | DuplicateWorkflowUseCase | manage_workflow | covered | — |
 | ExportLikesUseCase | run_sync | covered | — |
 | FavoriteArtistUseCase | favorite_artist | covered | — |
+| FindPlayingTrackUseCase | query_now_playing | covered | — |
 | GetAlbumDetailUseCase | query_library | covered | — |
 | GetArtistDetailUseCase | query_library | covered | — |
 | GetDashboardStatsUseCase | query_stats | covered | — |
@@ -81,6 +82,7 @@ table is generated from
 | ListWorkflowRunsUseCase | query_workflow_history | covered | — |
 | ListWorkflowVersionsUseCase | query_workflow_history | covered | — |
 | ListWorkflowsUseCase | list_user_workflows | covered | — |
+| MarkPlayingSongUseCase | mark_playing_song | covered | — |
 | MergeTagsUseCase | manage_tags | covered | — |
 | MergeTrackAndFetchDetailsUseCase | merge_tracks | covered | — |
 | MergeTracksUseCase | merge_tracks | covered | — |
@@ -170,6 +172,7 @@ chat-only for now — the latter pending the gated Tasks-extension epic.
 | get_tidal_snapshot | read | exposed | Call this to see the user's Tidal favorites as Tidal reports them: the total number of favorited tracks and the most recently added ones (title, artists, date favorited). |
 | query_now_playing | read | exposed | Call this when the user asks about the song that plays right now, or says 'this song'. |
 | steer_playback | control | exposed | Call this only when the user asks to pause, resume, skip, go back or seek. |
+| mark_playing_song | write | exposed | Call this to propose a tag or a rating for the song that plays right now, also when the library doesn't have it yet: the song joins the library with the mark. |
 | code_execution | agentic | chat-only (agentic) | Server-side Python sandbox for batch computation over the user's library. |
 | delegate_analysis | agentic | chat-only (agentic) | Use this when a question needs a genuinely multi-step investigation of the user's library — many lookups across play history, tags, preferences, and playlists whose intermediate results this conversation does not need. |
 | tool_search_tool_bm25 | agentic | chat-only (agentic) | Server-side BM25 search over the deferred tool set. |

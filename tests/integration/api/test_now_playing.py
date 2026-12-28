@@ -1,15 +1,17 @@
-"""What the user plays, over HTTP: read it and steer it.
+"""What the user plays, over HTTP: read it, steer it, mark the song.
 
 Spotify is the only double: its requests end in a transport that the test answers.
 """
 
+import asyncio
 from collections.abc import Callable, Iterator
 import time
 
 import httpx2
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 
+from src.application.use_cases import playing_track
 from src.infrastructure.connectors._shared import http_client
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
@@ -18,7 +20,10 @@ from src.infrastructure.connectors._shared.token_storage import (
 from src.infrastructure.connectors.spotify import player
 from src.infrastructure.persistence.database.db_connection import (
     get_engine,
+    get_session,
 )
+from src.infrastructure.persistence.database.models import metadata
+from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories import token_storage
 from tests.fixtures.tenants import TEST_USER_ID
 from tests.integration.api.conftest import client_for
@@ -420,3 +425,165 @@ class TestSteer:
 
         assert (result["outcome"], result["message"]) == (outcome, message)
         assert spotify.asked == [("POST", "/me/player/next")]
+
+
+_STORED = ("tracks", "connector_tracks", "track_mappings", "track_tags", "albums")
+
+
+async def rows() -> dict[str, int]:
+    """How many rows the user has in each table that a song touches."""
+    counts: dict[str, int] = {}
+    with user_context(TEST_USER_ID):
+        async with get_session() as session:
+            for table in _STORED:
+                count = select(func.count()).select_from(metadata.tables[table])
+                counts[table] = (await session.execute(count)).scalar_one()
+    return counts
+
+
+async def find(client: httpx2.AsyncClient, song_id: str = SONG_ID) -> object:
+    response = await client.get(
+        "/api/v1/now-playing/track", params={"service": "spotify", "song_id": song_id}
+    )
+    assert response.status_code == 200
+    return response.json()["track"]
+
+
+async def mark(
+    client: httpx2.AsyncClient, song_id: str = SONG_ID, **mark: str
+) -> httpx2.Response:
+    return await client.post(
+        "/api/v1/now-playing/track",
+        json={"service": "spotify", "song_id": song_id, **mark},
+    )
+
+
+@pytest.mark.usefixtures("signed_in")
+class TestTheLibrarysTrack:
+    async def test_a_song_that_is_only_shown_is_not_stored(
+        self, client: httpx2.AsyncClient
+    ):
+        _ = await read(client)
+
+        assert await find(client) is None
+        assert await rows() == dict.fromkeys(_STORED, 0)
+
+    async def test_the_first_mark_brings_the_song_in_and_the_second_finds_it(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        first = await mark(client, tag="mood:rainy")
+        spotify.asked.clear()
+        second = await mark(client, preference="star")
+
+        assert (first.status_code, second.status_code) == (200, 200)
+        assert first.json()["tags"] == ["mood:rainy"]
+        assert second.json() == {
+            "id": first.json()["id"],
+            "title": "Airbag",
+            "preference": "star",
+            "tags": ["mood:rainy"],
+        }
+        assert await find(client) == second.json()
+        assert (await rows())["tracks"] == 1
+        # The library knows the id now, so nobody asks Spotify.
+        assert spotify.asked == []
+
+    async def test_a_song_under_another_id_is_the_same_song(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        first = (await mark(client, tag="mood:rainy")).json()
+        reissue = "reissue".ljust(22, "0")
+        spotify.answers["/tracks"] = httpx2.Response(
+            200, json={"tracks": [SONG | {"id": reissue}]}
+        )
+        before = await rows()
+
+        shown = await find(client, reissue)
+        after_the_look = await rows()
+        marked = (await mark(client, reissue, preference="yah")).json()
+
+        assert shown == first
+        assert after_the_look == before
+        assert (marked["id"], marked["tags"]) == (first["id"], ["mood:rainy"])
+        assert (await rows())["tracks"] == 1
+
+    async def test_two_marks_at_once_make_one_track(self, client: httpx2.AsyncClient):
+        tag, rating = await asyncio.gather(
+            mark(client, tag="mood:rainy"), mark(client, preference="star")
+        )
+
+        assert tag.json()["id"] == rating.json()["id"]
+        assert (await rows())["tracks"] == 1
+        track = await find(client)
+        assert isinstance(track, dict)
+        assert (track["tags"], track["preference"]) == (["mood:rainy"], "star")
+
+    async def test_a_mark_that_fails_leaves_no_song_behind(
+        self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        from src.infrastructure.persistence.repositories.track.tags import (
+            TrackTagRepository,
+        )
+
+        async def fail(*_: object, **__: object) -> None:
+            raise RuntimeError("the tag can't be stored")
+
+        monkeypatch.setattr(TrackTagRepository, "add_events", fail)
+
+        with pytest.raises(RuntimeError):
+            _ = await mark(client, tag="mood:rainy")
+
+        assert await rows() == dict.fromkeys(_STORED, 0)
+
+    @pytest.mark.parametrize(
+        ("answer", "status"),
+        [
+            (httpx2.Response(400), 503),
+            (httpx2.Response(200, json={"tracks": [None]}), 404),
+        ],
+        ids=["no answer", "no such song"],
+    )
+    async def test_a_song_that_spotify_says_nothing_about_stores_nothing(
+        self, client: httpx2.AsyncClient, spotify: Spotify, answer: Answer, status: int
+    ):
+        spotify.answers["/tracks"] = answer
+
+        response = await mark(client, tag="mood:rainy")
+
+        assert response.status_code == status
+        assert response.json()["error"]["message"]
+        assert await rows() == dict.fromkeys(_STORED, 0)
+
+    async def test_the_user_does_not_wait_for_every_retry(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        """An import asks Spotify again for a minute; a click can't wait that long."""
+        monkeypatch.setattr(playing_track, "SONG_TIMEOUT_SECONDS", 0.2)
+        spotify.answers["/tracks"] = httpx2.Response(503)
+
+        response = await mark(client, tag="mood:rainy")
+
+        assert response.status_code == 503
+        assert response.json()["error"]["message"] == (
+            "Spotify gave no answer about this song. Try again."
+        )
+        assert spotify.asked == [("GET", "/tracks")]
+
+    async def test_no_transaction_is_open_while_spotify_is_asked(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        in_use: list[int] = []
+
+        def answer() -> httpx2.Response:
+            in_use.append(get_engine().pool.checkedout())
+            return httpx2.Response(200, json={"tracks": [SONG]})
+
+        spotify.answers["/tracks"] = answer
+
+        _ = await find(client)
+        _ = await mark(client, tag="mood:rainy")
+
+        assert in_use == [0, 0]

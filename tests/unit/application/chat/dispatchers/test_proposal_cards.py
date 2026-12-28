@@ -42,6 +42,18 @@ _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-")
 # (tool, input, title, button). "Track …" stands for a generated track title.
 CARDS: list[tuple[str, dict[str, object], str, str]] = [
     (
+        "mark_playing_song",
+        {"tag": "mood:rainy"},
+        "Tag “Airbag” with “mood:rainy”",
+        "Add tag",
+    ),
+    (
+        "mark_playing_song",
+        {"preference": "star"},
+        "Set “Airbag” to star",
+        "Set to star",
+    ),
+    (
         "manage_playlist",
         {"operation": "create", "name": "Focus"},
         "Create playlist “Focus”",

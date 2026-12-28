@@ -11,11 +11,14 @@ from uuid import UUID, uuid5
 import attrs
 import pytest
 
-from src.application.chat.dispatchers import _targets
+from src.application.chat.dispatchers import _targets, now_playing
+from src.application.use_cases.now_playing import GetNowPlayingResult
+from src.domain.entities.playback import Playback, PlayingItem
 from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
 from src.domain.exceptions import NotFoundError
+from src.infrastructure.connectors.discovery import describe_connector
 from tests.fixtures import (
     make_artist,
     make_connector_track,
@@ -184,7 +187,16 @@ def library(monkeypatch: pytest.MonkeyPatch):
     uow.get_connector_playlist_repository().find_seen_names.side_effect = names
     uow.get_playlist_assignment_repository().list_for_ids.side_effect = assignments
 
+    async def plays(user_id: str):
+        asked.add(user_id)
+        title = f"Airbag{HOSTILE}"
+        item = PlayingItem("song", title, ("Radiohead",), song_id="airbag-id")
+        return GetNowPlayingResult(
+            describe_connector("spotify"), "playing", Playback(True, item)
+        )
+
     monkeypatch.setattr(_targets, "execute_use_case", _run)
+    monkeypatch.setattr(now_playing, "run_get_now_playing", plays)
     return asked
 
 

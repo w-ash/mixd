@@ -1213,6 +1213,24 @@ POST   /now-playing/{action}
 - **Status**: ✅ Implemented (v0.13.3)
 - **Note**: Every outcome is a 200. The action is sent to the service once. `no_answer` can mean that it worked, so read again instead of sending it again.
 
+```
+GET    /now-playing/track
+       ?service=&song_id=
+       → { track: PlayingTrackSchema | null }
+```
+- **Use case**: `FindPlayingTrackUseCase`
+- **Status**: ✅ Implemented (v0.13.3)
+- **Note**: The track that a mark would go to. Stores nothing. Null says that the library doesn't have the song; a service that gives no answer is a 503.
+
+```
+POST   /now-playing/track
+       body: { service: str, song_id: str, tag: str }  or  { …, preference: str }
+       → PlayingTrackSchema
+```
+- **Use case**: `MarkPlayingSongUseCase`
+- **Status**: ✅ Implemented (v0.13.3)
+- **Note**: The first mark on a song brings it into the library, in one transaction with the mark. 503: the service gave no answer about a new song. 404: it doesn't know the song. Nothing is stored then.
+
 ---
 
 ## Use Case Mapping Summary
@@ -1244,6 +1262,7 @@ POST   /now-playing/{action}
 | `DeletePlaylistLinkUseCase` | `DELETE /playlists/{id}/links/{link_id}` | `routes/playlists.py` | v0.4.4 |
 | `SyncPlaylistLinkUseCase` | `POST /playlists/{id}/links/{link_id}/sync` | `routes/playlists.py` | v0.4.4 |
 | `GetNowPlayingUseCase`, `SteerPlaybackUseCase` | `GET /now-playing`, `POST /now-playing/{action}` | `routes/now_playing.py` | v0.13.3 |
+| `FindPlayingTrackUseCase`, `MarkPlayingSongUseCase` | `GET /now-playing/track`, `POST /now-playing/track` | `routes/now_playing.py` | v0.13.3 |
 
 ### Use Cases With Existing Logic (Need API Routes)
 

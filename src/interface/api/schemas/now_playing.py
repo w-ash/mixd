@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from src.application.use_cases.now_playing import GetNowPlayingResult
+from src.application.use_cases.playing_track import PlayingTrack
 from src.domain.entities.playback import (
     PlaybackAction,
     PlaybackState,
@@ -117,4 +118,14 @@ def to_now_playing(result: GetNowPlayingResult) -> NowPlayingSchema:
         blocked_actions=sorted(playback.blocked_actions) if playback else [],
         message=result.message,
         retry_after_seconds=result.retry_after_seconds,
+    )
+
+
+def to_playing_track(playing: PlayingTrack) -> PlayingTrackSchema:
+    """A song's track and the user's marks on it, for the web."""
+    return PlayingTrackSchema(
+        id=playing.track.id,
+        title=playing.track.title,
+        preference=playing.preference,
+        tags=list(playing.tags),
     )

@@ -294,6 +294,8 @@ A service that does not declare the capability raises `ValueError` (caller error
 
 **What plays now** is asked every few seconds by each open tab, so it follows its own rules. A request to the player goes out once, without pacing and never again after a 429 (`BaseAPIClient._call_now`), because a skip that comes late is wrong. The sign-in is read through `HeldTokenStorage`, which keeps it in this process for at most 50 minutes, so a read runs no SQL and the database can sleep. Every write of a sign-in is counted, and a held one that is older than the last write is read again: a disconnect counts at the next read. A refresh stores its token with `renew_token`, which writes only over the sign-in that was refreshed, so it never brings back one that the user removed. After a 429 no request to the player goes out for any user until its `Retry-After` has passed (`spotify/player.py`).
 
+**The track of a song that plays** comes from `TrackResolutionService.find`, which gives the answer that `ingest` would, with the same planner, and stores nothing. The first tag or rating runs `ingest` and the tag or rating use case in one transaction.
+
 **Benefits**: Call sites get type-checked method access instead of `Any`, each use case depends only on the capability it needs (Interface Segregation), the connector registry — not string literals in use cases — decides which services support what, and per-UoW connector caching ensures one httpx2 pool per transaction scope with deterministic `aclose()` cleanup.
 
 ### Workflow Pattern
