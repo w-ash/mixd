@@ -6,6 +6,22 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.3] — 2026-12-28
+
+**mixd shows the song that Spotify plays, on whichever device it plays, and you can pause, skip, tag and rate it there.** A bar at the bottom of every page follows the music within about ten seconds.
+
+**Connect Spotify once more to use it** (Settings → Integrations). Spotify asks you for two new permissions: to see what plays, and to control it. Until then the Spotify card says "A permission is missing". Your likes, plays and playlists go on syncing without them.
+
+- **One click keeps your opinion.** A song that mixd has never seen joins your library with its first tag or rating, not before. Undo works as in the Library.
+- **A song you have already is recognised**, also when it came from another service, and the bar shows its tags and rating.
+- **A button that can't work says why**, for example when no device is active or when Spotify can't control the device. Steering needs Spotify Premium.
+- **A skip goes out once.** If Spotify doesn't answer, mixd looks at what plays instead of skipping again.
+- **The bar folds** to a thin row and takes no space when nothing plays. A podcast, an advert or a local file is shown without tags and rating.
+- **The assistant** can say what plays, and pause, resume, skip or move in the song without asking first. Before it tags or rates the song, it asks.
+- **A service that you disconnect stays disconnected.** Spotify or Tidal could come back if mixd was renewing the sign-in at that moment.
+
+→ [details](docs/backlog/v0.13.x.md#v0133-now-playing)
+
 ## [0.13.2] — 2026-12-27
 
 **A workflow can write its playlist to Apple Music, and you can bring your Apple Music playlists into mixd.** Pick Apple Music in the workflow's last step, or under Playlists → Import from. An album that only Apple Music has now shows its cover, type and year.

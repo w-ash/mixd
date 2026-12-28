@@ -423,8 +423,6 @@ Until step 2 is right, the account keeps the old address.
 
 ### 2.5 Now Playing (v0.13.3)
 
-> 🔜 Planned. Backlog: [v0.13.3](../backlog/v0.13.x.md#v0133-now-playing).
-
 **Trigger**: Spotify plays on any of the user's devices while mixd is open.
 
 **Steps**:
@@ -436,15 +434,19 @@ Until step 2 is right, the account keeps the old address.
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Read what plays | `GET /api/v1/now-playing` | capability `playback` | 🔜 Planned (v0.13.3) |
-| Steer | `POST /api/v1/now-playing/{action}` | capability `playback` | 🔜 Planned (v0.13.3) |
-| Rate, tag | existing track routes | existing use cases | ✅ Implemented (v0.7.x) |
+| Read what plays | `GET /api/v1/now-playing` | `GetNowPlayingUseCase` | ✅ Implemented (v0.13.3) |
+| Steer | `POST /api/v1/now-playing/{action}` | `SteerPlaybackUseCase` | ✅ Implemented (v0.13.3) |
+| Find the song in the library | `GET /api/v1/now-playing/track` | `FindPlayingTrackUseCase` | ✅ Implemented (v0.13.3) |
+| First rating or tag | `POST /api/v1/now-playing/track` | `MarkPlayingSongUseCase` | ✅ Implemented (v0.13.3) |
+| Later ratings and tags | existing track routes | existing use cases | ✅ Implemented (v0.7.x) |
 
 **Edge cases**:
 - Nothing plays: no bar.
 - No active device, or a device that Spotify can't control: the buttons stay in place, disabled, with the reason.
 - The Spotify sign-in lacks the new permissions: the bar asks to reconnect. Likes and plays go on syncing.
 - Spotify's quota is used up: the bar says so and stops asking until Spotify allows it again.
+- A podcast, an advert or a local file is shown without rating and tags.
+- A press without an answer isn't sent again. The bar reads what plays and shows that.
 - Apple Music and other services aren't shown.
 
 ---
