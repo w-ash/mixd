@@ -9,7 +9,7 @@ import { invalidateTags } from "#/api/cache-tags";
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
 import type { SteerOutcome } from "#/api/generated/model/steerOutcome";
 import type { SteerResultSchema } from "#/api/generated/model/steerResultSchema";
-import { NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
+import { DONE, NOTHING_PLAYS, nowPlaying } from "#/test/now-playing";
 import {
   createTestQueryClient,
   seedQuery,
@@ -18,12 +18,6 @@ import {
 import { server } from "#/test/setup";
 
 import { useNowPlaying } from "./useNowPlaying";
-
-const DONE: SteerResultSchema = {
-  outcome: "done",
-  message: null,
-  retry_after_seconds: null,
-};
 
 const WAIT: SteerResultSchema = {
   outcome: "unavailable",
