@@ -2,6 +2,10 @@
 
 from fastapi import APIRouter, Depends
 
+from src.application.use_cases.now_playing import (
+    run_get_now_playing,
+    run_steer_playback,
+)
 from src.domain.entities.playback import PlaybackAction
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.now_playing import (
@@ -11,6 +15,7 @@ from src.interface.api.schemas.now_playing import (
     PlayingTrackSchema,
     SteerRequest,
     SteerResultSchema,
+    to_now_playing,
 )
 
 router = APIRouter(prefix="/now-playing", tags=["now-playing"])
@@ -21,7 +26,7 @@ async def get_now_playing(
     user_id: str = Depends(get_current_user_id),
 ) -> NowPlayingSchema:
     """What plays right now. Every state is a 200, also a sign-in that is missing."""
-    raise NotImplementedError(user_id)
+    return to_now_playing(await run_get_now_playing(user_id))
 
 
 @router.get("/track")
@@ -50,4 +55,11 @@ async def steer_playback(
     user_id: str = Depends(get_current_user_id),
 ) -> SteerResultSchema:
     """Pause, resume, skip or seek on the user's device. Sent once, never repeated."""
-    raise NotImplementedError(action, body, user_id)
+    result = await run_steer_playback(
+        user_id, action, body.position_ms if body else None
+    )
+    return SteerResultSchema(
+        outcome=result.outcome,
+        message=result.message,
+        retry_after_seconds=result.retry_after_seconds,
+    )

@@ -1,0 +1,422 @@
+"""What the user plays, over HTTP: read it and steer it.
+
+Spotify is the only double: its requests end in a transport that the test answers.
+"""
+
+from collections.abc import Callable, Iterator
+import time
+
+import httpx2
+import pytest
+from sqlalchemy import event
+
+from src.infrastructure.connectors._shared import http_client
+from src.infrastructure.connectors._shared.token_storage import (
+    StoredToken,
+    get_token_storage,
+)
+from src.infrastructure.connectors.spotify import player
+from src.infrastructure.persistence.database.db_connection import (
+    get_engine,
+)
+from src.infrastructure.persistence.repositories import token_storage
+from tests.fixtures.tenants import TEST_USER_ID
+from tests.integration.api.conftest import client_for
+
+pytestmark = pytest.mark.usefixtures("client")
+
+SCOPES = (
+    "playlist-modify-private playlist-modify-public playlist-read-collaborative "
+    "playlist-read-private user-library-read user-read-recently-played"
+)
+PLAYER_SCOPES = "user-modify-playback-state user-read-currently-playing"
+
+SONG_ID = "airbag".ljust(22, "0")
+SONG = {
+    "id": SONG_ID,
+    "name": "Airbag",
+    "type": "track",
+    "artists": [{"id": "artist-1", "name": "Radiohead"}],
+    "album": {"id": "album-1", "name": "OK Computer"},
+    "duration_ms": 284_000,
+    "external_ids": {"isrc": "GBAYE9700100"},
+    "external_urls": {"spotify": f"https://open.spotify.com/track/{SONG_ID}"},
+}
+PLAYING = {
+    "is_playing": True,
+    "progress_ms": 12_000,
+    "currently_playing_type": "track",
+    "item": SONG,
+    "actions": {"disallows": {"resuming": True, "skipping_prev": True}},
+}
+SILENCE = httpx2.ConnectTimeout("no answer")
+QUOTA = httpx2.Response(
+    429,
+    json={"error": {"status": 429, "reason": "QUOTA_EXCEEDED"}},
+    headers={"Retry-After": "600"},
+)
+
+type Answer = httpx2.Response | Exception
+
+
+class Spotify:
+    """Answers each path as the test says, and remembers what it was asked."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, Answer | Callable[[], Answer]] = {
+            "/me/player/currently-playing": httpx2.Response(200, json=PLAYING),
+            "/tracks": httpx2.Response(200, json={"tracks": [SONG]}),
+        }
+        self.asked: list[tuple[str, str]] = []
+        self.signed_in_as: list[str] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        path = request.url.path.removeprefix("/v1")
+        self.asked.append((request.method, path))
+        self.signed_in_as.append(request.headers["Authorization"])
+        answer = self.answers.get(path, httpx2.Response(204))
+        if callable(answer) and not isinstance(answer, httpx2.Response):
+            answer = answer()
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx2.Response(
+            answer.status_code, content=answer.content, headers=answer.headers
+        )
+
+
+@pytest.fixture(autouse=True)
+def spotify(monkeypatch: pytest.MonkeyPatch) -> Spotify:
+    service = Spotify()
+    monkeypatch.setattr(
+        http_client,
+        "make_spotify_client",
+        lambda auth: httpx2.AsyncClient(
+            base_url=http_client.SPOTIFY_API_BASE,
+            auth=auth,
+            transport=httpx2.MockTransport(service),
+        ),
+    )
+    return service
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The clock of the pause after a 429. Nothing is held from another test."""
+    now = [1000.0]
+    monkeypatch.setattr(player, "_pause", player.PlayerPause(clock=lambda: now[0]))
+    token_storage._held.clear()
+    return now
+
+
+# With the account's name and id, no card asks Spotify's real server for them.
+ACCOUNT = StoredToken(account_name="testuser", extra_data={"account_id": "account"})
+
+
+async def sign_in(user_id: str = TEST_USER_ID, scope: str = PLAYER_SCOPES) -> None:
+    await get_token_storage().save_token(
+        "spotify",
+        user_id,
+        StoredToken(
+            access_token=f"token-of-{user_id}",
+            refresh_token="refresh",
+            expires_at=int(time.time()) + 3600,
+            scope=f"{SCOPES} {scope}",
+            **ACCOUNT,
+        ),
+    )
+
+
+@pytest.fixture
+async def signed_in(client: httpx2.AsyncClient) -> None:
+    await sign_in()
+
+
+@pytest.fixture
+def database_use() -> Iterator[list[str]]:
+    """Each connection that the app takes, and each statement that it sends."""
+    use: list[str] = []
+    engine = get_engine().sync_engine
+
+    def on_checkout(*_: object) -> None:
+        use.append("connection")
+
+    def on_statement(_c: object, _k: object, statement: str, *_: object) -> None:
+        use.append(statement)
+
+    event.listen(engine, "checkout", on_checkout)
+    event.listen(engine, "before_cursor_execute", on_statement)
+    yield use
+    event.remove(engine, "checkout", on_checkout)
+    event.remove(engine, "before_cursor_execute", on_statement)
+
+
+async def read(client: httpx2.AsyncClient) -> dict[str, object]:
+    response = await client.get("/api/v1/now-playing")
+    assert response.status_code == 200
+    return response.json()
+
+
+async def steer(
+    client: httpx2.AsyncClient, action: str, body: dict[str, int] | None = None
+) -> dict[str, object]:
+    response = await client.post(f"/api/v1/now-playing/{action}", json=body)
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.usefixtures("signed_in")
+class TestRead:
+    async def test_a_song_that_plays(self, client: httpx2.AsyncClient):
+        assert await read(client) == {
+            "state": "playing",
+            "service": "spotify",
+            "service_label": "Spotify",
+            "item": {
+                "kind": "song",
+                "title": "Airbag",
+                "artists": ["Radiohead"],
+                "image_url": None,
+                "duration_ms": 284_000,
+                "url": f"https://open.spotify.com/track/{SONG_ID}",
+                "song_id": SONG_ID,
+            },
+            "progress_ms": 12_000,
+            "blocked_actions": ["previous", "resume"],
+            "message": None,
+            "retry_after_seconds": None,
+        }
+
+    @pytest.mark.parametrize(
+        ("answer", "state", "message", "wait"),
+        [
+            (
+                httpx2.Response(200, json=PLAYING | {"is_playing": False}),
+                "paused",
+                None,
+                None,
+            ),
+            (httpx2.Response(204), "nothing", None, None),
+            (
+                httpx2.Response(200, json={"is_playing": False, "item": None}),
+                "nothing",
+                None,
+                None,
+            ),
+            (httpx2.Response(404), "nothing", None, None),
+            (
+                httpx2.Response(403),
+                "refused",
+                "Spotify doesn't show mixd what plays on this account.",
+                None,
+            ),
+            (
+                QUOTA,
+                "unavailable",
+                "Spotify takes no requests from mixd right now.",
+                600,
+            ),
+            (httpx2.Response(502), "unavailable", "Spotify gave no answer.", None),
+            (SILENCE, "unavailable", "Spotify gave no answer.", None),
+            (
+                httpx2.Response(200, text="<html>"),
+                "unavailable",
+                "Spotify gave no answer.",
+                None,
+            ),
+        ],
+        ids=[
+            "paused",
+            "204",
+            "null",
+            "404",
+            "403",
+            "quota",
+            "502",
+            "timeout",
+            "unreadable",
+        ],
+    )
+    async def test_each_answer_is_a_state(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        answer: Answer,
+        state: str,
+        message: str | None,
+        wait: int | None,
+    ):
+        spotify.answers["/me/player/currently-playing"] = answer
+
+        now = await read(client)
+
+        assert (now["state"], now["message"], now["retry_after_seconds"]) == (
+            state,
+            message,
+            wait,
+        )
+        assert len(spotify.asked) == 1
+
+    async def test_a_second_read_leaves_the_database_asleep(
+        self, client: httpx2.AsyncClient, spotify: Spotify, database_use: list[str]
+    ):
+        _ = await read(client)
+        assert database_use
+        database_use.clear()
+
+        assert (await read(client))["state"] == "playing"
+
+        assert database_use == []
+        assert len(spotify.asked) == 2
+
+    async def test_a_disconnect_counts_at_the_next_read(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        _ = await read(client)
+        _ = await client.delete("/api/v1/connectors/spotify/token")
+        spotify.asked.clear()
+
+        now = await read(client)
+
+        assert (now["state"], spotify.asked) == ("not_connected", [])
+        assert now["message"] == (
+            "Spotify is not connected. Connect it in Settings → Integrations."
+        )
+
+    async def test_no_user_is_asked_for_with_the_sign_in_of_another(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        _ = await read(client)
+
+        async with client_for("somebody-else") as other:
+            assert (await read(other))["state"] == "not_connected"
+            await sign_in("somebody-else")
+            _ = await read(other)
+        _ = await read(client)
+
+        assert spotify.signed_in_as == [
+            f"Bearer token-of-{user}"
+            for user in (TEST_USER_ID, "somebody-else", TEST_USER_ID)
+        ]
+
+    async def test_a_quota_that_is_used_up_stops_the_requests_of_every_user(
+        self, client: httpx2.AsyncClient, spotify: Spotify, clock: list[float]
+    ):
+        await sign_in("somebody-else")
+        spotify.answers["/me/player/currently-playing"] = QUOTA
+        _ = await read(client)
+        clock[0] += 599.5
+
+        async with client_for("somebody-else") as other:
+            now = await read(other)
+            skip = await steer(other, "next")
+
+            assert (now["state"], now["retry_after_seconds"]) == ("unavailable", 1)
+            assert (skip["outcome"], skip["retry_after_seconds"]) == ("unavailable", 1)
+            assert len(spotify.asked) == 1
+
+            clock[0] += 0.5
+            spotify.answers["/me/player/currently-playing"] = httpx2.Response(204)
+            assert (await read(other))["state"] == "nothing"
+
+
+class TestSignInWithoutThePlayer:
+    async def test_a_sign_in_from_before_asks_for_the_permission(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        await sign_in(scope="")
+
+        now = await read(client)
+        skip = await steer(client, "next")
+
+        assert (now["state"], skip["outcome"]) == ("scope_missing", "scope_missing")
+        assert now["message"] == (
+            "Spotify needs a new permission for this. Reconnect it in Settings → "
+            "Integrations."
+        )
+        assert spotify.asked == []
+
+    async def test_its_card_stays_connected_and_its_syncs_still_run(
+        self, client: httpx2.AsyncClient
+    ):
+        await sign_in(scope="")
+
+        cards = (await client.get("/api/v1/connectors")).json()
+        targets = (await client.get("/api/v1/sync/targets")).json()["data"]
+
+        assert {c["name"]: c["status"] for c in cards}["spotify"] == "connected"
+        connections = {t["id"]: t["connection"] for t in targets}
+        assert connections["spotify:likes"] == "usable"
+        assert connections["spotify:plays"] == "usable"
+
+
+@pytest.mark.usefixtures("signed_in")
+class TestSteer:
+    @pytest.mark.parametrize(
+        ("action", "body", "sent"),
+        [
+            ("pause", None, ("PUT", "/me/player/pause")),
+            ("resume", None, ("PUT", "/me/player/play")),
+            ("next", None, ("POST", "/me/player/next")),
+            ("previous", None, ("POST", "/me/player/previous")),
+            ("seek", {"position_ms": 42_000}, ("PUT", "/me/player/seek")),
+        ],
+    )
+    async def test_each_action_reaches_the_player(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        action: str,
+        body: dict[str, int] | None,
+        sent: tuple[str, str],
+    ):
+        assert await steer(client, action, body) == {
+            "outcome": "done",
+            "message": None,
+            "retry_after_seconds": None,
+        }
+        assert spotify.asked == [sent]
+
+    async def test_a_seek_needs_a_position(
+        self, client: httpx2.AsyncClient, spotify: Spotify
+    ):
+        response = await client.post("/api/v1/now-playing/seek")
+
+        assert (response.status_code, spotify.asked) == (400, [])
+
+    @pytest.mark.parametrize(
+        ("answer", "outcome", "message"),
+        [
+            (
+                httpx2.Response(404),
+                "no_device",
+                "Spotify isn't active on any of your devices. Start a song there first.",
+            ),
+            (
+                httpx2.Response(403),
+                "cannot_control",
+                "Spotify can't control this device.",
+            ),
+            (SILENCE, "no_answer", "Spotify gave no answer. It may have worked."),
+            (
+                httpx2.Response(502),
+                "no_answer",
+                "Spotify gave no answer. It may have worked.",
+            ),
+            (QUOTA, "unavailable", "Spotify takes no requests from mixd right now."),
+        ],
+        ids=["404", "403", "timeout", "502", "quota"],
+    )
+    async def test_an_action_that_fails_says_how(
+        self,
+        client: httpx2.AsyncClient,
+        spotify: Spotify,
+        answer: Answer,
+        outcome: str,
+        message: str,
+    ):
+        spotify.answers["/me/player/next"] = answer
+
+        result = await steer(client, "next")
+
+        assert (result["outcome"], result["message"]) == (outcome, message)
+        assert spotify.asked == [("POST", "/me/player/next")]

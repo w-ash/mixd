@@ -22,6 +22,7 @@ from src.domain.entities.connector import (
     ImportMode,
 )
 from src.domain.entities.likes import LikeResult, LikesPage
+from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
 from src.domain.matching.album_enrichment import AlbumPayload
@@ -322,6 +323,35 @@ class PlaylistEditor(Protocol):
         ...
 
 
+@runtime_checkable
+class PlaybackController(Protocol):
+    """Connector that knows what the user plays on its service, and can steer it.
+
+    Each call sends one request, now or never: a skip that comes late is wrong.
+
+    Both raise ``PlaybackRefusedError`` when the service refuses,
+    ``RequestTurnedAwayError`` when it takes no requests for now,
+    ``ServiceUnavailableError`` when it gives no usable answer, and
+    ``ConnectorActionRequiredError`` when somebody has to act first.
+    """
+
+    async def read_playback(self) -> Playback | None:
+        """What plays or is paused on any of the user's devices. None: nothing."""
+        ...
+
+    async def steer_playback(
+        self, action: PlaybackAction, position_ms: int | None = None
+    ) -> None:
+        """Send one command to the device that plays. A seek needs its position.
+
+        No usable answer can mean that it worked.
+
+        Raises:
+            NoActiveDeviceError: No device of the user can take it.
+        """
+        ...
+
+
 type CapabilityBacking = type[object] | ImportMode
 
 CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
@@ -331,6 +361,7 @@ CAPABILITY_BACKING: Final[Mapping[Capability, CapabilityBacking]] = {
     "likes_check": LikesChecker,
     "likes_export": LikesWriter,
     "likes_import": LikesReader,
+    "playback": PlaybackController,
     "playlist_export": PlaylistWriter,
     "playlist_import": PlaylistReader,
     "playlist_sync": PlaylistEditor,

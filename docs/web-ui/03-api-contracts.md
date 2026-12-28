@@ -1191,6 +1191,30 @@ Fields:
 
 ---
 
+## 8. Now Playing
+
+What the user's streaming service plays, on any of their devices. Schemas: `src/interface/api/schemas/now_playing.py`.
+
+```
+GET    /now-playing
+       → NowPlayingSchema
+```
+- **Use case**: `GetNowPlayingUseCase`
+- **Status**: ✅ Implemented (v0.13.3)
+- **Note**: Every state is a 200, also `not_connected`, `reconnect` and `scope_missing`. Ask every 10 seconds at most and only while someone looks. After `retry_after_seconds` it is worth asking again, not before. A read runs no SQL while the server holds the user's sign-in.
+
+```
+POST   /now-playing/{action}
+       action: pause | resume | next | previous | seek
+       body: { position_ms: int }     for seek, which needs it
+       → SteerResultSchema
+```
+- **Use case**: `SteerPlaybackUseCase`
+- **Status**: ✅ Implemented (v0.13.3)
+- **Note**: Every outcome is a 200. The action is sent to the service once. `no_answer` can mean that it worked, so read again instead of sending it again.
+
+---
+
 ## Use Case Mapping Summary
 
 ### Implemented API Routes
@@ -1219,6 +1243,7 @@ Fields:
 | `CreatePlaylistLinkUseCase` | `POST /playlists/{id}/links` | `routes/playlists.py` | v0.4.4 |
 | `DeletePlaylistLinkUseCase` | `DELETE /playlists/{id}/links/{link_id}` | `routes/playlists.py` | v0.4.4 |
 | `SyncPlaylistLinkUseCase` | `POST /playlists/{id}/links/{link_id}/sync` | `routes/playlists.py` | v0.4.4 |
+| `GetNowPlayingUseCase`, `SteerPlaybackUseCase` | `GET /now-playing`, `POST /now-playing/{action}` | `routes/now_playing.py` | v0.13.3 |
 
 ### Use Cases With Existing Logic (Need API Routes)
 

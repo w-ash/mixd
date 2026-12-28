@@ -10,5 +10,7 @@ def test_the_sign_in_asks_for_what_the_capabilities_need_and_no_more() -> None:
         "playlist-read-collaborative",
         "playlist-read-private",
         "user-library-read",
+        "user-modify-playback-state",
+        "user-read-currently-playing",
         "user-read-recently-played",
     ]

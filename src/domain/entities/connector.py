@@ -63,6 +63,7 @@ type Capability = Literal[
     "likes_check",
     "album_lookup",
     "song_lookup",
+    "playback",
 ]
 """Stable capability names. Narrowed to a Literal union so a typo like
 ``"playlist_impot"`` is a compile error in connector configs, route handlers,

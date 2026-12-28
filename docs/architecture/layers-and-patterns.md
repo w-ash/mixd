@@ -270,6 +270,15 @@ class PlaylistEditor(Protocol):
     ) -> None: ...
 
 
+class PlaybackController(Protocol):
+    """Connector that knows what the user plays on its service, and can steer it."""
+
+    async def read_playback(self) -> Playback | None: ...
+    async def steer_playback(
+        self, action: PlaybackAction, position_ms: int | None = None
+    ) -> None: ...
+
+
 # application/use_cases/_shared/connector_resolver.py — capability-gated resolvers
 def resolve_capability[T](service, uow, port: type[T]) -> T: ...
 def resolve_likes_reader(service, uow) -> LikesReader: ...  # "likes_import"
@@ -282,6 +291,8 @@ def resolve_playlist_editor(service, uow) -> PlaylistEditor: ...  # "playlist_sy
 A service that does not declare the capability raises `ValueError` (caller error); one that declares it but does not implement the protocol raises `TypeError` (adapter bug). A push, a replacement or a new name on a service without `playlist_sync` raises `PlaylistNotEditableError` before any request, with a sentence for the user.
 
 **Writing to a service's playlist** goes through `application/services/connector_push.py`, for workflows and links alike: look up the ids that are missing, take the playlist's advisory lock, read it, write. `domain/playlist/edits.py` plans the edits, and each one is right at the moment it runs. No create, add or edit is sent twice, because one without an answer can have worked. A replacement writes nothing while a song's search has no answer, or when no song is left. Every write runs inside `tell_what_is_there` (`application/services/playlist_write.py`): whatever ends it, the message says what is at the service. A pull and a workflow's source take the same lock, shared, so that they don't store a playlist that is half written. A push stores nothing until its last write, because all users share the cached row.
+
+**What plays now** is asked every few seconds by each open tab, so it follows its own rules. A request to the player goes out once, without pacing and never again after a 429 (`BaseAPIClient._call_now`), because a skip that comes late is wrong. The sign-in is read through `HeldTokenStorage`, which keeps it in this process for at most 50 minutes, so a read runs no SQL and the database can sleep. Every write of a sign-in is counted, and a held one that is older than the last write is read again: a disconnect counts at the next read. A refresh stores its token with `renew_token`, which writes only over the sign-in that was refreshed, so it never brings back one that the user removed. After a 429 no request to the player goes out for any user until its `Retry-After` has passed (`spotify/player.py`).
 
 **Benefits**: Call sites get type-checked method access instead of `Any`, each use case depends only on the capability it needs (Interface Segregation), the connector registry — not string literals in use cases — decides which services support what, and per-UoW connector caching ensures one httpx2 pool per transaction scope with deterministic `aclose()` cleanup.
 

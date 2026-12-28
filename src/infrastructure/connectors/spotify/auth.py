@@ -69,6 +69,10 @@ CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
     "history_import_api": frozenset({"user-read-recently-played"}),
     "likes_check": _READ_LIBRARY,
     "likes_import": _READ_LIBRARY,
+    "playback": frozenset({
+        "user-modify-playback-state",
+        "user-read-currently-playing",
+    }),
     "playlist_export": _WRITE_PLAYLISTS,
     "playlist_import": frozenset({
         "playlist-read-private",

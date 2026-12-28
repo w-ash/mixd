@@ -77,8 +77,13 @@ def _retry_after_seconds(retry_state: RetryCallState) -> float | None:
         return None
     if exception.response.status_code != HTTPStatus.TOO_MANY_REQUESTS:
         return None
+    return retry_after_seconds(exception.response)
+
+
+def retry_after_seconds(response: httpx2.Response) -> float | None:
+    """The numeric ``Retry-After`` of a response, or None."""
     # Headers.get returns Any (untyped default); __getitem__ is typed -> str.
-    headers = exception.response.headers
+    headers = response.headers
     if "Retry-After" not in headers:
         return None
     try:

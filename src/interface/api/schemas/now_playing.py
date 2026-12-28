@@ -5,9 +5,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.application.use_cases.now_playing import GetNowPlayingResult
 from src.domain.entities.playback import (
     PlaybackAction,
     PlaybackState,
+    PlayingItem,
     PlayingKind,
     SteerOutcome,
 )
@@ -89,3 +91,30 @@ class MarkPlayingSongRequest(BaseModel):
         if (self.tag is None) == (self.preference is None):
             raise ValueError("Give either a tag or a preference")
         return self
+
+
+def _to_item(item: PlayingItem) -> PlayingItemSchema:
+    return PlayingItemSchema(
+        kind=item.kind,
+        title=item.title,
+        artists=list(item.artists),
+        image_url=item.image_url,
+        duration_ms=item.duration_ms,
+        url=item.url,
+        song_id=item.song_id,
+    )
+
+
+def to_now_playing(result: GetNowPlayingResult) -> NowPlayingSchema:
+    """The answer of one read, for the web."""
+    playback = result.playback
+    return NowPlayingSchema(
+        state=result.state,
+        service=result.service.name,
+        service_label=result.service.display_name,
+        item=_to_item(playback.item) if playback else None,
+        progress_ms=playback.progress_ms if playback else None,
+        blocked_actions=sorted(playback.blocked_actions) if playback else [],
+        message=result.message,
+        retry_after_seconds=result.retry_after_seconds,
+    )

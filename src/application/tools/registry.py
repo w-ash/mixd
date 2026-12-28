@@ -32,6 +32,7 @@ from src.application.chat.dispatchers import (
     links_write,
     long_ops,
     matches_write,
+    now_playing,
     operations,
     playlists,
     playlists_write,
@@ -57,7 +58,7 @@ from src.config.settings import settings
 from src.domain.entities.shared import JsonValue
 from src.domain.exceptions import ToolExecutionError
 
-type ToolKind = Literal["read", "write", "agentic"]
+type ToolKind = Literal["read", "write", "control", "agentic"]
 # A confirmed mutation executor: the claimed pending action + acting user id.
 type ConfirmedExecutor = Callable[[PendingAction, str], Awaitable[JsonValue]]
 
@@ -94,7 +95,12 @@ _DISPATCHER_SPECS_LISTS: tuple[list[dict[str, object]], ...] = (
     long_ops.SPECS,
     # Connector reads (v0.11.1 — appended last: order is load-bearing)
     connectors_read.SPECS,
+    now_playing.SPECS,
 )
+
+# All that a ``control`` tool may do, because nobody confirms it: actions that change
+# nothing in mixd and that the user can take back at once.
+_CONTROL_USE_CASES: frozenset[str] = frozenset({"SteerPlaybackUseCase"})
 
 
 @define(frozen=True, slots=True)
@@ -103,8 +109,9 @@ class ToolSpec:
 
     ``kind`` is load-bearing: ``read`` tools answer queries; ``write`` tools
     propose two-phase mutations (an ``executor`` is required and runs only after
-    the user confirms); ``agentic`` tools are capabilities rather than queries
-    (sandbox, delegation) — they may execute server-side, in which case they
+    the user confirms); ``control`` tools act at once on something outside mixd, and
+    only through ``_CONTROL_USE_CASES``; ``agentic`` tools are capabilities rather
+    than queries (sandbox, delegation) — they may execute server-side, in which case they
     carry no ``dispatch``. Invariants are enforced at construction so an
     inconsistent spec cannot exist past import time.
     """
@@ -146,6 +153,13 @@ class ToolSpec:
         elif self.executor is not None or self.launches_operation:
             raise ValueError(
                 f"{self.name}: only write tools carry an executor or launch operations"
+            )
+        if self.kind == "control" and not (
+            self.use_cases and _CONTROL_USE_CASES.issuperset(self.use_cases)
+        ):
+            raise ValueError(
+                f"{self.name}: a control tool runs without a confirmation, so it may "
+                f"only use {sorted(_CONTROL_USE_CASES)}"
             )
         if self.dispatch is None and self.kind != "agentic":
             raise ValueError(
@@ -262,8 +276,9 @@ _CODE_EXECUTION_TOOL_TYPE = "code_execution_20260120"
 # callers deviates from the docs' pick-one guidance on purpose: direct calls
 # answer one-shot questions without a container spin-up; programmatic calls let
 # sandbox code aggregate large results without them entering model context.
-# Write and agentic tools NEVER get allowed_callers — mutations stay two-phase
-# behind human confirmation, and delegation stays a top-level decision.
+# Write, control and agentic tools NEVER get allowed_callers — mutations stay
+# two-phase behind human confirmation, and steering a device and delegation stay
+# top-level decisions.
 _READ_ALLOWED_CALLERS: tuple[str, ...] = ("direct", _CODE_EXECUTION_TOOL_TYPE)
 
 _DELEGATE_ANALYSIS_SCHEMA: Mapping[str, JsonValue] = {
@@ -311,7 +326,7 @@ async def _handle_delegate_analysis(
         scope_str,
         ctx,
         tools=build_subagent_tools(),
-        execute_fn=execute_tool,
+        execute_fn=_execute_read,
         cfg=settings.chat,
     )
 
@@ -657,6 +672,16 @@ async def execute_tool(
         raise
     except Exception as e:
         raise ToolExecutionError(f"Tool {name!r} failed: {e}") from e
+
+
+async def _execute_read(
+    name: str, tool_input: Mapping[str, JsonValue], ctx: ToolContext
+) -> JsonValue:
+    """``execute_tool`` for the research subagent, whatever name it comes up with."""
+    spec = _SPECS_BY_NAME.get(name)
+    if spec is not None and spec.kind != "read":
+        raise ToolExecutionError(f"{name!r} is not a read tool")
+    return await execute_tool(name, tool_input, ctx)
 
 
 async def execute_confirmed_action(

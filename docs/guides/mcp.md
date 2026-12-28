@@ -17,8 +17,8 @@ Two ways to connect:
   machine can act on your real account. Identity comes from a one-time browser
   OAuth consent. See [Remote (production) connection](#remote-production-connection).
 
-> **Status (v0.9.5):** read tools and synchronous write tools are exposed over both
-> transports. Long-running operations (imports, workflow runs, playlist syncs) are
+> **Status (v0.13.3):** read tools, synchronous write tools and `steer_playback` are
+> exposed over both transports. Long-running operations (imports, workflow runs, playlist syncs) are
 > **not yet** exposed over MCP — they arrive with the Tasks-extension epic once the
 > MCP 2026-07-28 spec + stable SDK settle. See the
 > [capability matrix](../web-ui/capability-matrix.md) `MCP` column for the exact,
@@ -83,7 +83,7 @@ palette.
 The local stdio server reaches only a database on the same machine. The **remote
 transport** makes your hosted library — the one on the production deployment
 (Fly.io + Neon) — reachable from any MCP client, anywhere, over authenticated
-HTTPS. The exact same read + confirmable-write tools; one registry, three
+HTTPS. The exact same tools; one registry, three
 transports (in-app chat, local stdio, remote HTTP).
 
 ### Connect a client
@@ -138,7 +138,7 @@ family.
 
 ## How mutations work: preview, then confirm
 
-Nothing mutates silently. Every write tool is two-phase and in-band:
+Nothing in your library changes silently. Every write tool is two-phase and in-band:
 
 1. **Call the write tool normally.** It does **not** commit — it returns
    `{"status": "needs_confirmation", "confirm_token": "…", "preview": {…}}` with a
@@ -149,6 +149,10 @@ Nothing mutates silently. Every write tool is two-phase and in-band:
 Confirm tokens are single-use and expire after 5 minutes. If the token has expired
 you get a fresh preview back instead of a stale commit; if the arguments changed
 between preview and confirm, the call is rejected (re-preview to proceed).
+
+`steer_playback` is the one tool that acts at the first call: it pauses, resumes,
+skips or seeks on the device that plays. It changes nothing in mixd, and the registry
+refuses to load a tool of its kind that could do anything else.
 
 The tool annotations (`readOnlyHint`, `destructiveHint`, …) are advisory hints for
 the client — mixd's confirmation gate is enforced server-side regardless, so a

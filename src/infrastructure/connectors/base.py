@@ -105,6 +105,22 @@ class BaseAPIClient:
             finally:
                 record_api_call(time.perf_counter_ns() - started)
 
+    async def _call_now[T](
+        self, operation: str, impl: Callable[..., Awaitable[T]], *args: object
+    ) -> T:
+        """Make a call that is wrong when it comes late: once, and without pacing.
+
+        For a command to a device, and for a read that comes round again anyway. A
+        queue of other calls or a pause after a 429 would hold it back. Every error
+        is raised.
+        """
+        started = time.perf_counter_ns()
+        with logging_context(operation=operation):
+            try:
+                return await impl(*args)
+            finally:
+                record_api_call(time.perf_counter_ns() - started)
+
     def _surface_suppressed_error(self, exc: Exception) -> Exception | None:
         """Translate an about-to-be-suppressed error into one that must surface.
 

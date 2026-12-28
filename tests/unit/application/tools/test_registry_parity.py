@@ -141,6 +141,7 @@ def _spec(
     executor: object = None,
     launches_operation: bool = False,
     defer_loading: bool = True,
+    use_cases: tuple[str, ...] = (),
 ) -> ToolSpec:
     return ToolSpec(
         name="t",
@@ -151,6 +152,7 @@ def _spec(
         executor=executor,
         launches_operation=launches_operation,
         defer_loading=defer_loading,
+        use_cases=use_cases,
     )
 
 
@@ -186,6 +188,26 @@ def test_write_confirmation_path_is_enforced_at_construction(
 def test_write_with_one_confirmation_path_is_accepted() -> None:
     assert _spec(kind="write", executor=_executor).executor is _executor
     assert _spec(kind="write", launches_operation=True).launches_operation is True
+
+
+@pytest.mark.parametrize(
+    "use_cases",
+    [("TagTrackUseCase",), ("SteerPlaybackUseCase", "TagTrackUseCase"), ()],
+    ids=["a write", "a write beside it", "nothing named"],
+)
+def test_a_tool_without_a_confirmation_can_only_steer_the_playback(
+    use_cases: tuple[str, ...],
+) -> None:
+    with pytest.raises(ValueError, match="runs without a confirmation"):
+        _spec(kind="control", use_cases=use_cases)
+
+
+def test_steering_the_playback_needs_no_executor() -> None:
+    steering = {"kind": "control", "use_cases": ("SteerPlaybackUseCase",)}
+
+    assert _spec(**steering).executor is None
+    with pytest.raises(ValueError, match="only write tools carry"):
+        _spec(**steering, executor=_executor)
 
 
 def test_build_tools_stamps_cache_breakpoints_per_tier() -> None:

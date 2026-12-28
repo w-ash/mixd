@@ -8,7 +8,7 @@ domain's ``judge_connection`` decides.
 from collections.abc import Collection, Mapping
 from datetime import timedelta
 import time
-from typing import Final, Literal
+from typing import Final
 
 from src.domain.entities.connector import (
     Capability,
@@ -16,11 +16,12 @@ from src.domain.entities.connector import (
     StoredSignIn,
     judge_connection,
 )
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import ConnectorAuthRequiredError, SignInProblem
 from src.infrastructure.connectors._shared.token_storage import (
     REJECTED_MARKER,
     StoredToken,
     TokenStorage,
+    get_held_token_storage,
     get_token_storage,
 )
 from src.infrastructure.connectors.protocols import SignInRules
@@ -45,7 +46,7 @@ def service_label(service: str) -> str:
 
 def sign_in_required(
     service: str,
-    reason: Literal["not_connected", "reconnect", "scope_missing"] = "reconnect",
+    reason: SignInProblem = "reconnect",
     *,
     missing_scopes: Collection[str] = (),
 ) -> ConnectorAuthRequiredError:
@@ -172,3 +173,16 @@ class StoredConnections:
     ) -> Connection:
         """The verdict for one use, or for the sign-in as such."""
         return await load_connection(service, user_id, capability)
+
+    async def recent_connection(
+        self, service: str, user_id: str, capability: Capability
+    ) -> Connection:
+        """The verdict for one use, from memory while the sign-in works.
+
+        One that doesn't work is not held: the user mends it, perhaps in the CLI.
+        """
+        held = get_held_token_storage()
+        connection = await load_connection(service, user_id, capability, storage=held)
+        if not connection.usable:
+            held.let_go(service, user_id)
+        return connection

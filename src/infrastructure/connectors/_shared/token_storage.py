@@ -159,3 +159,20 @@ def get_token_storage() -> TokenStorage:
     )
 
     return DatabaseTokenStorage()
+
+
+class HeldSignIns(TokenStorage, Protocol):
+    """Token storage that answers a repeated read from this process's memory."""
+
+    def let_go(self, service: str, user_id: str) -> None:
+        """Read this sign-in from the database the next time."""
+        ...
+
+
+def get_held_token_storage() -> HeldSignIns:
+    """Return the storage for what is asked every few seconds."""
+    from src.infrastructure.persistence.repositories.token_storage import (
+        HeldTokenStorage,
+    )
+
+    return HeldTokenStorage()

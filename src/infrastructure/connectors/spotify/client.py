@@ -59,6 +59,9 @@ logger = get_logger(__name__).bind(service="spotify_client")
 # The recently-played endpoint gives at most so many plays, and keeps no more.
 RECENTLY_PLAYED_PAGE_LIMIT: Final = 50
 
+# The user waits for the device to react, and a new read comes every few seconds.
+PLAYER_TIMEOUT_SECONDS: Final = 5.0
+
 
 def _validated[ModelT: BaseModel](
     model: type[ModelT], data: JsonDict, subject: str
@@ -197,6 +200,7 @@ class SpotifyAPIClient(BaseAPIClient):
     _token_manager: SpotifyTokenManager = field(init=False, repr=False)
     _retry_policy: AsyncRetrying = field(init=False, repr=False)
     _client: httpx2.AsyncClient = field(init=False, repr=False)
+    _player_auth: httpx2.Auth = field(init=False, repr=False)
     _cached_user_id: str | None = field(init=False, default=None, repr=False)
 
     @property
@@ -208,6 +212,7 @@ class SpotifyAPIClient(BaseAPIClient):
         """Initialize token manager, retry policy, and long-lived pooled client."""
         logger.debug("Initializing Spotify API client")
         from src.infrastructure.connectors._shared.token_storage import (
+            get_held_token_storage,
             get_token_storage,
         )
         from src.infrastructure.persistence.database.user_context import (
@@ -232,6 +237,12 @@ class SpotifyAPIClient(BaseAPIClient):
             settings.api.spotify,
         )
         self._client = make_spotify_client(SpotifyBearerAuth(self._token_manager))
+        # The player is asked every few seconds, which must not read the database.
+        self._player_auth = SpotifyBearerAuth(
+            SpotifyTokenManager(
+                storage=get_held_token_storage(), user_id=self._token_manager.user_id
+            )
+        )
 
     @override
     async def aclose(self) -> None:
@@ -295,6 +306,22 @@ class SpotifyAPIClient(BaseAPIClient):
         response = await self._client.request(method, path, params=params, json=json)
         _ = response.raise_for_status()
         return parse_json_response(response)
+
+    async def ask_player(
+        self, operation: str, method: str, path: str, params: Mapping[str, str | int]
+    ) -> httpx2.Response:
+        """Send one request to the user's player, once, and give any answer."""
+
+        async def ask() -> httpx2.Response:
+            return await self._client.request(
+                method,
+                path,
+                params=params,
+                auth=self._player_auth,
+                timeout=PLAYER_TIMEOUT_SECONDS,
+            )
+
+        return await self._call_now(operation, ask)
 
     # -------------------------------------------------------------------------
     # Track API Methods
