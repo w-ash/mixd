@@ -7,7 +7,16 @@ the single home for those byte-identical pieces; per-connector conftests
 keep only what genuinely differs (payload builders + client wiring).
 """
 
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Collection,
+    Mapping,
+)
+from contextlib import asynccontextmanager
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 
@@ -15,6 +24,8 @@ from src.infrastructure.connectors._shared.token_storage import (
     REJECTED_MARKER,
     StoredToken,
 )
+
+LOCK_MODULE = "src.infrastructure.persistence.repositories.token_refresh_lock"
 
 type Handler = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
 
@@ -59,19 +70,6 @@ class FakeTokenStorage:
         self.token = token_data
         self.saved.append((service, user_id, token_data))
 
-    async def renew_token(
-        self,
-        service: str,
-        user_id: str,
-        token_data: StoredToken,
-        *,
-        refreshed_with: str,
-    ) -> bool:
-        if self.token is None or self.token.get("refresh_token") != refreshed_with:
-            return False
-        await self.save_token(service, user_id, token_data)
-        return True
-
     async def update_extra_data(
         self,
         service: str,
@@ -93,6 +91,26 @@ class FakeTokenStorage:
 
     async def delete_token(self, service: str, user_id: str) -> None:
         self.token = None
+
+
+def refresh_guard(rotated: StoredToken | None = None) -> MagicMock:
+    """What a refresh finds under its lock: ``rotated``, if another one was first."""
+    guard = MagicMock()
+    guard.rotated_token = rotated
+    guard.save = AsyncMock(return_value=True)
+    return guard
+
+
+def patch_single_flight(guard: MagicMock) -> tuple[Any, MagicMock]:
+    """Give ``guard`` to each refresh, without a database: (patcher, call spy)."""
+    spy = MagicMock()
+
+    @asynccontextmanager
+    async def flight(*args: object, **kwargs: object) -> AsyncGenerator[MagicMock]:
+        spy(*args, **kwargs)
+        yield guard
+
+    return patch(f"{LOCK_MODULE}.single_flight_token_refresh", flight), spy
 
 
 def recording(handler):

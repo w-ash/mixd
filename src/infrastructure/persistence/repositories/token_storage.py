@@ -10,7 +10,8 @@ Each operation wraps its session in ``user_context(user_id)`` so the RLS
 """
 
 from collections import Counter, OrderedDict
-from collections.abc import Collection, Mapping
+from collections.abc import AsyncGenerator, Collection, Mapping
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 import time
 from typing import Final, cast, override
@@ -61,6 +62,19 @@ def count_write(service: str, user_id: str) -> None:
     _ = _held.pop((service, user_id), None)
 
 
+@asynccontextmanager
+async def writing_sign_in(service: str, user_id: str) -> AsyncGenerator[AsyncSession]:
+    """The session for every write of a sign-in, which counts after the commit.
+
+    It counts also when nothing was written: whoever holds this sign-in may hold an
+    old one, or a dead one.
+    """
+    with user_context(user_id):
+        async with get_session() as session:
+            yield session
+    count_write(service, user_id)
+
+
 def _unix_to_datetime(ts: int | None) -> datetime | None:
     """Convert Unix timestamp to timezone-aware datetime."""
     if ts is None:
@@ -90,22 +104,6 @@ def _row_to_stored_token(row: DBOAuthToken) -> StoredToken:
         # is never mutated (read-only token load path). No copy needed.
         token["extra_data"] = cast("dict[str, object]", row.extra_data)
     return token
-
-
-def _refused_during_refresh(stored: StoredToken, renewed: StoredToken) -> bool:
-    """Whether ``stored`` is the sign-in that was renewed, marked as dead since.
-
-    Of two refreshes at once, a service that ends the old refresh token refuses the
-    second, and that can be stored before the first. The moment of the sign-in, which
-    a refresh carries forward, tells that no other one is stored.
-    """
-    extra = stored.get("extra_data") or {}
-    signed_in_at = extra.get("authorized_at")
-    return (
-        bool(extra.get(REJECTED_MARKER))
-        and signed_in_at is not None
-        and signed_in_at == (renewed.get("extra_data") or {}).get("authorized_at")
-    )
 
 
 async def _locked_row(
@@ -181,27 +179,8 @@ class DatabaseTokenStorage:
     async def save_token(
         self, service: str, user_id: str, token_data: StoredToken
     ) -> None:
-        with user_context(user_id):
-            async with get_session() as session:
-                await self._upsert(session, service, user_id, token_data)
-        count_write(service, user_id)
-
-    async def renew_token(
-        self,
-        service: str,
-        user_id: str,
-        token_data: StoredToken,
-        *,
-        refreshed_with: str,
-    ) -> bool:
-        with user_context(user_id):
-            async with get_session() as session:
-                kept = await self.renew_with_session(
-                    session, service, user_id, token_data, refreshed_with=refreshed_with
-                )
-        # Also when nothing was written: whoever holds this sign-in holds an old one.
-        count_write(service, user_id)
-        return kept
+        async with writing_sign_in(service, user_id) as session:
+            await self._upsert(session, service, user_id, token_data)
 
     async def renew_with_session(
         self,
@@ -212,21 +191,23 @@ class DatabaseTokenStorage:
         *,
         refreshed_with: str,
     ) -> bool:
-        """``renew_token`` through a caller-owned session.
+        """Store what a refresh gave, if the sign-in that was refreshed still stands.
 
-        For the single-flight refresh guard, whose token must land in the
-        transaction that holds the advisory lock. The caller owns transaction scope
-        and ``user_context``, and calls ``count_write`` after the commit.
+        ``refreshed_with`` is the refresh token that was sent. False when the user
+        has disconnected or signed in again since: nothing is written then, because
+        it would bring the old sign-in back.
+
+        The token must land in the transaction that holds the refresh's advisory
+        lock, so the session is the caller's, from ``writing_sign_in``.
         """
         row = await _locked_row(session, service, user_id)
-        if row is None:
+        if (
+            row is None
+            or _row_to_stored_token(row).get("refresh_token") != refreshed_with
+        ):
             return False
-        stored = _row_to_stored_token(row)
-        same = stored.get("refresh_token") == refreshed_with
-        if same or _refused_during_refresh(stored, token_data):
-            await self._upsert(session, service, user_id, token_data)
-            return True
-        return False
+        await self._upsert(session, service, user_id, token_data)
+        return True
 
     async def _upsert(
         self,
@@ -296,52 +277,45 @@ class DatabaseTokenStorage:
         }
         if account_name is not None:
             values["account_name"] = account_name
-        with user_context(user_id):
-            async with get_session() as session:
-                _ = await session.execute(
-                    update(DBOAuthToken)
-                    .where(
-                        DBOAuthToken.service == service,
-                        DBOAuthToken.user_id == user_id,
-                    )
-                    .values(**values)
+        async with writing_sign_in(service, user_id) as session:
+            _ = await session.execute(
+                update(DBOAuthToken)
+                .where(
+                    DBOAuthToken.service == service,
+                    DBOAuthToken.user_id == user_id,
                 )
-        count_write(service, user_id)
+                .values(**values)
+            )
 
     async def mark_rejected(self, service: str, user_id: str, secret: str) -> None:
-        with user_context(user_id):
-            async with get_session() as session:
-                row = await _locked_row(session, service, user_id)
-                stored = _row_to_stored_token(row) if row else StoredToken()
-                if row and secret in {
-                    stored.get("refresh_token"),
-                    stored.get("access_token"),
-                    stored.get("session_key"),
-                }:
-                    row.access_token = None
-                    row.refresh_token = None
-                    row.session_key = None
-                    row.expires_at = None
-                    row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
-                    row.updated_at = datetime.now(UTC)
-                else:
-                    logger.info(
-                        "Refused token is not the stored one, which stays as it is",
-                        connector=service,
-                    )
-        # Also when nothing was written: whoever holds this sign-in holds a dead one.
-        count_write(service, user_id)
+        async with writing_sign_in(service, user_id) as session:
+            row = await _locked_row(session, service, user_id)
+            stored = _row_to_stored_token(row) if row else StoredToken()
+            if row and secret in {
+                stored.get("refresh_token"),
+                stored.get("access_token"),
+                stored.get("session_key"),
+            }:
+                row.access_token = None
+                row.refresh_token = None
+                row.session_key = None
+                row.expires_at = None
+                row.extra_data = {**row.extra_data, REJECTED_MARKER: True}
+                row.updated_at = datetime.now(UTC)
+            else:
+                logger.info(
+                    "Refused token is not the stored one, which stays as it is",
+                    connector=service,
+                )
 
     async def delete_token(self, service: str, user_id: str) -> None:
-        with user_context(user_id):
-            async with get_session() as session:
-                await session.execute(
-                    delete(DBOAuthToken).where(
-                        DBOAuthToken.service == service,
-                        DBOAuthToken.user_id == user_id,
-                    )
+        async with writing_sign_in(service, user_id) as session:
+            await session.execute(
+                delete(DBOAuthToken).where(
+                    DBOAuthToken.service == service,
+                    DBOAuthToken.user_id == user_id,
                 )
-        count_write(service, user_id)
+            )
 
 
 # Another process can change a sign-in too, such as the CLI, and this one doesn't

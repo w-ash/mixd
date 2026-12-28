@@ -22,6 +22,7 @@ from src.domain.entities.shared import JsonValue
 
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
 SPOTIFY_ACCOUNTS_BASE = "https://accounts.spotify.com"
+SPOTIFY_AUTH_TIMEOUT_SECONDS = 10.0
 LASTFM_API_BASE = "https://ws.audioscrobbler.com/2.0"
 MUSICBRAINZ_API_BASE = "https://musicbrainz.org/ws/2"
 # No version segment — Apple Music endpoints carry their own /v1 prefix
@@ -262,13 +263,13 @@ def make_spotify_client(auth: httpx2.Auth) -> httpx2.AsyncClient:
 def make_spotify_auth_client() -> httpx2.AsyncClient:
     """Return a configured AsyncClient for Spotify OAuth token operations.
 
-    Uses a flat 10s budget on every phase rather than the shared profile — token
+    Uses one flat budget on every phase rather than the shared profile — token
     exchange is a single short round trip where a slow connect is as fatal as a
     slow read, so there is nothing to gain from a tighter connect timeout.
     """
     return _make_client(
         base_url=SPOTIFY_ACCOUNTS_BASE,
-        timeout=httpx2.Timeout(10.0),
+        timeout=httpx2.Timeout(SPOTIFY_AUTH_TIMEOUT_SECONDS),
     )
 
 

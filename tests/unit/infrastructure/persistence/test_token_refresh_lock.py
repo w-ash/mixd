@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from src.infrastructure.persistence.repositories import token_refresh_lock
+from src.infrastructure.persistence.repositories import token_storage
 from src.infrastructure.persistence.repositories.token_refresh_lock import (
     TokenRefreshContendedError,
     single_flight_token_refresh,
@@ -48,7 +48,7 @@ def fake_session(monkeypatch: pytest.MonkeyPatch):
     async def fake_get_session():
         yield session
 
-    monkeypatch.setattr(token_refresh_lock, "get_session", fake_get_session)
+    monkeypatch.setattr(token_storage, "get_session", fake_get_session)
     return session
 
 
@@ -94,7 +94,7 @@ class TestLockTimeoutConfiguration:
         async def fake_get_session():
             yield session
 
-        monkeypatch.setattr(token_refresh_lock, "get_session", fake_get_session)
+        monkeypatch.setattr(token_storage, "get_session", fake_get_session)
 
         with pytest.raises(TokenRefreshContendedError):
             async with single_flight_token_refresh(
@@ -117,7 +117,7 @@ class TestLockTimeoutConfiguration:
         async def fake_get_session():
             yield session
 
-        monkeypatch.setattr(token_refresh_lock, "get_session", fake_get_session)
+        monkeypatch.setattr(token_storage, "get_session", fake_get_session)
 
         with pytest.raises(DBAPIError):
             async with single_flight_token_refresh(

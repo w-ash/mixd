@@ -103,22 +103,6 @@ class TokenStorage(Protocol):
         """Persist token data for a service and user. Upserts (creates or replaces)."""
         ...
 
-    async def renew_token(
-        self,
-        service: str,
-        user_id: str,
-        token_data: StoredToken,
-        *,
-        refreshed_with: str,
-    ) -> bool:
-        """Store what a refresh gave, if the sign-in that was refreshed still stands.
-
-        ``refreshed_with`` is the refresh token that was sent. False when the user
-        has disconnected or signed in again since: nothing is written then, because
-        it would bring the old sign-in back.
-        """
-        ...
-
     async def update_extra_data(
         self,
         service: str,

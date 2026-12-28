@@ -27,6 +27,7 @@ from src.infrastructure.persistence.repositories.token_refresh_lock import (
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
     HeldTokenStorage,
+    writing_sign_in,
 )
 
 SERVICE = "tidal"
@@ -223,6 +224,14 @@ class TestMarkRejected:
 RENEWED: StoredToken = {"access_token": "at-1", "refresh_token": "rt-0"}
 
 
+async def renew(user_id: str, renewed: StoredToken) -> bool:
+    """Store what a refresh with "rt-0" gave."""
+    async with writing_sign_in(SERVICE, user_id) as session:
+        return await DatabaseTokenStorage().renew_with_session(
+            session, SERVICE, user_id, renewed, refreshed_with="rt-0"
+        )
+
+
 class TestRenewToken:
     """A refresh takes a moment, and the user can disconnect in the meantime."""
 
@@ -230,9 +239,7 @@ class TestRenewToken:
     async def test_the_sign_in_that_was_refreshed_is_replaced(self, user_id: str):
         storage = DatabaseTokenStorage()
 
-        kept = await storage.renew_token(
-            SERVICE, user_id, RENEWED, refreshed_with="rt-0"
-        )
+        kept = await renew(user_id, RENEWED)
 
         stored = await storage.load_token(SERVICE, user_id)
         assert (kept, stored and stored.get("access_token")) == (True, "at-1")
@@ -242,9 +249,7 @@ class TestRenewToken:
         storage = DatabaseTokenStorage()
         await storage.delete_token(SERVICE, user_id)
 
-        kept = await storage.renew_token(
-            SERVICE, user_id, RENEWED, refreshed_with="rt-0"
-        )
+        kept = await renew(user_id, RENEWED)
 
         assert (kept, await storage.load_token(SERVICE, user_id)) == (False, None)
 
@@ -253,37 +258,18 @@ class TestRenewToken:
         storage = DatabaseTokenStorage()
         await storage.save_token(SERVICE, user_id, dict(ROTATED_TOKEN))
 
-        kept = await storage.renew_token(
-            SERVICE,
-            user_id,
-            {"access_token": "at-old", "refresh_token": "rt-0"},
-            refreshed_with="rt-0",
-        )
+        kept = await renew(user_id, {"access_token": "at-old", "refresh_token": "rt-0"})
 
         stored = await storage.load_token(SERVICE, user_id)
         assert (kept, stored and stored.get("access_token")) == (False, "at-1")
 
-    @pytest.mark.parametrize(
-        ("signed_in_at", "kept"), [(1700000000, True), (1600000000, False)]
-    )
     @pytest.mark.usefixtures("seeded_token")
-    async def test_a_refusal_of_a_second_refresh_does_not_undo_the_first(
-        self, user_id: str, signed_in_at: int, kept: bool
-    ):
-        """Two tabs refresh at once, and the refusal is stored first.
+    async def test_a_sign_in_that_was_refused_stays_so(self, user_id: str):
+        await DatabaseTokenStorage().mark_rejected(SERVICE, user_id, "rt-0")
 
-        A renewal of an earlier sign-in still changes nothing.
-        """
-        storage = DatabaseTokenStorage()
-        await storage.mark_rejected(SERVICE, user_id, "rt-0")
-        renewed = {**RENEWED, "extra_data": {"authorized_at": signed_in_at}}
+        assert not await renew(user_id, RENEWED)
 
-        assert kept == await storage.renew_token(
-            SERVICE, user_id, renewed, refreshed_with="rt-0"
-        )
-
-        state = (await load_connection(SERVICE, user_id)).state
-        assert state == ("usable" if kept else "reconnect")
+        assert (await load_connection(SERVICE, user_id)).state == "reconnect"
 
 
 class TestHeldSignIns:
@@ -357,9 +343,7 @@ class TestHeldSignIns:
         held = HeldTokenStorage()
         _ = await held.load_token(SERVICE, user_id)
 
-        _ = await DatabaseTokenStorage().renew_token(
-            SERVICE, user_id, RENEWED, refreshed_with="rt-0"
-        )
+        _ = await renew(user_id, RENEWED)
 
         token = await held.load_token(SERVICE, user_id)
         assert token is not None

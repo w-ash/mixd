@@ -9,7 +9,6 @@ refused refresh → mark the sign-in → ``ConnectorAuthRequiredError`` path,
 and the bearer auth flow's one-forced-refresh-then-replay on 401.
 """
 
-from contextlib import asynccontextmanager
 import time
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -30,7 +29,11 @@ from src.infrastructure.connectors.tidal.auth import (
     build_auth_url,
     exchange_code,
 )
-from tests.fixtures.connector_transport import FakeTokenStorage
+from tests.fixtures.connector_transport import (
+    FakeTokenStorage,
+    patch_single_flight,
+    refresh_guard,
+)
 
 _UID = "test-user"
 _AUTH_MOD = "src.infrastructure.connectors.tidal.auth"
@@ -224,36 +227,6 @@ def _make_token(
     return token
 
 
-def _mock_guard(rotated: StoredToken | None) -> MagicMock:
-    guard = MagicMock()
-    guard.rotated_token = rotated
-    guard.save = AsyncMock()
-    return guard
-
-
-def _patch_single_flight(guard: MagicMock) -> tuple[object, MagicMock]:
-    """Patch the shared guard CM to yield ``guard``; returns (patcher, call spy)."""
-    spy = MagicMock()
-
-    @asynccontextmanager
-    async def _flight(
-        service: str,
-        user_id: str,
-        *,
-        current_refresh_token: str,
-        lock_timeout_seconds: float,
-    ):
-        spy(
-            service,
-            user_id,
-            current_refresh_token=current_refresh_token,
-            lock_timeout_seconds=lock_timeout_seconds,
-        )
-        yield guard
-
-    return patch(f"{_AUTH_MOD}.single_flight_token_refresh", _flight), spy
-
-
 class TestTokenManagerRefresh:
     """Rotation-safe refresh through the shared single-flight guard."""
 
@@ -286,7 +259,7 @@ class TestTokenManagerRefresh:
         )
         rotated = _make_token(expires_at=int(time.time()) + 3600)
         rotated["access_token"] = "at-rotated"
-        patcher, _spy = _patch_single_flight(_mock_guard(rotated))
+        patcher, _spy = patch_single_flight(refresh_guard(rotated))
 
         with patcher:
             assert await manager.get_valid_token() == "at-rotated"
@@ -301,8 +274,8 @@ class TestTokenManagerRefresh:
         rotated = _make_token(expires_at=int(time.time()) + 3600)
         rotated["access_token"] = "at-rotated"
         rotated["refresh_token"] = "rt-rotated"
-        guard = _mock_guard(rotated)
-        patcher, spy = _patch_single_flight(guard)
+        guard = refresh_guard(rotated)
+        patcher, spy = patch_single_flight(guard)
 
         with (
             patcher,
@@ -330,8 +303,8 @@ class TestTokenManagerRefresh:
             extra_data={"authorized_at": 1_700_000_000},
             account_name="Wash",
         )
-        guard = _mock_guard(None)
-        patcher, _spy = _patch_single_flight(guard)
+        guard = refresh_guard(None)
+        patcher, _spy = patch_single_flight(guard)
         response = _token_response(
             json_body={
                 "access_token": "at-new",
@@ -369,8 +342,8 @@ class TestTokenManagerRefresh:
     async def test_a_refused_sign_in_is_marked(self, tidal_creds) -> None:
         storage = FakeTokenStorage(_make_token(expires_at=int(time.time()) - 60))
         manager = TidalTokenManager(storage=storage, user_id=_UID)
-        guard = _mock_guard(None)
-        patcher, _spy = _patch_single_flight(guard)
+        guard = refresh_guard(None)
+        patcher, _spy = patch_single_flight(guard)
         response = _token_response(400, {"error": "invalid_grant"})
 
         with (
@@ -392,8 +365,8 @@ class TestTokenManagerRefresh:
         mock_storage.load_token.return_value = _make_token(
             expires_at=int(time.time()) - 60
         )
-        guard = _mock_guard(None)
-        patcher, _spy = _patch_single_flight(guard)
+        guard = refresh_guard(None)
+        patcher, _spy = patch_single_flight(guard)
         response = _token_response(500, {"error": "server_error"})
 
         with (

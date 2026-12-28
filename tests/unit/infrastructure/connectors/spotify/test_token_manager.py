@@ -3,15 +3,25 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 import time
+from typing import NamedTuple
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
 
-from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorInstanceError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    ConnectorInstanceError,
+    TokenRefreshContendedError,
+)
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
-from tests.fixtures.connector_transport import FakeTokenStorage
+from tests.fixtures.connector_transport import (
+    LOCK_MODULE,
+    FakeTokenStorage,
+    patch_single_flight,
+    refresh_guard,
+)
 
 _UID = "test-user"
 
@@ -46,6 +56,21 @@ def _token_endpoint(response: httpx2.Response) -> Generator[AsyncMock]:
         post = AsyncMock(return_value=response)
         make_client.return_value.__aenter__.return_value.post = post
         yield post
+
+
+class Flight(NamedTuple):
+    """The only refresh under way, and how it was asked for."""
+
+    guard: MagicMock
+    spy: MagicMock
+
+
+@pytest.fixture(autouse=True)
+def flight() -> Generator[Flight]:
+    guard = refresh_guard()
+    patcher, spy = patch_single_flight(guard)
+    with patcher:
+        yield Flight(guard, spy)
 
 
 _REFRESHED = {"access_token": "access-NEW", "token_type": "Bearer", "expires_in": 3600}
@@ -93,7 +118,10 @@ class TestSpotifyTokenManager:
         mock_storage.load_token.assert_awaited_once_with("spotify", _UID)
 
     async def test_refreshes_expired_token(
-        self, manager: SpotifyTokenManager, mock_storage: AsyncMock
+        self,
+        manager: SpotifyTokenManager,
+        mock_storage: AsyncMock,
+        flight: Flight,
     ):
         """Expired token is refreshed with its refresh token, and the result saved."""
         mock_storage.load_token.return_value = _make_token(expired=True)
@@ -106,12 +134,15 @@ class TestSpotifyTokenManager:
             "grant_type": "refresh_token",
             "refresh_token": "refresh-456",
         }
-        service, user_id, saved = mock_storage.renew_token.await_args.args
-        assert (service, user_id) == ("spotify", _UID)
+        flight.spy.assert_called_once_with(
+            "spotify",
+            _UID,
+            current_refresh_token="refresh-456",
+            # Whoever waits must outlast the ten seconds of a refresh.
+            lock_timeout_seconds=15.0,
+        )
+        (saved,) = flight.guard.save.await_args.args
         assert saved["access_token"] == "access-NEW"
-        assert mock_storage.renew_token.await_args.kwargs == {
-            "refreshed_with": "refresh-456"
-        }
         assert saved["refresh_token"] == "refresh-456"
 
     async def test_try_silent_refresh_returns_none_when_no_token(
@@ -149,7 +180,10 @@ class TestSpotifyTokenManager:
         assert result["access_token"] == "access-123"
 
     async def test_force_refresh_saves_to_storage(
-        self, manager: SpotifyTokenManager, mock_storage: AsyncMock
+        self,
+        manager: SpotifyTokenManager,
+        mock_storage: AsyncMock,
+        flight: Flight,
     ):
         """force_refresh refreshes an unexpired token and persists the new one."""
         mock_storage.load_token.return_value = _make_token()
@@ -158,12 +192,28 @@ class TestSpotifyTokenManager:
             token = await manager.force_refresh()
 
         assert token == "access-NEW"
-        service, user_id, saved = mock_storage.renew_token.await_args.args
-        assert (service, user_id) == ("spotify", _UID)
+        flight.spy.assert_called_once_with(
+            "spotify",
+            _UID,
+            current_refresh_token="refresh-456",
+            # Whoever waits must outlast the ten seconds of a refresh.
+            lock_timeout_seconds=15.0,
+        )
+        (saved,) = flight.guard.save.await_args.args
         assert saved["access_token"] == "access-NEW"
-        assert mock_storage.renew_token.await_args.kwargs == {
-            "refreshed_with": "refresh-456"
-        }
+
+    async def test_a_refresh_that_waits_too_long_sent_nothing(
+        self, manager: SpotifyTokenManager, mock_storage: AsyncMock
+    ):
+        """A playlist edit then knows that it can't have arrived."""
+        mock_storage.load_token.return_value = _make_token(expired=True)
+        contended = TokenRefreshContendedError("spotify")
+
+        with (
+            patch(f"{LOCK_MODULE}.single_flight_token_refresh", side_effect=contended),
+            pytest.raises(httpx2.ConnectTimeout),
+        ):
+            await manager.get_valid_token()
 
     async def test_force_refresh_raises_when_no_token(
         self, manager: SpotifyTokenManager, mock_storage: AsyncMock
@@ -174,37 +224,6 @@ class TestSpotifyTokenManager:
             await manager.force_refresh()
 
         assert raised.value.reason == "not_connected"
-
-    async def test_a_disconnect_during_the_refresh_is_not_undone(self):
-        storage = FakeTokenStorage(_make_token(expired=True))
-        manager = SpotifyTokenManager(storage=storage, user_id=_UID)
-
-        async def answer(*_args: object, **_kwargs: object) -> httpx2.Response:
-            await storage.delete_token("spotify", _UID)
-            return _token_endpoint_response(200, _REFRESHED)
-
-        with _token_endpoint(_token_endpoint_response(200, _REFRESHED)) as post:
-            post.side_effect = answer
-            with pytest.raises(ConnectorAuthRequiredError) as raised:
-                await manager.get_valid_token()
-
-        assert raised.value.reason == "not_connected"
-        assert storage.token is None
-
-    async def test_a_sign_in_during_the_refresh_is_the_one_that_counts(self):
-        storage = FakeTokenStorage(_make_token(expired=True))
-        manager = SpotifyTokenManager(storage=storage, user_id=_UID)
-        newer = {**_make_token(), "access_token": "newer", "refresh_token": "rt-new"}
-
-        async def answer(*_args: object, **_kwargs: object) -> httpx2.Response:
-            storage.token = newer
-            return _token_endpoint_response(200, _REFRESHED)
-
-        with _token_endpoint(_token_endpoint_response(200, _REFRESHED)) as post:
-            post.side_effect = answer
-            token = await manager.get_valid_token()
-
-        assert (token, storage.token) == ("newer", newer)
 
 
 class TestRefreshPreservesGrant:
@@ -415,14 +434,14 @@ class TestInvalidGrantOnRefresh:
         mock_storage.mark_rejected.assert_not_awaited()
 
     async def test_try_silent_refresh_still_swallows_other_errors(
-        self, manager: SpotifyTokenManager, mock_storage: AsyncMock
+        self, manager: SpotifyTokenManager, mock_storage: AsyncMock, flight: Flight
     ) -> None:
         mock_storage.load_token.return_value = _make_token(expired=True)
 
         with _token_endpoint(_token_endpoint_response(500, {"error": "server_error"})):
             assert await manager.try_silent_refresh() is None
 
-        mock_storage.renew_token.assert_not_awaited()
+        flight.guard.save.assert_not_awaited()
 
 
 class TestAuthorizedAtStamp:

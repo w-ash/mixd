@@ -10,8 +10,8 @@ Auth flow:
 3. If no token exists (first run), open browser to /authorize, run a minimal
    local HTTP server to capture the redirect code, then exchange code for tokens.
 
-Thread safety: asyncio.Lock prevents concurrent token refresh storms when
-multiple tasks call get_valid_token() simultaneously.
+asyncio.Lock makes the tasks that share a manager wait for one refresh, and
+renew_sign_in does so for managers and processes.
 """
 
 import asyncio
@@ -24,12 +24,17 @@ from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 import urllib.parse
 
 from attrs import define, field
+import httpx2
 
 from src.config import get_logger, settings
 from src.domain.entities.connector import Capability
-from src.domain.exceptions import ConnectorAuthRequiredError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    TokenRefreshContendedError,
+)
 from src.infrastructure.connectors._shared.connections import sign_in_required
 from src.infrastructure.connectors._shared.http_client import (
+    SPOTIFY_AUTH_TIMEOUT_SECONDS,
     make_spotify_auth_client,
     parse_json_response,
 )
@@ -181,27 +186,21 @@ class SpotifyTokenManager:
         """Renew ``current``, and hold the sign-in that counts now."""
         # Read again the next time, if this fails.
         self._token_info = None
-        self._token_info = cast(
-            SpotifyTokenCache,
-            await renew_sign_in(
+        try:
+            renewed = await renew_sign_in(
                 self.storage,
                 "spotify",
                 self.user_id,
                 cast(StoredToken, current),
-                self._refresh_and_store,
-            ),
-        )
+                self._refresh_token,
+                request_timeout=SPOTIFY_AUTH_TIMEOUT_SECONDS,
+            )
+        except TokenRefreshContendedError as error:
+            # For the callers, the token endpoint gave no answer in time, and the
+            # request that needs the token did not go out.
+            raise httpx2.ConnectTimeout(str(error)) from error
+        self._token_info = cast(SpotifyTokenCache, renewed)
         return self._token_info
-
-    async def _refresh_and_store(
-        self, refresh_token: str, current: StoredToken
-    ) -> StoredToken | None:
-        """Refresh ``current``. None: it is no longer the stored sign-in."""
-        renewed = await self._refresh_token(refresh_token, current)
-        kept = await self.storage.renew_token(
-            "spotify", self.user_id, renewed, refreshed_with=refresh_token
-        )
-        return renewed if kept else None
 
     # -------------------------------------------------------------------------
     # OAUTH FLOWS

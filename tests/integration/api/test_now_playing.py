@@ -328,7 +328,7 @@ class TestRead:
         assert spotify.refreshed_with == ["refresh"]
         assert spotify.signed_in_as == ["Bearer renewed-token"] * 3
 
-    async def test_a_sign_in_that_the_cli_replaced_ends_when_spotify_refuses_it(
+    async def test_a_sign_in_that_the_cli_replaced_ends_at_the_first_401(
         self,
         client: httpx2.AsyncClient,
         spotify: Spotify,
@@ -346,7 +346,8 @@ class TestRead:
         states = [(await read(client))["state"] for _ in range(2)]
 
         assert states == ["nothing", "nothing"]
-        assert spotify.refreshed_with == ["refresh"]
+        # The stored one counts, and nobody asks for a renewal of the old one.
+        assert spotify.refreshed_with == []
 
     async def test_a_sign_in_that_does_not_work_is_read_again_each_time(
         self, client: httpx2.AsyncClient, monkeypatch: pytest.MonkeyPatch

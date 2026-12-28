@@ -1,10 +1,10 @@
 """Single-flight token refresh, shared across processes.
 
 Serializes token refresh per (user, service) with a Postgres advisory
-xact lock, then double-checks the stored token under the lock. Built for
-services that rotate refresh tokens (Tidal): the provider treats a
-concurrent second refresh with the same refresh token as replay and
-revokes the grant. Service-agnostic through two completion signals: a
+xact lock, then double-checks the stored token under the lock. A provider
+that rotates refresh tokens (Tidal) treats a concurrent second refresh with
+the same refresh token as replay and revokes the grant, and one that may
+rotate them (Spotify) can refuse it. Service-agnostic through two completion signals: a
 loser adopts the stored token when EITHER the refresh token changed
 (rotation) OR ``extra_data["refreshed_at"]`` — stamped by every
 :meth:`TokenRefreshGuard.save` — is newer than the loser's own entry
@@ -36,11 +36,12 @@ than a wedged grant.
 Pool occupancy: the guard's session holds one pooled connection for the
 whole flight — advisory lock, re-read, the caller's refresh POST, and
 the save. The caller's ``invalid_grant`` handling additionally opens
-nested short sessions (load/delete through ``DatabaseTokenStorage``)
+a nested short session (``DatabaseTokenStorage.mark_rejected``)
 while the guard's connection is still checked out, so one in-flight
 refresh can briefly occupy two pooled connections. Bounded by the httpx
 timeout and the lock timeout, but worth remembering when sizing the
-pool.
+pool. Each entrant that waits holds a connection too: at the hour, one for
+every open tab of a user.
 """
 
 from collections.abc import AsyncGenerator
@@ -57,15 +58,13 @@ from src.config import get_logger
 from src.config.constants import TokenConstants
 from src.domain.exceptions import TokenRefreshContendedError
 from src.infrastructure.connectors._shared.token_storage import StoredToken
-from src.infrastructure.persistence.database.db_connection import get_session
-from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories._shared.advisory_lock import (
     advisory_lock_keys,
     take_advisory_lock,
 )
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
-    count_write,
+    writing_sign_in,
 )
 
 logger = get_logger(__name__)
@@ -130,7 +129,7 @@ class TokenRefreshGuard:
         """Persist the refreshed token through the lock-holding session.
 
         False when the user has disconnected or signed in again since: nothing is
-        written then, as in ``TokenStorage.renew_token``.
+        written then.
 
         Stamps ``extra_data["refreshed_at"]`` (Unix seconds) so entrants
         that arrived during this flight detect completion even when the
@@ -161,7 +160,7 @@ async def single_flight_token_refresh(
 
     Opens a dedicated session, applies ``lock_timeout_seconds`` as the
     transaction-local ``lock_timeout``, takes the blocking advisory xact
-    lock, then re-reads the stored token under ``user_context(user_id)``.
+    lock, then re-reads the stored token.
     A concurrent entrant waits at the lock; when it enters, the re-read
     shows the winner's completed refresh and its ``rotated_token`` is set.
 
@@ -176,30 +175,27 @@ async def single_flight_token_refresh(
     """
     storage = DatabaseTokenStorage()
     entered_at = time.time()
-    with user_context(user_id):
-        async with get_session() as session:
-            _ = await session.execute(
-                text("SELECT set_config('lock_timeout', :timeout_ms, true)"),
-                {"timeout_ms": str(int(lock_timeout_seconds * 1000))},
+    async with writing_sign_in(service, user_id) as session:
+        _ = await session.execute(
+            text("SELECT set_config('lock_timeout', :timeout_ms, true)"),
+            {"timeout_ms": str(int(lock_timeout_seconds * 1000))},
+        )
+        try:
+            await take_advisory_lock(session, refresh_lock_keys(service, user_id))
+        except DBAPIError as error:
+            if _is_lock_timeout(error):
+                raise TokenRefreshContendedError(service) from error
+            raise
+        stored = await storage.load_with_session(session, service, user_id)
+        rotated: StoredToken | None = None
+        if stored is not None and _flight_already_completed(
+            stored, current_refresh_token, entered_at
+        ):
+            logger.info(
+                "Token refresh already completed by a concurrent flight; skipping POST",
+                service=service,
             )
-            try:
-                await take_advisory_lock(session, refresh_lock_keys(service, user_id))
-            except DBAPIError as error:
-                if _is_lock_timeout(error):
-                    raise TokenRefreshContendedError(service) from error
-                raise
-            stored = await storage.load_with_session(session, service, user_id)
-            rotated: StoredToken | None = None
-            if stored is not None and _flight_already_completed(
-                stored, current_refresh_token, entered_at
-            ):
-                logger.info(
-                    "Token refresh already completed by a concurrent flight; "
-                    "skipping POST",
-                    service=service,
-                )
-                rotated = stored
-            yield TokenRefreshGuard(
-                rotated, current_refresh_token, session, service, user_id, storage
-            )
-    count_write(service, user_id)
+            rotated = stored
+        yield TokenRefreshGuard(
+            rotated, current_refresh_token, session, service, user_id, storage
+        )

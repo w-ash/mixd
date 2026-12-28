@@ -13,10 +13,7 @@ Two Tidal-specific rules shape this module (backlog v0.11.3 decisions):
   fallback.
 - **Refresh is single-flight per (user, service)** — Tidal ROTATES refresh
   tokens, and a concurrent second refresh with the same token reads as
-  replay and revokes the grant. Every refresh runs through the shared
-  Postgres-advisory-lock guard (``single_flight_token_refresh``): a losing
-  entrant adopts the winner's rotated token instead of POSTing, and the
-  winner persists the rotated pair through the guard's lock-holding session.
+  replay and revokes the grant. ``renew_sign_in`` sees to it.
 """
 
 import asyncio
@@ -48,9 +45,6 @@ from src.infrastructure.connectors._shared.token_storage import (
     TokenStorage,
 )
 from src.infrastructure.connectors.protocols import CreateStateFn
-from src.infrastructure.persistence.repositories.token_refresh_lock import (
-    single_flight_token_refresh,
-)
 
 if TYPE_CHECKING:
     # fastapi (~160ms import) is used only in annotations here; the guard
@@ -67,10 +61,6 @@ TIDAL_AUTHORIZE_URL = f"{TIDAL_LOGIN_BASE}/authorize"
 # Recorded scope set; verify against dashboard at T7 (app registration
 # records the dashboard's allowed-scope list in the epic's completion note).
 TIDAL_SCOPES: Final[list[str]] = ["collection.read"]
-
-# Waiters at the single-flight guard must outlast a healthy winner's
-# refresh POST: lock timeout = the configured request timeout + headroom.
-_LOCK_TIMEOUT_HEADROOM_SECONDS: Final = 5.0
 
 
 async def build_auth_url(
@@ -209,7 +199,7 @@ class TidalTokenManager:
                 raise sign_in_required("tidal", "not_connected")
             if token_expired(self._token_info):
                 logger.debug("Tidal access token expired — refreshing")
-                self._token_info = await self._renewed(self._token_info)
+                return self._access_token(await self._renewed(self._token_info))
             return self._access_token(self._token_info)
 
     async def force_refresh(self) -> str:
@@ -225,8 +215,7 @@ class TidalTokenManager:
             if self._token_info is None:
                 raise sign_in_required("tidal", "not_connected")
             logger.debug("Force-refreshing Tidal access token after 401")
-            self._token_info = await self._renewed(self._token_info)
-            return self._access_token(self._token_info)
+            return self._access_token(await self._renewed(self._token_info))
 
     @staticmethod
     def _access_token(token: StoredToken) -> str:
@@ -237,35 +226,18 @@ class TidalTokenManager:
         return access_token
 
     async def _renewed(self, current: StoredToken) -> StoredToken:
-        """Renew ``current``, and give the sign-in that counts now."""
+        """Renew ``current``, and hold the sign-in that counts now."""
         # Read again the next time, if this fails.
         self._token_info = None
-        return await renew_sign_in(
-            self.storage, "tidal", self.user_id, current, self._refresh_and_store
-        )
-
-    async def _refresh_and_store(
-        self, refresh_token: str, current: StoredToken
-    ) -> StoredToken | None:
-        """Refresh ``current`` through the shared single-flight guard.
-
-        The losing entrant of a concurrent flight adopts the winner's
-        rotated token (no POST); the winner POSTs and persists the rotated
-        pair via ``guard.save`` — through the lock-holding session, so the
-        rotation lands before the lock releases. None: ``current`` is no
-        longer the stored sign-in.
-        """
-        async with single_flight_token_refresh(
+        self._token_info = await renew_sign_in(
+            self.storage,
             "tidal",
             self.user_id,
-            current_refresh_token=refresh_token,
-            lock_timeout_seconds=settings.api.tidal.request_timeout
-            + _LOCK_TIMEOUT_HEADROOM_SECONDS,
-        ) as guard:
-            if guard.rotated_token is not None:
-                return guard.rotated_token
-            new_token = await self._post_refresh(refresh_token, current)
-            return new_token if await guard.save(new_token) else None
+            current,
+            self._post_refresh,
+            request_timeout=settings.api.tidal.request_timeout,
+        )
+        return self._token_info
 
     async def _post_refresh(
         self, refresh_token: str, current: StoredToken
