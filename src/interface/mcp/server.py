@@ -81,22 +81,21 @@ def mcp_annotations(spec: ToolSpec) -> ToolAnnotations:
     Fixed formula (annotations are untrusted client-side hints — mutation safety
     lives in the in-band confirmation gate, never here): reads are read-only and
     idempotent; writes are (blanket) destructive; mixd acts only on the user's
-    own library, so the world is closed. A control tool acts outside mixd, on the
-    user's device, and destroys nothing.
+    own library, so the world is closed.
     """
     is_read = spec.kind == "read"
     return ToolAnnotations(
         read_only_hint=is_read,
         destructive_hint=spec.kind == "write",
         idempotent_hint=is_read,
-        open_world_hint=spec.kind == "control",
+        open_world_hint=False,
     )
 
 
 def exposed_specs() -> list[ToolSpec]:
     """Registry tools exposed over MCP in the now-slice.
 
-    Read, control and synchronous write tools only. ``agentic`` tools are chat-executor
+    Read + synchronous write tools only. ``agentic`` tools are chat-executor
     concerns (the client brings its own loop); ``launches_operation`` writes
     wait for the gated Tasks-extension epic. The ``mcp_exposure`` classifier is
     the single source of truth shared with the capability matrix.

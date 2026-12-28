@@ -27,18 +27,6 @@ class TestAnnotations:
         assert ann.idempotent_hint is False
         assert ann.open_world_hint is False
 
-    def test_a_tool_that_steers_a_device_acts_outside_mixd(self) -> None:
-        """It destroys nothing, and a second "next" is not the same as one."""
-        spec = next(s for s in TOOLS if s.name == "steer_playback")
-        ann = mcp_annotations(spec)
-        assert ann.read_only_hint is False
-        assert ann.destructive_hint is False
-        assert ann.idempotent_hint is False
-        assert ann.open_world_hint is True
-        assert mcp_exposure(spec) == "exposed"
-        # It acts at the first call, so the client is not told to confirm.
-        assert "confirm" not in _to_mcp_tool(spec).input_schema["properties"]
-
 
 class TestExposure:
     def test_reads_and_sync_writes_exposed(self) -> None:
@@ -54,6 +42,12 @@ class TestExposure:
         long_op = next(s for s in TOOLS if s.launches_operation)
         assert mcp_exposure(agentic) == "agentic"
         assert mcp_exposure(long_op) == "pending_tasks"
+
+    def test_a_tool_that_acts_without_a_confirmation_stays_in_the_chat(self) -> None:
+        """The consent page promises that every action asks first."""
+        steer = next(s for s in TOOLS if s.name == "steer_playback")
+        assert mcp_exposure(steer) == "control"
+        assert not [s.name for s in exposed_specs() if s.kind not in {"read", "write"}]
 
     def test_exposed_specs_excludes_agentic_and_long_ops(self) -> None:
         names = {s.name for s in exposed_specs()}

@@ -127,9 +127,10 @@ table is generated from
 The tools the assistant calls, in registry (prompt) order. The **MCP**
 column is what the MCP server exposes to external clients over both
 transports — local stdio (`mixd mcp serve`) and remote authenticated
-HTTPS (`https://mixd.me/mcp`, v0.9.5): read, control and synchronous write tools
-are exposed; agentic tools and long-running (operation-launching) writes stay
+HTTPS (`https://mixd.me/mcp`, v0.9.5): read + synchronous write tools are
+exposed; agentic tools and long-running (operation-launching) writes stay
 chat-only for now — the latter pending the gated Tasks-extension epic.
+Control tools stay chat-only, because they act without a confirmation.
 
 | Tool | Kind | MCP | Description |
 | --- | --- | --- | --- |
@@ -171,7 +172,7 @@ chat-only for now — the latter pending the gated Tasks-extension epic.
 | get_discogs_snapshot | read | exposed | Call this to see the user's Discogs record collection as Discogs reports it: the total number of collected releases and the most recently added items (title, artist credits, year, physical formats, date added). |
 | get_tidal_snapshot | read | exposed | Call this to see the user's Tidal favorites as Tidal reports them: the total number of favorited tracks and the most recently added ones (title, artists, date favorited). |
 | query_now_playing | read | exposed | Call this when the user asks about the song that plays right now, or says 'this song'. |
-| steer_playback | control | exposed | Call this only when the user asks to pause, resume, skip, go back or seek. |
+| steer_playback | control | chat-only (acts without a confirmation) | Call this only when the user asks to pause, resume, skip, go back or seek. |
 | mark_playing_song | write | exposed | Call this to propose a tag or a rating for the song that plays right now, also when the library doesn't have it yet: the song joins the library with the mark. |
 | code_execution | agentic | chat-only (agentic) | Server-side Python sandbox for batch computation over the user's library. |
 | delegate_analysis | agentic | chat-only (agentic) | Use this when a question needs a genuinely multi-step investigation of the user's library — many lookups across play history, tags, preferences, and playlists whose intermediate results this conversation does not need. |
