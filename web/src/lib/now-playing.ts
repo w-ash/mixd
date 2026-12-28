@@ -34,7 +34,20 @@ export function afterAction(
   const state = { pause: "paused", resume: "playing", seek: answer.state }[
     action
   ] as NowPlayingSchema["state"];
-  return { ...answer, state, progress_ms: positionMs };
+  // What a service blocks depends on the state, so the next answer has to say it.
+  const blocked_actions = answer.blocked_actions.filter(
+    (blocked) =>
+      state === answer.state || (blocked !== "pause" && blocked !== "resume"),
+  );
+  return {
+    ...answer,
+    state,
+    blocked_actions,
+    progress_ms: positionMs,
+    // A wait counts from the answer that asked for it, not from this one.
+    message: null,
+    retry_after_seconds: null,
+  };
 }
 
 const FOLDED_KEY = "mixd:nowPlayingFolded";

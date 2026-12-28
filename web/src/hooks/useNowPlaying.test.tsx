@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
@@ -19,6 +19,14 @@ const DONE: SteerResultSchema = {
   message: null,
   retry_after_seconds: null,
 };
+
+const WAIT: SteerResultSchema = {
+  outcome: "unavailable",
+  message: "Spotify asks mixd to wait.",
+  retry_after_seconds: 90,
+};
+
+const SONG_B = nowPlaying({ item: { song_id: "song-b", title: "Low Tide" } });
 
 let reads = 0;
 let answer: NowPlayingSchema | Response;
@@ -65,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  onlineManager.setOnline(true);
   await setVisible(true);
   toast.dismiss();
   vi.useRealTimers();
@@ -131,6 +140,39 @@ describe("reading what plays", () => {
     },
   );
 
+  it("keeps to the wait when a connection changes", async () => {
+    answer = {
+      ...NOTHING_PLAYS,
+      state: "unavailable",
+      retry_after_seconds: 90,
+    };
+    const { client } = setup();
+    await pass(100);
+    await act(() => invalidateTags(client, ["connectors"]));
+    await pass(80_000);
+    expect(reads).toBe(1);
+
+    await pass(11_000);
+    expect(reads).toBe(2);
+  });
+
+  it("reads nothing in a hidden tab when a connection or the network changes", async () => {
+    const { client } = setup();
+    await pass(100);
+    await setVisible(false);
+    await pass(20_000);
+    await act(() => invalidateTags(client, ["connectors"]));
+    act(() => onlineManager.setOnline(false));
+    await pass(100);
+    act(() => onlineManager.setOnline(true));
+    await pass(100);
+    expect(reads).toBe(1);
+
+    await setVisible(true);
+    await pass(100);
+    expect(reads).toBe(2);
+  });
+
   it("stops asking for a user who is signed out", async () => {
     answer = HttpResponse.json(
       { error: { code: "UNAUTHORIZED", message: "Signed out" } },
@@ -171,6 +213,122 @@ describe("steering", () => {
     await pass(5_000);
     expect(sent).toHaveLength(1);
     expect(reads).toBe(2);
+  });
+
+  it("reads once after the last of two actions", async () => {
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(800);
+    act(() => result.current.steer("next"));
+    await pass(900);
+    expect(reads).toBe(1);
+
+    await pass(300);
+    expect(reads).toBe(2);
+  });
+
+  it("waits with the read after an action until the tab is shown", async () => {
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(200);
+    await setVisible(false);
+    await pass(5_000);
+    expect(reads).toBe(1);
+
+    await setVisible(true);
+    await pass(100);
+    expect(reads).toBe(2);
+  });
+
+  it("lets a read that was out before a pause not undo it", async () => {
+    const { result } = setup();
+    await pass(9_900);
+    const old = Promise.withResolvers<void>();
+    server.use(
+      http.get("*/api/v1/now-playing", async () => {
+        await old.promise;
+        return HttpResponse.json(nowPlaying());
+      }),
+    );
+    await pass(500);
+    act(() => result.current.steer("pause"));
+    await pass(100);
+    old.resolve();
+    await pass(200);
+
+    expect(result.current.answer?.state).toBe("paused");
+  });
+
+  it("offers Play at once after a pause, though the old answer blocked it", async () => {
+    answer = nowPlaying({ blocked_actions: ["resume", "previous"] });
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("pause"));
+    await pass(100);
+
+    expect(result.current.answer?.state).toBe("paused");
+    expect(result.current.reasonAgainst("resume")).toBeUndefined();
+    expect(result.current.reasonAgainst("previous")).toBeDefined();
+  });
+
+  it("fails at once while offline, and sends nothing later", async () => {
+    server.use(
+      http.post("*/api/v1/now-playing/:action", ({ params }) => {
+        if (!onlineManager.isOnline()) return HttpResponse.error();
+        sent.push([String(params.action), null]);
+        return HttpResponse.json(DONE);
+      }),
+    );
+    const { result } = setup();
+    await pass(100);
+    act(() => onlineManager.setOnline(false));
+    act(() => result.current.steer("next"));
+    await pass(200);
+    expect(result.current.steering).toBeUndefined();
+    expect(toast.getToasts()).toMatchObject([
+      { title: "Couldn't skip to the next song" },
+    ]);
+
+    act(() => onlineManager.setOnline(true));
+    await pass(5_000);
+    expect(sent).toEqual([]);
+  });
+
+  it("gives up on an action after 15 seconds, and reads what plays", async () => {
+    steerAnswer = () => new Promise<Response>(() => {});
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("pause"));
+    await pass(14_000);
+    expect(result.current.steering).toBe("pause");
+    expect(reads).toBe(1);
+
+    await pass(1_500);
+    expect(result.current.steering).toBeUndefined();
+    expect(result.current.answer?.state).toBe("playing");
+    expect(toast.getToasts()).toMatchObject([
+      { title: "Spotify didn't answer in time." },
+    ]);
+    await pass(1_000);
+    expect(reads).toBe(2);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("keeps a newer answer when an action fails after it", async () => {
+    const answered = Promise.withResolvers<Response>();
+    steerAnswer = () => answered.promise;
+    const { client, result } = setup();
+    await pass(100);
+    act(() => result.current.steer("pause"));
+    await pass(100);
+    answer = SONG_B;
+    await act(() => invalidateTags(client, ["connectors"]));
+    answered.resolve(HttpResponse.json({ ...DONE, outcome: "no_answer" }));
+    await pass(200);
+
+    expect(result.current.answer?.item?.title).toBe("Low Tide");
   });
 
   it("ignores a second press until the first is answered", async () => {
@@ -277,6 +435,46 @@ describe("why a button can't work", () => {
     answer = nowPlaying({ state: "paused" });
     await pass(1_000);
 
+    expect(result.current.reasonAgainst("resume")).toBeUndefined();
+  });
+
+  it("holds as long as the service asks after an action, with no read", async () => {
+    steerAnswer = () => HttpResponse.json(WAIT);
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("pause"));
+    await pass(200);
+    expect(result.current.answer?.state).toBe("playing");
+    expect(result.current.reasonAgainst("next")).toBe(
+      "Spotify asks mixd to wait.",
+    );
+    act(() => result.current.steer("next"));
+    await pass(85_000);
+    expect(sent).toHaveLength(1);
+    expect(reads).toBe(1);
+
+    await pass(6_000);
+    expect(reads).toBe(2);
+    expect(result.current.reasonAgainst("next")).toBeUndefined();
+  });
+
+  it("starts no second wait when the user acts right after the first", async () => {
+    steerAnswer = () => HttpResponse.json(WAIT);
+    const { result } = setup();
+    await pass(100);
+    act(() => result.current.steer("next"));
+    await pass(89_000);
+    server.use(
+      http.get("*/api/v1/now-playing", () => new Promise<Response>(() => {}), {
+        once: true,
+      }),
+    );
+    await pass(1_500);
+    steerAnswer = () => HttpResponse.json(DONE);
+    act(() => result.current.steer("pause"));
+    await pass(200);
+
+    expect(sent).toHaveLength(2);
     expect(result.current.reasonAgainst("resume")).toBeUndefined();
   });
 
