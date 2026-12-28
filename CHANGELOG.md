@@ -17,7 +17,8 @@ SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.
 - **A button that can't work says why**, for example when no device is active or when Spotify can't control the device. Steering needs Spotify Premium.
 - **A skip goes out once.** If Spotify doesn't answer, mixd looks at what plays instead of skipping again.
 - **The bar folds** to a thin row and takes no space when nothing plays. A podcast, an advert or a local file is shown without tags and rating.
-- **The assistant** can say what plays, and pause, resume, skip or move in the song without asking first. Before it tags or rates the song, it asks.
+- **The assistant** can say what plays, and pause, resume, skip or move in the song without asking first. Before it tags or rates the song, it asks. An app that you connected over MCP can see what plays, but can't steer it.
+- **After you confirm something in the chat, the page shows it at once.** If that changes a workflow that you are editing, your unsaved edits stay, and mixd says that a newer version was saved.
 - **A service that you disconnect stays disconnected.** Spotify or Tidal could come back if mixd was renewing the sign-in at that moment.
 
 → [details](docs/backlog/v0.13.x.md#v0133-now-playing)
