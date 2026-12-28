@@ -23,7 +23,7 @@ SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 **If you use the terminal:** `mixd playlist browse`, `import` and `refresh` replace the commands with "spotify" in their name, and take `--connector`. `--direction pull|push` replaces `--source`.
 
-**If you run mixd yourself:** migrations 077 and 078 run with the update. `scripts/probe_apple.py` has two more commands, `playlists` and `albums`.
+**If you run mixd yourself:** migrations 077 and 078 run with the update. `scripts/probe_apple.py` has two more commands, `playlists` and `albums`. If you set `TOKEN_ENCRYPTION_KEY` after people had signed in to their services, `scripts/encrypt_stored_tokens.py` encrypts the sign-ins that are stored already ([how](docs/deployment.md)).
 
 → [details](docs/backlog/v0.13.x.md#v0132-apple-music-playlists-and-albums)
 
