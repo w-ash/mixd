@@ -1,8 +1,11 @@
-import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 
 import type { WorkflowDefSchemaInput } from "#/api/generated/model";
+import { getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchMutationKey } from "#/api/generated/workflows/workflows";
 import { resolveEditorEntry } from "#/lib/editor-entry";
+import { toasts } from "#/lib/toasts";
 import { useEditorStore } from "#/stores/editor-store";
 
 /** The fetched existing workflow the editor hydrates from in the `load` intent. */
@@ -30,13 +33,32 @@ export function useEditorEntry(
   const location = useLocation();
   const loadWorkflow = useEditorStore((s) => s.loadWorkflow);
 
-  // `load`: hydrate from the fetched existing workflow when it arrives. A later read
-  // with the same definition, for example after a run, leaves unsaved edits alone.
-  const loadedId = workflow?.id;
+  // `load`: hydrate from the fetched existing workflow when it arrives, and again
+  // when a later read brings another definition, unless that would lose edits.
+  const queryClient = useQueryClient();
+  const openId = useRef<string>(undefined);
+  const id = workflow?.id;
   const definition = workflow?.definition;
   useEffect(() => {
-    if (definition) loadWorkflow(definition, loadedId);
-  }, [definition, loadedId, loadWorkflow]);
+    if (!definition) return;
+    const canvas = useEditorStore.getState();
+    if (openId.current === id && canvas.workflowId === id && canvas.isDirty) {
+      // A read can bring the user's own save before that save is answered.
+      const isOwnSave = queryClient.isMutating({
+        mutationKey:
+          getUpdateWorkflowApiV1WorkflowsWorkflowIdPatchMutationKey(),
+      });
+      if (!isOwnSave) {
+        toasts.info(
+          "A newer version of this workflow was saved, and your unsaved edits are still here.",
+          { id: "newer-workflow" },
+        );
+      }
+      return;
+    }
+    openId.current = id;
+    loadWorkflow(definition, id);
+  }, [definition, id, loadWorkflow, queryClient]);
 
   // `blank` vs `seed` on a fresh `/workflows/new`. Reset only on a genuine blank
   // entry; a seed navigation (import) already handed the store a draft to keep.

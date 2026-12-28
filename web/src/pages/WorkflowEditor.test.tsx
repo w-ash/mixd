@@ -1,7 +1,8 @@
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mockMatchMedia } from "#/test/test-utils";
 
@@ -108,19 +109,25 @@ describe("WorkflowEditor entry intent", () => {
     expect(useEditorStore.getState().workflowName).toBe("Imported draft");
     expect(useEditorStore.getState().isDirty).toBe(true);
   });
+});
 
-  it("keeps unsaved edits when the workflow is read again after a run", async () => {
-    let reads = 0;
-    server.use(
-      http.get("*/api/v1/workflows/w1", () => {
-        reads += 1;
-        return HttpResponse.json({
-          id: "w1",
-          updated_at: `2026-12-28T10:00:0${reads}Z`,
-          definition: { id: "w1", name: "Saved", version: "1.0", tasks: [] },
-        });
-      }),
-    );
+describe("a workflow that is read again while it is open", () => {
+  const NEWER =
+    "A newer version of this workflow was saved, and your unsaved edits are still here.";
+
+  /** What the server has. Each read gives it another `updated_at`. */
+  let saved = "";
+  let reads = 0;
+  const answer = () =>
+    HttpResponse.json({
+      id: "w1",
+      updated_at: `2026-12-28T10:00:0${reads}Z`,
+      definition: { id: "w1", name: saved, version: "1.0", tasks: [] },
+    });
+  const nameOnCanvas = () => useEditorStore.getState().workflowName;
+  const told = () => toast.getToasts().map((t) => "title" in t && t.title);
+
+  async function open() {
     const queryClient = createTestQueryClient();
     renderWithProviders(
       <Routes>
@@ -131,17 +138,87 @@ describe("WorkflowEditor entry intent", () => {
         routerProps: { initialEntries: ["/workflows/w1/edit"] },
       },
     );
-    await waitFor(() =>
-      expect(useEditorStore.getState().workflowName).toBe("Saved"),
+    await waitFor(() => expect(nameOnCanvas()).toBe("Saved"));
+    return {
+      edit: () => act(() => useEditorStore.getState().setName("Edited")),
+      readAgain: () => act(() => invalidateAllTags(queryClient)),
+    };
+  }
+
+  beforeEach(() => {
+    saved = "Saved";
+    reads = 0;
+    server.use(
+      http.get("*/api/v1/workflows/w1", () => {
+        reads += 1;
+        return answer();
+      }),
     );
-    act(() =>
-      useEditorStore.setState({ workflowName: "Edited", isDirty: true }),
-    );
-    await act(() => invalidateAllTags(queryClient));
+  });
+
+  afterEach(() => {
+    toast.dismiss();
+    useEditorStore.getState().resetWorkflow();
+  });
+
+  it("keeps unsaved edits after a run, and says nothing", async () => {
+    const { edit, readAgain } = await open();
+    edit();
+    await readAgain();
 
     expect(reads).toBe(2);
-    expect(useEditorStore.getState().workflowName).toBe("Edited");
+    expect(nameOnCanvas()).toBe("Edited");
+    expect(told()).toEqual([]);
   });
+
+  it("keeps unsaved edits when a newer version was saved, and says so once", async () => {
+    const { edit, readAgain } = await open();
+    edit();
+    saved = "Newer";
+    await readAgain();
+    await readAgain();
+
+    expect(nameOnCanvas()).toBe("Edited");
+    expect(useEditorStore.getState().isDirty).toBe(true);
+    expect(told()).toEqual([NEWER]);
+  });
+
+  it("shows a newer version when nothing is unsaved", async () => {
+    const { readAgain } = await open();
+    saved = "Newer";
+    await readAgain();
+
+    expect(nameOnCanvas()).toBe("Newer");
+    expect(told()).toEqual([]);
+  });
+
+  it.each([
+    ["and shows it", false],
+    ["also when it is read before the save is answered", true],
+  ])(
+    "takes the user's own save for no newer version, %s",
+    async (_, isRead) => {
+      const taken = Promise.withResolvers<void>();
+      server.use(
+        http.patch("*/api/v1/workflows/w1", async () => {
+          saved = "Edited";
+          await taken.promise;
+          return answer();
+        }),
+      );
+      const { edit, readAgain } = await open();
+      edit();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(saved).toBe("Edited"));
+      if (isRead) await readAgain();
+      expect(told()).toEqual([]);
+      taken.resolve();
+
+      await waitFor(() => expect(told()).toEqual(["Workflow saved"]));
+      expect(nameOnCanvas()).toBe("Edited");
+      expect(useEditorStore.getState().isDirty).toBe(false);
+    },
+  );
 });
 
 describe("WorkflowEditor mobile gate", () => {
