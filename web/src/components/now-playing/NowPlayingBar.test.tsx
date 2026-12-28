@@ -348,6 +348,19 @@ it("seeks with the keyboard after a touch was cut off", async () => {
   await waitFor(() => expect(api.steered).toEqual(["seek"]));
 });
 
+/** Keeps the service's answer to each action back until it is let go. */
+function holdActions() {
+  const held = Promise.withResolvers<void>();
+  server.use(
+    http.post("*/api/v1/now-playing/:action", async ({ params }) => {
+      api.steered.push(String(params.action));
+      await held.promise;
+      return HttpResponse.json(DONE);
+    }),
+  );
+  return held.resolve;
+}
+
 describe("a seek that comes too late", () => {
   it("does not reach the next song", async () => {
     const { play } = show(nowPlaying({ state: "paused" }));
@@ -362,15 +375,35 @@ describe("a seek that comes too late", () => {
     );
   });
 
-  it("shows where the song is when another action is out", async () => {
-    const answered = Promise.withResolvers<void>();
-    server.use(
-      http.post("*/api/v1/now-playing/:action", async ({ params }) => {
-        api.steered.push(String(params.action));
-        await answered.promise;
-        return HttpResponse.json(DONE);
-      }),
+  it("goes out when the action before it has ended by then", async () => {
+    const answer = holdActions();
+    show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
+    fireEvent.click(await findButton("Play"));
+    await waitFor(() => expect(api.steered).toEqual(["resume"]));
+    await pressRight();
+    answer();
+
+    await waitFor(() => expect(api.steered).toEqual(["resume", "seek"]));
+  });
+
+  it("does not go out beside an action that began after it", async () => {
+    const answer = holdActions();
+    show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
+    await pressRight();
+    fireEvent.click(button("Next"));
+    await waitFor(() => expect(api.steered).toEqual(["next"]));
+    await pass(600);
+
+    expect(api.steered).toEqual(["next"]);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      "0:40 of 3:20",
     );
+    answer();
+  });
+
+  it("shows where the song is when another action is out", async () => {
+    const answer = holdActions();
     show(nowPlaying({ state: "paused", progress_ms: 40_000 }));
     await pressRight();
     await waitFor(() => expect(api.steered).toEqual(["seek"]));
@@ -382,7 +415,7 @@ describe("a seek that comes too late", () => {
       "aria-valuetext",
       "0:45 of 3:20",
     );
-    answered.resolve();
+    answer();
   });
 });
 

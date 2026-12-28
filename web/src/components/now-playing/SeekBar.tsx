@@ -21,6 +21,9 @@ export function SeekBar({ playing, onSeek, disabledReason }: SeekBarProps) {
   /** Where the user moved to, until it is sent. */
   const [target, setTarget] = useState<number>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** What can be done changes while the timer runs, so it calls the newest one. */
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
   const isCutOff = useRef(false);
   const startAnew = () => {
     isCutOff.current = false;
@@ -73,7 +76,7 @@ export function SeekBar({ playing, onSeek, disabledReason }: SeekBarProps) {
           timer.current = setTimeout(() => {
             timer.current = undefined;
             setTarget(undefined);
-            onSeek(next);
+            onSeekRef.current(next);
           }, SETTLE_MS);
         }}
       />
