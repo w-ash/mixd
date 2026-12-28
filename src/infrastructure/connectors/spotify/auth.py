@@ -39,6 +39,7 @@ from src.infrastructure.connectors._shared.oauth import (
     carry_forward_token_fields,
     compute_pkce_challenge,
     raise_for_refused_refresh,
+    renew_sign_in,
     token_expired,
 )
 from src.infrastructure.connectors._shared.token_storage import (
@@ -69,6 +70,10 @@ CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
     "history_import_api": frozenset({"user-read-recently-played"}),
     "likes_check": _READ_LIBRARY,
     "likes_import": _READ_LIBRARY,
+    "playback": frozenset({
+        "user-modify-playback-state",
+        "user-read-currently-playing",
+    }),
     "playlist_export": _WRITE_PLAYLISTS,
     "playlist_import": frozenset({
         "playlist-read-private",
@@ -172,11 +177,31 @@ class SpotifyTokenManager:
             return None
         return cast(SpotifyTokenCache, stored)
 
-    async def _save_to_storage(self, token_info: SpotifyTokenCache) -> None:
-        """Persist token to storage."""
-        await self.storage.save_token(
-            "spotify", self.user_id, cast(StoredToken, token_info)
+    async def _renewed(self, current: SpotifyTokenCache) -> SpotifyTokenCache:
+        """Renew ``current``, and hold the sign-in that counts now."""
+        # Read again the next time, if this fails.
+        self._token_info = None
+        self._token_info = cast(
+            SpotifyTokenCache,
+            await renew_sign_in(
+                self.storage,
+                "spotify",
+                self.user_id,
+                cast(StoredToken, current),
+                self._refresh_and_store,
+            ),
         )
+        return self._token_info
+
+    async def _refresh_and_store(
+        self, refresh_token: str, current: StoredToken
+    ) -> StoredToken | None:
+        """Refresh ``current``. None: it is no longer the stored sign-in."""
+        renewed = await self._refresh_token(refresh_token, current)
+        kept = await self.storage.renew_token(
+            "spotify", self.user_id, renewed, refreshed_with=refresh_token
+        )
+        return renewed if kept else None
 
     # -------------------------------------------------------------------------
     # OAUTH FLOWS
@@ -188,12 +213,14 @@ class SpotifyTokenManager:
         client_secret = settings.credentials.spotify_client_secret.get_secret_value()
         return base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
 
-    async def _refresh_token(self, refresh_token: str) -> SpotifyTokenCache:
+    async def _refresh_token(
+        self, refresh_token: str, current: StoredToken
+    ) -> StoredToken:
         """Exchange refresh token for new access token via /api/token.
 
         Raises:
-            ConnectorAuthRequiredError: Spotify refused the sign-in, which is
-                marked as dead. The user signs in again.
+            ConnectorAuthRequiredError: Spotify refused the sign-in. It is marked
+                as dead, if it is the stored one.
             ConnectorInstanceError: Spotify refused mixd's own credentials.
             httpx2.HTTPStatusError: On any other non-2xx response, unchanged.
         """
@@ -206,13 +233,9 @@ class SpotifyTokenManager:
                     "refresh_token": refresh_token,
                 },
             )
-            try:
-                await raise_for_refused_refresh(
-                    response, self.storage, "spotify", self.user_id, refresh_token
-                )
-            except ConnectorAuthRequiredError:
-                self._token_info = None
-                raise
+            await raise_for_refused_refresh(
+                response, self.storage, "spotify", self.user_id, refresh_token
+            )
             raw = parse_json_response(response)
 
         expires_in = raw.get("expires_in", 3600)
@@ -222,14 +245,12 @@ class SpotifyTokenManager:
         # Spotify may omit refresh_token and scope from a refresh response, and
         # extra_data/account_name are ours (authorized_at anchors the 6-month
         # refresh-grant window; account_name is the status probe's /me
-        # backfill) — carry all four forward from the cached token.
+        # backfill) — carry all four forward from the current token.
         merged = carry_forward_token_fields(
-            cast("StoredToken", raw),
-            cast("StoredToken | None", self._token_info),
-            refresh_token=refresh_token,
+            cast("StoredToken", raw), current, refresh_token=refresh_token
         )
         logger.debug("Spotify access token refreshed successfully")
-        return cast("SpotifyTokenCache", merged)
+        return merged
 
     def run_browser_auth(self) -> str:
         """Run Authorization Code flow: open browser, capture redirect code.
@@ -344,20 +365,9 @@ class SpotifyTokenManager:
 
             if token_expired(cast("StoredToken", self._token_info)):
                 logger.debug("Spotify access token expired — refreshing")
-                self._token_info = await self._refresh_token(
-                    self._require_refresh_token(self._token_info)
-                )
-                await self._save_to_storage(self._token_info)
+                return (await self._renewed(self._token_info))["access_token"]
 
             return self._token_info["access_token"]
-
-    @staticmethod
-    def _require_refresh_token(token_info: SpotifyTokenCache) -> str:
-        """The refresh token. A sign-in that Spotify refused has none left."""
-        refresh_token = token_info.get("refresh_token")
-        if not refresh_token:
-            raise sign_in_required("spotify")
-        return refresh_token
 
     async def try_silent_refresh(self) -> SpotifyTokenCache | None:
         """Attempt silent token refresh without browser fallback.
@@ -380,17 +390,12 @@ class SpotifyTokenManager:
             if not token_expired(cast("StoredToken", self._token_info)):
                 return self._token_info
             try:
-                self._token_info = await self._refresh_token(
-                    self._require_refresh_token(self._token_info)
-                )
+                return await self._renewed(self._token_info)
             except ConnectorAuthRequiredError:
                 raise
             except Exception:
                 logger.warning("Silent token refresh failed", exc_info=True)
                 return None
-            else:
-                await self._save_to_storage(self._token_info)
-                return self._token_info
 
     async def force_refresh(self) -> str:
         """Force-refresh the access token regardless of its current expiry state.
@@ -413,11 +418,7 @@ class SpotifyTokenManager:
             if self._token_info is None:
                 raise sign_in_required("spotify", "not_connected")
             logger.debug("Force-refreshing Spotify access token after 401")
-            self._token_info = await self._refresh_token(
-                self._require_refresh_token(self._token_info)
-            )
-            await self._save_to_storage(self._token_info)
-            return self._token_info["access_token"]
+            return (await self._renewed(self._token_info))["access_token"]
 
 
 # -------------------------------------------------------------------------

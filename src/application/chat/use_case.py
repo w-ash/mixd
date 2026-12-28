@@ -40,6 +40,7 @@ from src.domain.exceptions import (
     ChatRefusedError,
     MaxRoundsExceededError,
     ResponseTruncatedError,
+    ToolExecutionError,
 )
 
 logger = get_logger(__name__)
@@ -147,7 +148,7 @@ class ChatUseCase:
         """Return True when every block is a known read-only tool.
 
         Read tools own no transaction across the round, so they are safe to run
-        concurrently. Writes, agentic tools, and unknown names are not.
+        concurrently. Every other kind and unknown names are not.
         """
         kinds = self._kinds()
         sequential = self._kept_sequential()
@@ -155,6 +156,12 @@ class ChatUseCase:
             kinds.get(block.name) == "read" and block.name not in sequential
             for block in blocks
         )
+
+    async def _dispatch(self, block: ToolUseBlock, ctx: ToolContext) -> JsonValue:
+        """Run one tool. Code in the sandbox reaches the read tools only."""
+        if block.caller != "direct" and self._kinds().get(block.name) != "read":
+            raise ToolExecutionError(f"The sandbox can't call {block.name!r}")
+        return await self._execute_tool(block.name, block.input, ctx)
 
     async def _run_block(
         self, block: ToolUseBlock, ctx: ToolContext
@@ -165,7 +172,7 @@ class ChatUseCase:
         group is not cancelled by one tool's error.
         """
         try:
-            summary = await self._execute_tool(block.name, block.input, ctx)
+            summary = await self._dispatch(block, ctx)
             # Dispatchers eagerly wrap attacker-controllable library text in
             # <user_data> tags (see user_data.py). The model content keeps the
             # tags (quoted as data); the event boundary strips them so the
@@ -205,7 +212,7 @@ class ChatUseCase:
 
         An all-read round runs concurrently — each tool opens its own short
         transaction, so they share no session — behind a semaphore so one round
-        cannot drain the connection pool. Any write, agentic, unknown, or
+        cannot drain the connection pool. Any write, control, agentic, unknown, or
         ``parallel_safe=False`` tool keeps the whole round sequential (those may
         depend on each other's effects), and the sequential path yields each
         outcome as its tool finishes so the stream stays live.

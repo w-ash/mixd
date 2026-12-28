@@ -130,10 +130,7 @@ class TestAuthFailures:
             _ = await client.get_storefront()
 
         assert len(requests) == 1
-        assert storage.token is not None
-        assert storage.rejected == [
-            ("apple", TEST_USER_ID, storage.token["access_token"])
-        ]
+        assert storage.rejected == [("apple", TEST_USER_ID, "test-music-user-token")]
         assert storage.saved == []
         # The storefront memo rides on the rejected MUT — dropped with it.
         assert client.cached_storefront is None
@@ -151,10 +148,7 @@ class TestAuthFailures:
         with pytest.raises(ConnectorAuthRequiredError):
             _ = await client.get_storefront()
 
-        assert storage.token is not None
-        assert storage.rejected == [
-            ("apple", TEST_USER_ID, storage.token["access_token"])
-        ]
+        assert storage.rejected == [("apple", TEST_USER_ID, "test-music-user-token")]
         assert storage.saved == []
 
     async def test_catalog_403_is_not_reauth_and_writes_no_marker(

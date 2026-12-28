@@ -28,7 +28,7 @@ Known loss mode (post-POST, pre-commit): an exception between the
 winner's successful refresh POST and its commit rolls back the rotated
 pair while the provider has already invalidated the old refresh token
 upstream. The stored token is then permanently dead — the next refresh
-POSTs it, gets ``invalid_grant``, compare-and-deletes the row, and the
+POSTs it, gets ``invalid_grant``, marks the row as dead, and the
 user must reconnect. Accepted degradation: the window is one local
 commit wide, and the failure converges on the reconnect flow rather
 than a wedged grant.
@@ -65,6 +65,7 @@ from src.infrastructure.persistence.repositories._shared.advisory_lock import (
 )
 from src.infrastructure.persistence.repositories.token_storage import (
     DatabaseTokenStorage,
+    count_write,
 )
 
 logger = get_logger(__name__)
@@ -113,19 +114,23 @@ class TokenRefreshGuard:
     """What one entrant sees under the lock.
 
     ``rotated_token`` is ``None`` when this entrant won the flight:
-    perform the refresh POST and call :meth:`save`. Otherwise another
-    flight already completed a refresh — use ``rotated_token`` and skip
-    the POST.
+    perform the refresh POST with ``_refresh_token`` and call :meth:`save`.
+    Otherwise another flight already completed a refresh — use
+    ``rotated_token`` and skip the POST.
     """
 
     rotated_token: StoredToken | None
+    _refresh_token: str
     _session: AsyncSession
     _service: str
     _user_id: str
     _storage: DatabaseTokenStorage
 
-    async def save(self, new_token: StoredToken) -> None:
+    async def save(self, new_token: StoredToken) -> bool:
         """Persist the refreshed token through the lock-holding session.
+
+        False when the user has disconnected or signed in again since: nothing is
+        written then, as in ``TokenStorage.renew_token``.
 
         Stamps ``extra_data["refreshed_at"]`` (Unix seconds) so entrants
         that arrived during this flight detect completion even when the
@@ -135,8 +140,12 @@ class TokenRefreshGuard:
         extra_data["refreshed_at"] = time.time()
         to_save = new_token.copy()
         to_save["extra_data"] = extra_data
-        await self._storage.save_with_session(
-            self._session, self._service, self._user_id, to_save
+        return await self._storage.renew_with_session(
+            self._session,
+            self._service,
+            self._user_id,
+            to_save,
+            refreshed_with=self._refresh_token,
         )
 
 
@@ -190,4 +199,7 @@ async def single_flight_token_refresh(
                     service=service,
                 )
                 rotated = stored
-            yield TokenRefreshGuard(rotated, session, service, user_id, storage)
+            yield TokenRefreshGuard(
+                rotated, current_refresh_token, session, service, user_id, storage
+            )
+    count_write(service, user_id)

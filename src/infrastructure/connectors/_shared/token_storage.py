@@ -103,6 +103,22 @@ class TokenStorage(Protocol):
         """Persist token data for a service and user. Upserts (creates or replaces)."""
         ...
 
+    async def renew_token(
+        self,
+        service: str,
+        user_id: str,
+        token_data: StoredToken,
+        *,
+        refreshed_with: str,
+    ) -> bool:
+        """Store what a refresh gave, if the sign-in that was refreshed still stands.
+
+        ``refreshed_with`` is the refresh token that was sent. False when the user
+        has disconnected or signed in again since: nothing is written then, because
+        it would bring the old sign-in back.
+        """
+        ...
+
     async def update_extra_data(
         self,
         service: str,
@@ -143,3 +159,20 @@ def get_token_storage() -> TokenStorage:
     )
 
     return DatabaseTokenStorage()
+
+
+class HeldSignIns(TokenStorage, Protocol):
+    """Token storage that answers a repeated read from this process's memory."""
+
+    def let_go(self, service: str, user_id: str) -> None:
+        """Read this sign-in from the database the next time."""
+        ...
+
+
+def get_held_token_storage() -> HeldSignIns:
+    """Return the storage for what is asked every few seconds."""
+    from src.infrastructure.persistence.repositories.token_storage import (
+        HeldTokenStorage,
+    )
+
+    return HeldTokenStorage()

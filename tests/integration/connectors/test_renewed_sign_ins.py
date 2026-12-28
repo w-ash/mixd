@@ -1,0 +1,196 @@
+"""A sign-in that changes while mixd renews it, for each service that renews them.
+
+The token store is real, and the service's token endpoint is the double.
+"""
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+import time
+from urllib.parse import parse_qs
+from uuid import uuid4
+
+import httpx2
+import pytest
+
+from src.domain.exceptions import ConnectorAuthRequiredError
+from src.infrastructure.connectors._shared.connections import load_connection
+from src.infrastructure.connectors._shared.oauth import RefreshableTokenManager
+from src.infrastructure.connectors._shared.token_storage import StoredToken
+from src.infrastructure.connectors.spotify import auth as spotify_auth
+from src.infrastructure.connectors.spotify.auth import SpotifyTokenManager
+from src.infrastructure.connectors.tidal import auth as tidal_auth
+from src.infrastructure.connectors.tidal.auth import TidalTokenManager
+from src.infrastructure.persistence.repositories.token_storage import (
+    DatabaseTokenStorage,
+)
+
+_MANAGERS = {"spotify": SpotifyTokenManager, "tidal": TidalTokenManager}
+_HOUR = 3600
+
+
+def _sign_in(name: str, *, ends_in: int = _HOUR) -> StoredToken:
+    return StoredToken(
+        access_token=f"at-{name}",
+        refresh_token=f"rt-{name}",
+        expires_at=int(time.time()) + ends_in,
+        account_name=name,
+    )
+
+
+class TokenEndpoint:
+    """Renews each sign-in, except the ones in ``refuses``."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.refuses: set[str] = set()
+        self.meanwhile: Callable[[], Awaitable[None]] | None = None
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        (refresh_token,) = parse_qs(request.content.decode())["refresh_token"]
+        self.sent.append(refresh_token)
+        if self.meanwhile:
+            await self.meanwhile()
+            self.meanwhile = None
+        if refresh_token in self.refuses:
+            return httpx2.Response(400, json={"error": "invalid_grant"})
+        return httpx2.Response(
+            200,
+            json={
+                "access_token": f"{refresh_token}-renewed",
+                "refresh_token": f"{refresh_token}-next",
+                "expires_in": _HOUR,
+            },
+        )
+
+
+@pytest.fixture
+def endpoint(monkeypatch: pytest.MonkeyPatch) -> TokenEndpoint:
+    double = TokenEndpoint()
+
+    def client() -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
+            base_url="https://auth.test", transport=httpx2.MockTransport(double)
+        )
+
+    monkeypatch.setattr(spotify_auth, "make_spotify_auth_client", client)
+    monkeypatch.setattr(tidal_auth, "make_tidal_auth_client", client)
+    return double
+
+
+@pytest.mark.parametrize("service", _MANAGERS)
+class TestSignInThatChanges:
+    storage = DatabaseTokenStorage()
+
+    @pytest.fixture
+    async def user_id(self, app_database: None, service: str) -> AsyncIterator[str]:
+        user = f"renew-{uuid4().hex[:12]}"
+        yield user
+        await self.storage.delete_token(service, user)
+
+    @pytest.fixture
+    async def manager(self, service: str, user_id: str) -> RefreshableTokenManager:
+        """It has read the sign-in "old", which has run out."""
+        await self.storage.save_token(service, user_id, _sign_in("old", ends_in=-10))
+        manager = _MANAGERS[service](storage=self.storage, user_id=user_id)
+        manager._token_info = await self.storage.load_token(service, user_id)
+        return manager
+
+    async def _refresh_token(self, service: str, user_id: str) -> str | None:
+        stored = await self.storage.load_token(service, user_id)
+        return stored.get("refresh_token") if stored else None
+
+    async def test_a_disconnect_during_the_refresh_stays(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        endpoint.meanwhile = lambda: self.storage.delete_token(service, user_id)
+
+        with pytest.raises(ConnectorAuthRequiredError) as raised:
+            _ = await manager.get_valid_token()
+
+        assert raised.value.reason == "not_connected"
+        assert await self.storage.load_token(service, user_id) is None
+
+    async def test_a_new_sign_in_during_the_refresh_stays_and_is_used(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        endpoint.meanwhile = lambda: self.storage.save_token(
+            service, user_id, _sign_in("new")
+        )
+
+        assert await manager.get_valid_token() == "at-new"
+
+        assert await self._refresh_token(service, user_id) == "rt-new"
+
+    @pytest.mark.parametrize("ask", ["get_valid_token", "force_refresh"])
+    async def test_a_refusal_of_the_old_one_goes_on_with_the_new_one(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+        ask: str,
+    ):
+        endpoint.refuses = {"rt-old"}
+        endpoint.meanwhile = lambda: self.storage.save_token(
+            service, user_id, _sign_in("new")
+        )
+
+        assert await getattr(manager, ask)() == "at-new"
+
+        assert endpoint.sent == ["rt-old"]
+        assert await self._refresh_token(service, user_id) == "rt-new"
+
+    async def test_a_new_one_that_has_run_out_is_renewed(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        """The user signed in again in the CLI, more than an hour ago."""
+        await self.storage.save_token(service, user_id, _sign_in("new", ends_in=-10))
+        endpoint.refuses = {"rt-old"}
+
+        assert await manager.get_valid_token() == "rt-new-renewed"
+
+        assert await self._refresh_token(service, user_id) == "rt-new-next"
+
+    async def test_a_refusal_of_the_new_one_too_ends_it(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        await self.storage.save_token(service, user_id, _sign_in("new", ends_in=-10))
+        endpoint.refuses = {"rt-old", "rt-new"}
+
+        with pytest.raises(ConnectorAuthRequiredError) as raised:
+            _ = await manager.get_valid_token()
+
+        assert raised.value.reason == "reconnect"
+        assert endpoint.sent.count("rt-new") == 1
+        verdict = await load_connection(service, user_id)
+        assert (verdict.state, verdict.account_name) == ("reconnect", "new")
+
+    async def test_a_disconnect_before_the_refusal_is_no_reconnect(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        endpoint.refuses = {"rt-old"}
+        endpoint.meanwhile = lambda: self.storage.delete_token(service, user_id)
+
+        with pytest.raises(ConnectorAuthRequiredError) as raised:
+            _ = await manager.get_valid_token()
+
+        assert raised.value.reason == "not_connected"

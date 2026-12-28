@@ -7173,7 +7173,8 @@
           "track_enrichment",
           "likes_check",
           "album_lookup",
-          "song_lookup"
+          "song_lookup",
+          "playback"
         ]
       },
       "ChatFeedbackRequest": {

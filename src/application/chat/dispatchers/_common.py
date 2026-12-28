@@ -19,6 +19,7 @@ Three concerns the domain dispatcher modules all reuse:
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime
+from typing import Final
 from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction, pending_action_store
@@ -81,6 +82,28 @@ def require_choice(
         allowed = ", ".join(choices)
         raise ToolExecutionError(f"{key!r} must be one of: {allowed} (got {value!r})")
     return str(value)
+
+
+RATINGS: Final = ("hmm", "nah", "yah", "star")
+
+
+def opt_preference(args: Mapping[str, JsonValue], key: str) -> PreferenceState | None:
+    """An optional rating, narrowed without ``cast``."""
+    match args.get(key):
+        case None:
+            return None
+        case "hmm":
+            return "hmm"
+        case "nah":
+            return "nah"
+        case "yah":
+            return "yah"
+        case "star":
+            return "star"
+        case value:
+            raise ToolExecutionError(
+                f"{key!r} must be one of {', '.join(RATINGS)}, or left out, got {value!r}"
+            )
 
 
 def opt_choice(

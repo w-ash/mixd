@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from src.application.chat.dispatchers import now_playing
 from src.application.chat.events import TextDelta
 from src.application.chat.protocols import (
     LLMClientProtocol,
@@ -22,7 +23,7 @@ from src.application.chat.protocols import (
 )
 from src.application.chat.subagent import run_subagent
 from src.application.chat.user_data import wrap
-from src.application.tools.registry import TOOLS, build_subagent_tools
+from src.application.tools.registry import TOOLS, build_subagent_tools, execute_tool
 from src.config.settings import ChatConfig
 from src.domain.entities.shared import JsonValue
 from src.domain.exceptions import ChatRefusedError
@@ -91,6 +92,35 @@ def test_subagent_toolset_is_read_only() -> None:
     assert "delegate_analysis" not in names  # one level of delegation only
     assert "code_execution" not in names  # subagent has no sandbox
     assert all("allowed_callers" not in t for t in tools)
+
+
+async def test_the_subagent_cannot_skip_a_song(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Also not when it names a tool that is not in its set."""
+    sent: list[str] = []
+
+    async def steer(user_id: str, action: str, position_ms: int | None) -> None:
+        sent.append(action)
+
+    monkeypatch.setattr(now_playing, "run_steer_playback", steer)
+    call = ToolUseBlock(id="t1", name="steer_playback", input={"action": "next"})
+    turns: list[_Turn] = [
+        ([call], LLMResponse(stop_reason="tool_use", content=[call])),
+        (
+            [TextDelta(text="It didn't work.")],
+            LLMResponse(stop_reason="end_turn", content=[]),
+        ),
+    ]
+    llm: LLMClientProtocol = _FakeLLM(turns)
+
+    _ = await execute_tool(
+        "delegate_analysis",
+        {"question": "Skip this song."},
+        ToolContext(user_id="default", llm=llm),
+    )
+
+    assert sent == []
 
 
 def test_subagent_hot_set_stays_small_with_search() -> None:

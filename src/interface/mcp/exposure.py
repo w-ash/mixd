@@ -5,7 +5,7 @@ import it without pulling the MCP SDK, and so ``server.py``'s ``exposed_specs``
 and the generated matrix stay in lockstep — one source of truth for the MCP
 coverage column.
 
-v0.9.3 now-slice: read + synchronous write tools are ``exposed``. ``agentic``
+v0.9.3 now-slice: read, control and synchronous write tools are ``exposed``. ``agentic``
 tools are chat-executor concerns (the MCP client brings its own loop). The five
 long-running ``launches_operation`` writes are ``pending_tasks`` — they wait for
 the gated Tasks-extension epic (they need an interface-layer operation launcher

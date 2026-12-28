@@ -815,3 +815,14 @@ class ConnectionProvider(Protocol):
     ) -> Awaitable[Connection]:
         """The verdict for one use, or for the sign-in as such."""
         ...
+
+    def recent_connection(
+        self, service: str, user_id: str, capability: Capability
+    ) -> Awaitable[Connection]:
+        """The verdict for a use that comes round every few seconds.
+
+        It reads the database only when this process doesn't hold a working sign-in
+        of the user. What the user changes in mixd counts at once, and what changes
+        elsewhere within the hour.
+        """
+        ...

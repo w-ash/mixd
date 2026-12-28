@@ -21,6 +21,7 @@ from src.domain.entities import (
 from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.connector import LikeTraits, PlayPolling
 from src.domain.entities.likes import LikesPage
+from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
@@ -52,6 +53,7 @@ from src.infrastructure.connectors.spotify.conversions import (
 )
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.operations import SpotifyOperations
+from src.infrastructure.connectors.spotify.player import SpotifyPlayer
 from src.infrastructure.connectors.spotify.playlist_identifiers import (
     parse_spotify_playlist_id,
 )
@@ -73,6 +75,7 @@ class SpotifyConnector:
     _client: SpotifyAPIClient = field(init=False, repr=False)
     _operations: SpotifyOperations = field(init=False, repr=False)
     _playlist_writes: SpotifyPlaylistWrites = field(init=False, repr=False)
+    _player: SpotifyPlayer = field(init=False, repr=False)
 
     @property
     def connector_name(self) -> str:
@@ -92,6 +95,7 @@ class SpotifyConnector:
         self._client = SpotifyAPIClient()
         self._operations = SpotifyOperations(self._client)
         self._playlist_writes = SpotifyPlaylistWrites(self._client)
+        self._player = SpotifyPlayer(self._client)
 
     async def aclose(self) -> None:
         """Close underlying API client."""
@@ -181,6 +185,18 @@ class SpotifyConnector:
             },
             unanswered=fetch.unanswered,
         )
+
+    # Player
+
+    async def read_playback(self) -> Playback | None:
+        """What plays or is paused on any of the user's devices."""
+        return await self._player.read()
+
+    async def steer_playback(
+        self, action: PlaybackAction, position_ms: int | None = None
+    ) -> None:
+        """Send one command to the device that plays, once."""
+        await self._player.steer(action, position_ms)
 
     async def search_by_isrc(self, isrc: str) -> SpotifyTrack | None:
         """Search for a track using ISRC identifier."""
@@ -347,6 +363,7 @@ def get_connector_config() -> ConnectorConfig:
             "likes_check",
             "album_lookup",
             "song_lookup",
+            "playback",
         }),
         "capability_notes": {
             "history_import_api": (

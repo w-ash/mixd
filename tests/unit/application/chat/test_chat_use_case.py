@@ -368,6 +368,43 @@ async def test_round_with_a_write_stays_strictly_sequential() -> None:
     assert executor.finished == ["read_a", "write_a", "read_b"]
 
 
+async def test_two_skips_in_one_round_follow_each_other() -> None:
+    executor = _TrackingExecutor()
+    kinds = {"read_a": "read", "steer": "control"}
+    use_case = ChatUseCase(
+        _FakeLLM([_tool_round("steer", "steer", "read_a"), _end_turn()]),
+        executor,
+        kinds,
+    )
+    await _collect(use_case, _command())
+
+    assert executor.max_in_flight == 1
+    assert executor.started == ["steer", "steer", "read_a"]
+
+
+@pytest.mark.parametrize("kind", ["control", "write"])
+async def test_code_in_the_sandbox_reaches_no_tool_that_acts(kind: str) -> None:
+    """The API should not send such a call: ``allowed_callers`` is on reads only."""
+    blocks = [
+        ToolUseBlock(id="t0", name=name, input={}, caller="code_execution_20260120")
+        for name in ("read_a", "acts")
+    ]
+    turn: _Turn = ([], LLMResponse(stop_reason="tool_use", content=blocks))
+    executor = _TrackingExecutor()
+    use_case = ChatUseCase(
+        _FakeLLM([turn, _end_turn()]), executor, {"read_a": "read", "acts": kind}
+    )
+
+    events = await _collect(use_case, _command())
+
+    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert [(r.name, r.is_error) for r in results] == [
+        ("read_a", False),
+        ("acts", True),
+    ]
+    assert executor.started == ["read_a"]
+
+
 async def test_unknown_tool_kind_falls_back_to_sequential() -> None:
     executor = _TrackingExecutor()
     use_case = ChatUseCase(

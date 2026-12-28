@@ -5,7 +5,7 @@ the code exchange (public client: client_id in the body, no secret; live
 ``expires_in`` trusted, never a hardcoded TTL), the rotation-safe refresh
 path through the shared single-flight guard (Tidal rotates refresh tokens —
 a concurrent second refresh with the same token reads as replay), the
-``invalid_grant`` compare-and-delete → ``ConnectorAuthRequiredError`` path,
+refused refresh → mark the sign-in → ``ConnectorAuthRequiredError`` path,
 and the bearer auth flow's one-forced-refresh-then-replay on 401.
 """
 
@@ -30,6 +30,7 @@ from src.infrastructure.connectors.tidal.auth import (
     build_auth_url,
     exchange_code,
 )
+from tests.fixtures.connector_transport import FakeTokenStorage
 
 _UID = "test-user"
 _AUTH_MOD = "src.infrastructure.connectors.tidal.auth"
@@ -365,11 +366,9 @@ class TestTokenManagerRefresh:
         assert saved["account_name"] == "Wash"
         mock_storage.save_token.assert_not_awaited()
 
-    async def test_a_refused_sign_in_is_marked(
-        self, manager: TidalTokenManager, mock_storage: AsyncMock, tidal_creds
-    ) -> None:
-        stored = _make_token(expires_at=int(time.time()) - 60)
-        mock_storage.load_token.return_value = stored
+    async def test_a_refused_sign_in_is_marked(self, tidal_creds) -> None:
+        storage = FakeTokenStorage(_make_token(expires_at=int(time.time()) - 60))
+        manager = TidalTokenManager(storage=storage, user_id=_UID)
         guard = _mock_guard(None)
         patcher, _spy = _patch_single_flight(guard)
         response = _token_response(400, {"error": "invalid_grant"})
@@ -384,9 +383,7 @@ class TestTokenManagerRefresh:
             with pytest.raises(ConnectorAuthRequiredError):
                 await manager.get_valid_token()
 
-        mock_storage.mark_rejected.assert_awaited_once_with(
-            "tidal", _UID, stored["refresh_token"]
-        )
+        assert storage.rejected == [("tidal", _UID, "rt-old")]
         guard.save.assert_not_awaited()
 
     async def test_other_refresh_failures_propagate_without_delete(

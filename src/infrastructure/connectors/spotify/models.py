@@ -26,6 +26,7 @@ Endpoint coverage:
   not a full tracks list — the SpotifyPlaylist.items field parses it via
   all-defaults on SpotifyPaginatedPlaylistItems.)
 - GET /me/player/recently-played  → SpotifyRecentlyPlayedResponse
+- GET /me/player/currently-playing  → SpotifyCurrentlyPlaying
 """
 
 from datetime import datetime
@@ -338,3 +339,51 @@ class SpotifyRecentlyPlayedResponse(SpotifyBaseModel):
         BeforeValidator(_drop_unusable_history_items),
         BeforeValidator(_none_to_empty_list),
     ] = Field(default_factory=list)
+
+
+type SpotifyImages = NullSafeList[dict[str, str | int | None]]
+
+
+class SpotifyShow(SpotifyBaseModel):
+    """The podcast of an episode."""
+
+    name: str = Field(default="")
+    images: SpotifyImages = Field(default_factory=list)
+
+
+class SpotifyExternalUrls(SpotifyBaseModel):
+    """An object's page at Spotify."""
+
+    spotify: str | None = Field(default=None)
+
+
+class SpotifyPlayingItem(SpotifyBaseModel):
+    """A track, an episode or a local file that plays. A local file has no id."""
+
+    id: str | None = Field(default=None)
+    name: str | None = Field(default=None)
+    type: str = Field(default="")
+    is_local: bool = Field(default=False)
+    artists: NullSafeList[SpotifyArtist] = Field(default_factory=list)
+    album: SpotifyAlbum | None = Field(default=None)
+    show: SpotifyShow | None = Field(default=None)
+    images: SpotifyImages = Field(default_factory=list)
+    duration_ms: int | None = Field(default=None)
+    external_urls: SpotifyExternalUrls = Field(default_factory=SpotifyExternalUrls)
+
+
+class SpotifyPlayerActions(SpotifyBaseModel):
+    """``disallows`` names what can't be done now, such as ``skipping_next``."""
+
+    disallows: dict[str, bool | None] = Field(default_factory=dict)
+
+
+class SpotifyCurrentlyPlaying(SpotifyBaseModel):
+    """What plays. ``item`` is null for an advert, and when Spotify can't tell."""
+
+    is_playing: bool
+    progress_ms: int | None = Field(default=None)
+    # "track", "episode", "ad" or "unknown".
+    currently_playing_type: str = Field(default="unknown")
+    item: SpotifyPlayingItem | None = Field(default=None)
+    actions: SpotifyPlayerActions = Field(default_factory=SpotifyPlayerActions)

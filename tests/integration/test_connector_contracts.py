@@ -44,10 +44,15 @@ from src.domain.entities.connector import (
     Capability,
     ConnectionState,
 )
+from src.domain.entities.playback import PlaybackAction
 from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorSyncError,
+    NoActiveDeviceError,
+    PlaybackRefusedError,
     PlaylistMayExistError,
+    RequestTurnedAwayError,
+    ServiceUnavailableError,
 )
 from src.domain.matching.album_enrichment import TrackPosition
 from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_edits
@@ -62,6 +67,7 @@ from src.infrastructure.connectors._shared.matching_provider import BaseMatching
 from src.infrastructure.connectors._shared.token_storage import StoredToken
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
+from src.infrastructure.connectors.spotify import player as spotify_player
 from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
@@ -79,6 +85,7 @@ from tests.fixtures.service_likes import (
     FakeSearch,
     RemoteLikes,
 )
+from tests.fixtures.service_players import PLAYING_SONG_ID, SERVICE_PLAYERS
 from tests.fixtures.service_playlists import (
     OWN_FILE,
     SERVICE_PLAYLISTS,
@@ -769,6 +776,84 @@ class TestLookups:
 
         assert (dict(albums.found), albums.unanswered) == ({}, {ALBUM_ID})
         assert (dict(songs.found), songs.unanswered) == ({}, {SONG_ID})
+
+
+_ACTIONS: list[tuple[PlaybackAction, int | None]] = [
+    ("pause", None),
+    ("resume", None),
+    ("next", None),
+    ("previous", None),
+    ("seek", 42_000),
+]
+
+
+class TestPlayback:
+    """What a service says of the user's player, and what it does with a command."""
+
+    @pytest.fixture(autouse=True)
+    def no_pause(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A 429 of one test holds no request of the next one back."""
+        monkeypatch.setattr(spotify_player, "_pause", spotify_player.PlayerPause())
+
+    def test_each_service_with_a_player_has_a_sample(self):
+        assert set(SERVICE_PLAYERS) == set(_declaring("playback"))
+
+    @pytest.mark.parametrize("name", SERVICE_PLAYERS)
+    async def test_a_song_that_plays(self, name: str):
+        service = SERVICE_PLAYERS[name]
+
+        playback = await service.connector(lambda _: service.song).read_playback()
+
+        assert playback is not None
+        assert (playback.is_playing, playback.progress_ms) == (True, 12_000)
+        assert (playback.item.kind, playback.item.song_id) == ("song", PLAYING_SONG_ID)
+        assert (playback.item.title, playback.item.artists) == (
+            "Airbag",
+            ("Radiohead",),
+        )
+
+    @pytest.mark.parametrize("name", SERVICE_PLAYERS)
+    async def test_nothing_that_plays_is_an_answer(self, name: str):
+        service = SERVICE_PLAYERS[name]
+
+        assert (
+            await service.connector(lambda _: service.nothing).read_playback() is None
+        )
+
+    @pytest.mark.parametrize("fate", ["silence", "outage", "turned away"])
+    @pytest.mark.parametrize(("action", "position_ms"), _ACTIONS)
+    @pytest.mark.parametrize("name", SERVICE_PLAYERS)
+    async def test_an_action_without_an_answer_is_sent_once(
+        self, name: str, action: PlaybackAction, position_ms: int | None, fate: str
+    ):
+        """A second "next" would skip two songs, and one that comes late is wrong."""
+        turned_away = fate == "turned away"
+        asked: list[httpx2.Request] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            asked.append(request)
+            if fate == "silence":
+                raise httpx2.ReadTimeout("no answer")
+            return httpx2.Response(429 if turned_away else 503)
+
+        connector = SERVICE_PLAYERS[name].connector(answer)
+
+        with pytest.raises(
+            RequestTurnedAwayError if turned_away else ServiceUnavailableError
+        ):
+            await connector.steer_playback(action, position_ms)
+        assert len(asked) == 1
+
+    @pytest.mark.parametrize("name", SERVICE_PLAYERS)
+    async def test_a_refusal_and_a_missing_device_are_told_apart(self, name: str):
+        service = SERVICE_PLAYERS[name]
+
+        with pytest.raises(PlaybackRefusedError):
+            await service.connector(lambda _: service.refused).steer_playback("next")
+        with pytest.raises(NoActiveDeviceError):
+            await service.connector(lambda _: service.no_device).steer_playback("next")
+        with pytest.raises(PlaybackRefusedError):
+            await service.connector(lambda _: service.refused).read_playback()
 
 
 class _RecordingStorage:

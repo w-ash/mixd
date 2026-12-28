@@ -16,8 +16,10 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from src.application.chat.dispatchers._common import (
+    RATINGS,
     commit,
     confirmed,
+    opt_preference,
     propose_action,
     require_choice,
     require_uuid,
@@ -41,7 +43,6 @@ from src.application.use_cases.sync_preferences_from_likes import (
     SyncPreferencesFromLikesCommand,
     SyncPreferencesFromLikesUseCase,
 )
-from src.domain.entities.preference import PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.exceptions import ToolExecutionError
@@ -50,7 +51,6 @@ from src.domain.exceptions import ToolExecutionError
 _AGENT_SOURCE: MetadataSource = "manual"
 
 _OPERATIONS = ("set", "sync_from_likes")
-_STATES = ("hmm", "nah", "yah", "star")
 
 # Shared commit-time failure messages for this module's preference use cases.
 _COMMIT_NOT_FOUND = (
@@ -86,7 +86,7 @@ SET_PREFERENCES_INPUT_SCHEMA: JsonDict = {
         },
         "state": {
             "type": "string",
-            "enum": list(_STATES),
+            "enum": list(RATINGS),
             "description": (
                 "set: the preference to record — hmm (undecided), nah "
                 "(rejected), yah (approved), or star (highly curated). Omit or "
@@ -97,24 +97,6 @@ SET_PREFERENCES_INPUT_SCHEMA: JsonDict = {
     "required": ["operation"],
     "additionalProperties": False,
 }
-
-
-def _coerce_state(value: object) -> PreferenceState:
-    """Narrow a raw value to a ``PreferenceState`` literal without ``cast``."""
-    match value:
-        case "hmm":
-            return "hmm"
-        case "nah":
-            return "nah"
-        case "yah":
-            return "yah"
-        case "star":
-            return "star"
-        case _:
-            raise ToolExecutionError(
-                "'state' must be one of hmm, nah, yah, star (or omit to clear), "
-                f"got {value!r}"
-            )
 
 
 async def handle_set_preferences(
@@ -130,10 +112,7 @@ async def handle_set_preferences(
 
     if operation == "set":
         track_id = require_uuid(tool_input, "track_id")
-        raw_state = tool_input.get("state")
-        state: PreferenceState | None = (
-            None if raw_state is None else _coerce_state(raw_state)
-        )
+        state = opt_preference(tool_input, "state")
         track = await load_track(ctx, track_id)
         if state is None:
             description = f"Clear the preference on {quoted(track.title)}"
@@ -174,12 +153,9 @@ async def exec_set_preferences(action: PendingAction, user_id: str) -> JsonValue
     operation = str(details["operation"])
 
     if operation == "set":
-        raw_state = details.get("state")
-        state: PreferenceState | None = (
-            None if raw_state is None else _coerce_state(raw_state)
-        )
         change = PreferenceChange(
-            track_id=require_uuid(details, "track_id"), state=state
+            track_id=require_uuid(details, "track_id"),
+            state=opt_preference(details, "state"),
         )
         command = SetTrackPreferencesCommand(
             user_id=user_id,

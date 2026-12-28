@@ -21,4 +21,5 @@ export const Capability = {
   likes_check: 'likes_check',
   album_lookup: 'album_lookup',
   song_lookup: 'song_lookup',
+  playback: 'playback',
 } as const;

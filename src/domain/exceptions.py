@@ -52,6 +52,29 @@ class ServiceUnavailableError(DomainError):
     """
 
 
+class RequestTurnedAwayError(ServiceUnavailableError):
+    """A service turned a request from mixd away, and did nothing with it.
+
+    With ``retry_after_seconds`` it took too many, and no request goes there before
+    they have passed.
+    """
+
+    def __init__(self, label: str, *, retry_after_seconds: int | None = None) -> None:
+        super().__init__(f"{label} takes no requests from mixd right now.")
+        self.retry_after_seconds = retry_after_seconds
+
+
+class PlaybackRefusedError(DomainError):
+    """A service won't tell what plays, or won't take a command for the device.
+
+    It doesn't say why: the device, the account and mixd's own access all look alike.
+    """
+
+
+class NoActiveDeviceError(DomainError):
+    """The service has no device of the user that could take a command."""
+
+
 _ADDRESS_REFUSALS: Final = {
     "INVALID_EMAIL": "That isn't an email address.",
     "ADDRESS_UNCHANGED": "That is this account's address already.",
@@ -292,6 +315,9 @@ class ConnectorActionRequiredError(DomainError):
         self.service = service
 
 
+type SignInProblem = Literal["not_connected", "reconnect", "scope_missing"]
+
+
 class ConnectorAuthRequiredError(ConnectorActionRequiredError):
     """The user has to sign in to a service, once more or for the first time.
 
@@ -303,12 +329,12 @@ class ConnectorAuthRequiredError(ConnectorActionRequiredError):
     def __init__(
         self,
         service: str,
-        reason: Literal["not_connected", "reconnect", "scope_missing"] = "reconnect",
+        reason: SignInProblem = "reconnect",
         *,
         label: str | None = None,
         missing_scopes: Iterable[str] = (),
     ) -> None:
-        self.reason = reason
+        self.reason: SignInProblem = reason
         self.missing_scopes = sorted(missing_scopes)
         label = label or service
         super().__init__(

@@ -15,6 +15,7 @@ different parts of the Spotify integration.
 
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Final
 
 from src.config import get_logger
 from src.domain.entities import (
@@ -24,6 +25,7 @@ from src.domain.entities import (
 )
 from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.album_facts import AlbumCover, AlbumFacts
+from src.domain.entities.playback import Playback, PlaybackAction, PlayingItem
 from src.domain.entities.shared import JsonDict, JsonValue, json_int, json_str
 from src.domain.matching.album_enrichment import AlbumPayload, TrackPosition
 from src.infrastructure.connectors._shared.barcode import normalize_barcode
@@ -32,7 +34,10 @@ from src.infrastructure.connectors._shared.release_date import parse_release_dat
 from src.infrastructure.connectors.spotify.models import (
     SpotifyAlbum,
     SpotifyArtist,
+    SpotifyCurrentlyPlaying,
     SpotifyFullAlbum,
+    SpotifyImages,
+    SpotifyPlayingItem,
     SpotifyPlaylist,
     SpotifyTrack,
 )
@@ -234,3 +239,79 @@ def extract_track_metadata_for_playlist_item(
         "track_name": track.name,
         "artist_names": [a.name for a in track.artists],
     }
+
+
+_BLOCKED_BY: Final[Mapping[str, PlaybackAction]] = {
+    "pausing": "pause",
+    "resuming": "resume",
+    "seeking": "seek",
+    "skipping_next": "next",
+    "skipping_prev": "previous",
+}
+
+# A small cover on a sharp screen.
+_COVER_WIDTH: Final = 100
+
+
+def convert_spotify_playing(playing: SpotifyCurrentlyPlaying) -> Playback | None:
+    """What plays, in mixd's terms. None: nothing."""
+    item = _playing_item(playing)
+    if item is None:
+        return None
+    return Playback(
+        is_playing=playing.is_playing,
+        item=item,
+        progress_ms=playing.progress_ms,
+        blocked_actions=frozenset(
+            action
+            for reason, action in _BLOCKED_BY.items()
+            if playing.actions.disallows.get(reason)
+        ),
+    )
+
+
+def _playing_item(playing: SpotifyCurrentlyPlaying) -> PlayingItem | None:
+    """The thing that plays. Without one, only a player that runs says something."""
+    item = playing.item
+    if item is None:
+        if playing.currently_playing_type == "ad":
+            return PlayingItem(kind="advert", title="Advertisement")
+        if playing.is_playing:
+            return PlayingItem(kind="unknown", title="Something without a name")
+        return None
+    if item.type == "episode":
+        show = item.show
+        return PlayingItem(
+            kind="episode",
+            title=item.name or "Untitled episode",
+            artists=(show.name,) if show and show.name else (),
+            image_url=_small_cover(item.images or (show.images if show else [])),
+            duration_ms=item.duration_ms,
+            url=item.external_urls.spotify,
+        )
+    return _playing_track(item)
+
+
+def _playing_track(item: SpotifyPlayingItem) -> PlayingItem:
+    """A song of the catalog, or a file of the user's own."""
+    is_song = item.id is not None and not item.is_local
+    return PlayingItem(
+        kind="song" if is_song else "local_file",
+        title=item.name or "Untitled",
+        artists=tuple(artist.name for artist in item.artists if artist.name),
+        image_url=_small_cover(item.album.images) if item.album else None,
+        duration_ms=item.duration_ms,
+        url=item.external_urls.spotify,
+        song_id=item.id if is_song else None,
+    )
+
+
+def _small_cover(images: SpotifyImages) -> str | None:
+    """The narrowest image that is still sharp, or the widest there is."""
+    covers = sorted(
+        (json_int(image.get("width")) or 0, url)
+        for image in images
+        if (url := json_str(image.get("url")))
+    )
+    sharp = (url for width, url in covers if width >= _COVER_WIDTH)
+    return next(sharp, covers[-1][1] if covers else None)

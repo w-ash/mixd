@@ -231,6 +231,34 @@ class TrackResolutionService:
 
         return [resolved[t.connector_track_identifier] for t in tracks]
 
+    async def find(
+        self,
+        connector: str,
+        tracks: Sequence[ConnectorTrack],
+        uow: UnitOfWorkProtocol,
+        *,
+        user_id: str,
+    ) -> dict[str, Track]:
+        """The library's tracks that ``ingest`` would give these payloads.
+
+        Keyed by the service's own id. A payload that ``ingest`` would create a
+        track for is left out. Stores nothing and takes no lock.
+        """
+        payloads = {track.connector_track_identifier: track for track in tracks}
+        mapped = await uow.get_connector_repository().find_tracks_by_connectors(
+            [(connector, identifier) for identifier in payloads], user_id=user_id
+        )
+        found = {identifier: track for (_, identifier), track in mapped.items()}
+        pending = [identifier for identifier in payloads if identifier not in found]
+        if pending:
+            plan = await self._plan(pending, payloads, uow, user_id=user_id)
+            found |= {
+                identifier: outcome.canonical
+                for identifier, outcome in plan.items()
+                if outcome.kind == "reuse" and outcome.canonical is not None
+            }
+        return found
+
     async def _mint_canonicals(
         self,
         connector: str,

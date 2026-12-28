@@ -2,7 +2,8 @@
 
 The provider-agnostic pieces Spotify and Tidal both need: S256 PKCE
 challenge computation (RFC 7636), the
-answer to a refused refresh, the refresh carry-forward merge,
+answer to a refused refresh, the choice of the sign-in that counts after a
+refresh, the refresh carry-forward merge,
 the buffered expiry check, and the bearer-injection httpx2 auth flow with
 its one-forced-refresh-then-replay 401 recovery. ``build_auth_url`` stays
 per-connector — the authorize-request param dicts differ enough that a
@@ -11,6 +12,7 @@ shared assembler would hide what each provider actually sends.
 
 import base64
 import collections.abc
+from collections.abc import Awaitable, Callable
 import hashlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,7 +24,7 @@ import webbrowser
 import httpx2
 
 from src.config import get_logger
-from src.domain.exceptions import ConnectorInstanceError
+from src.domain.exceptions import ConnectorAuthRequiredError, ConnectorInstanceError
 from src.infrastructure.connectors._shared.connections import (
     service_label,
     sign_in_required,
@@ -58,13 +60,56 @@ async def raise_for_refused_refresh(
     body = parse_json_body(response) if response.is_client_error else None
     match (body or {}).get("error"):
         case "invalid_grant":
-            logger.warning("Refresh refused: the sign-in is dead", connector=service)
+            logger.warning("Refresh refused", connector=service)
             await storage.mark_rejected(service, user_id, refresh_token)
             raise sign_in_required(service)
         case "invalid_client":
             raise ConnectorInstanceError(service, label=service_label(service))
         case _:
             _ = response.raise_for_status()
+
+
+async def renew_sign_in(
+    storage: TokenStorage,
+    service: str,
+    user_id: str,
+    current: StoredToken,
+    renew: Callable[[str, StoredToken], Awaitable[StoredToken | None]],
+) -> StoredToken:
+    """Renew ``current``, and give the sign-in that counts now.
+
+    That is the stored one, if the user has signed in again. One that has run out
+    too is renewed once.
+
+    ``renew`` gets the refresh token and the sign-in that it belongs to. It gives
+    None if another sign-in is stored, or none, and raises
+    ``ConnectorAuthRequiredError`` if the service refused this one.
+
+    Raises:
+        ConnectorAuthRequiredError: The user has disconnected, or the service has
+            refused the stored sign-in.
+    """
+
+    async def renewed_or_stored(sign_in: StoredToken) -> StoredToken:
+        refresh_token = sign_in.get("refresh_token")
+        if not refresh_token:
+            raise sign_in_required(service)
+        try:
+            renewed = await renew(refresh_token, sign_in)
+        except ConnectorAuthRequiredError:
+            # The store tells whether it was the stored one that is dead.
+            renewed = None
+        if renewed:
+            return renewed
+        stored = await storage.load_token(service, user_id)
+        if not stored or not stored.get("access_token"):
+            raise sign_in_required(service, "reconnect" if stored else "not_connected")
+        return stored
+
+    sign_in = await renewed_or_stored(current)
+    if token_expired(sign_in):
+        sign_in = await renewed_or_stored(sign_in)
+    return sign_in
 
 
 def token_expired(token: StoredToken, buffer_seconds: int = 300) -> bool:

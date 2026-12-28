@@ -11,7 +11,10 @@ from collections.abc import Awaitable, Callable, Collection, Mapping
 
 import httpx2
 
-from src.infrastructure.connectors._shared.token_storage import StoredToken
+from src.infrastructure.connectors._shared.token_storage import (
+    REJECTED_MARKER,
+    StoredToken,
+)
 
 type Handler = Callable[[httpx2.Request], httpx2.Response | Awaitable[httpx2.Response]]
 
@@ -44,6 +47,9 @@ class FakeTokenStorage:
         if self.fail_saves:
             raise RuntimeError("storage write failed")
         self.rejected.append((service, user_id, secret))
+        if self.token is not None and secret in self.token.values():
+            extra_data = {**self.token.get("extra_data", {}), REJECTED_MARKER: True}
+            self.token = StoredToken(extra_data=extra_data)
 
     async def save_token(
         self, service: str, user_id: str, token_data: StoredToken
@@ -52,6 +58,19 @@ class FakeTokenStorage:
             raise RuntimeError("storage write failed")
         self.token = token_data
         self.saved.append((service, user_id, token_data))
+
+    async def renew_token(
+        self,
+        service: str,
+        user_id: str,
+        token_data: StoredToken,
+        *,
+        refreshed_with: str,
+    ) -> bool:
+        if self.token is None or self.token.get("refresh_token") != refreshed_with:
+            return False
+        await self.save_token(service, user_id, token_data)
+        return True
 
     async def update_extra_data(
         self,
