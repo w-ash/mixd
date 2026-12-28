@@ -13,6 +13,7 @@ import { Link } from "react-router";
 
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
 import type { PlaybackAction } from "#/api/generated/model/playbackAction";
+import type { PlayingItemSchema } from "#/api/generated/model/playingItemSchema";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { CoverArt } from "#/components/shared/CoverArt";
 import { Button } from "#/components/ui/button";
@@ -44,9 +45,13 @@ function publishHeight(bar: HTMLElement) {
 }
 
 /** Title and artists, which open the song at the service. */
-function Title({ answer }: { answer: NowPlayingSchema }) {
-  const { item, service, service_label } = answer;
-  if (!item) return null;
+function Title({
+  answer: { service, service_label },
+  item,
+}: {
+  answer: NowPlayingSchema;
+  item: PlayingItemSchema;
+}) {
   const words = (
     <>
       <CoverArt src={item.image_url} icon={Music} className="size-11" />
@@ -82,13 +87,6 @@ function Title({ answer }: { answer: NowPlayingSchema }) {
   );
 }
 
-const REASONS: Partial<Record<NowPlayingSchema["state"], string>> = {
-  scope_missing: "Reconnect to see and steer what plays.",
-  reconnect: "The sign-in has ended. Reconnect to see what plays.",
-  refused: "The service doesn't let mixd see what plays.",
-  unavailable: "mixd can't tell what plays right now.",
-};
-
 const NEEDS_SIGN_IN: ReadonlySet<NowPlayingSchema["state"]> = new Set([
   "scope_missing",
   "reconnect",
@@ -102,15 +100,14 @@ function Notice({
   answer: NowPlayingSchema;
   isFolded: boolean;
 }) {
-  const text = message ?? REASONS[state];
   return (
     <div className="flex min-w-0 items-center gap-3 text-sm text-text-muted [grid-area:song]">
       <Info className="size-4 shrink-0" aria-hidden="true" />
       <span
         className={cn("min-w-0", isFolded && "truncate")}
-        title={isFolded ? text : undefined}
+        title={(isFolded && message) || undefined}
       >
-        {text}
+        {message}
       </span>
       {NEEDS_SIGN_IN.has(state) && (
         <Button variant="outline" size="sm" className="mobile-tap-area" asChild>
@@ -143,15 +140,12 @@ export function NowPlayingBar({ className }: { className?: string }) {
   const { state, item, service } = answer;
   if (state === "nothing" || state === "not_connected") return null;
 
-  const hasItem = (state === "playing" || state === "paused") && item !== null;
-  const isOpen = hasItem && !isFolded;
-  const song = hasItem &&
-    item.kind === "song" &&
-    item.song_id !== null && {
-      service,
-      songId: item.song_id,
-      title: item.title,
-    };
+  const isOpen = item !== null && !isFolded;
+  const song = item?.song_id && {
+    service,
+    songId: item.song_id,
+    title: item.title,
+  };
 
   const steerButton = (
     action: PlaybackAction,
@@ -204,8 +198,8 @@ export function NowPlayingBar({ className }: { className?: string }) {
               ],
         )}
       >
-        {isOpen && <Title answer={answer} />}
-        {hasItem && isFolded && (
+        {isOpen && <Title answer={answer} item={item} />}
+        {item && isFolded && (
           <p className="truncate font-display text-sm text-text [grid-area:song]">
             {item.title}
             <span className="font-body text-text-muted">
@@ -213,7 +207,7 @@ export function NowPlayingBar({ className }: { className?: string }) {
             </span>
           </p>
         )}
-        {hasItem && (
+        {item && (
           <div className="flex items-center justify-center gap-1 [grid-area:controls]">
             {isOpen && steerButton("previous", "Previous", <SkipBack />)}
             {playButton}
@@ -240,7 +234,7 @@ export function NowPlayingBar({ className }: { className?: string }) {
             />
           </div>
         )}
-        {!hasItem && <Notice answer={answer} isFolded={isFolded} />}
+        {!item && <Notice answer={answer} isFolded={isFolded} />}
         <IconButton
           label={isFolded ? "Unfold the player" : "Fold the player"}
           tooltipSide="top"
