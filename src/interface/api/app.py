@@ -303,6 +303,7 @@ def create_app() -> FastAPI:
     from src.interface.api.routes.chat import router as chat_router
     from src.interface.api.routes.connectors import router as connectors_router
     from src.interface.api.routes.imports import router as imports_router
+    from src.interface.api.routes.now_playing import router as now_playing_router
     from src.interface.api.routes.operation_runs import (
         router as operation_runs_router,
     )
@@ -414,6 +415,7 @@ def create_app() -> FastAPI:
     app.include_router(albums_router, prefix="/api/v1")
     app.include_router(artists_router, prefix="/api/v1")
     app.include_router(plays_router, prefix="/api/v1")
+    app.include_router(now_playing_router, prefix="/api/v1")
     app.include_router(tags_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(connectors_router, prefix="/api/v1")

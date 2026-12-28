@@ -3391,6 +3391,187 @@
         }
       }
     },
+    "/api/v1/now-playing": {
+      "get": {
+        "tags": [
+          "now-playing"
+        ],
+        "summary": "Get Now Playing",
+        "description": "What plays right now. Every state is a 200, also a sign-in that is missing.",
+        "operationId": "get_now_playing_api_v1_now_playing_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NowPlayingSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/now-playing/track": {
+      "get": {
+        "tags": [
+          "now-playing"
+        ],
+        "summary": "Get Playing Track",
+        "description": "The library's track for a song that plays. Stores nothing.",
+        "operationId": "get_playing_track_api_v1_now_playing_track_get",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Service"
+            }
+          },
+          {
+            "name": "song_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Song Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayingTrackLookupSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "now-playing"
+        ],
+        "summary": "Mark Playing Song",
+        "description": "Tag or rate a song that plays, and bring it into the library if it is new.",
+        "operationId": "mark_playing_song_api_v1_now_playing_track_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPlayingSongRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayingTrackSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/now-playing/{action}": {
+      "post": {
+        "tags": [
+          "now-playing"
+        ],
+        "summary": "Steer Playback",
+        "description": "Pause, resume, skip or seek on the user's device. Sent once, never repeated.",
+        "operationId": "steer_playback_api_v1_now_playing__action__post",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "pause",
+                "resume",
+                "next",
+                "previous",
+                "seek"
+              ],
+              "type": "string",
+              "title": "Action"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SteerRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SteerResultSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tags": {
       "get": {
         "tags": [
@@ -8726,6 +8907,46 @@
         "title": "LikeStatusSchema",
         "description": "Per-service like status.\n\n``is_liked`` is derived from presence: a service appears in the map only\nwhen the track is liked on it, so the field is always ``True``. It stays\nfor the web client, which reads it."
       },
+      "MarkPlayingSongRequest": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "song_id": {
+            "type": "string",
+            "title": "Song Id"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
+          "preference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "song_id"
+        ],
+        "title": "MarkPlayingSongRequest",
+        "description": "The first mark on a song: one tag, or one rating."
+      },
       "MatchMethodHealthSchema": {
         "properties": {
           "stats": {
@@ -9233,6 +9454,84 @@
           "description"
         ],
         "title": "NodeTypeInfoSchema"
+      },
+      "NowPlayingSchema": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/PlaybackState"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "service_label": {
+            "type": "string",
+            "title": "Service Label"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayingItemSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Ms"
+          },
+          "blocked_actions": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybackAction"
+            },
+            "type": "array",
+            "title": "Blocked Actions"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "service",
+          "service_label",
+          "item",
+          "progress_ms",
+          "blocked_actions",
+          "message",
+          "retry_after_seconds"
+        ],
+        "title": "NowPlayingSchema",
+        "description": "What the user's streaming service plays, or why mixd can't say.\n\n``item`` is set for ``playing`` and ``paused`` only. ``blocked_actions`` are\nthose that the service refuses for this item. ``message`` says in plain words\nwhat is wrong, for every state that the user should read about. After\n``retry_after_seconds`` it is worth asking again; before that it isn't."
       },
       "OperationRunDetailSchema": {
         "properties": {
@@ -10291,6 +10590,172 @@
         ],
         "title": "PlaySummarySchema",
         "description": "Aggregated play statistics."
+      },
+      "PlaybackAction": {
+        "type": "string",
+        "enum": [
+          "pause",
+          "resume",
+          "next",
+          "previous",
+          "seek"
+        ]
+      },
+      "PlaybackState": {
+        "type": "string",
+        "enum": [
+          "playing",
+          "paused",
+          "nothing",
+          "not_connected",
+          "reconnect",
+          "scope_missing",
+          "refused",
+          "unavailable"
+        ]
+      },
+      "PlayingItemSchema": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PlayingKind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "artists": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Artists"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "song_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Song Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "artists",
+          "image_url",
+          "duration_ms",
+          "url",
+          "song_id"
+        ],
+        "title": "PlayingItemSchema",
+        "description": "What plays. ``song_id`` is the service's own id, null unless it is a song."
+      },
+      "PlayingKind": {
+        "type": "string",
+        "enum": [
+          "song",
+          "episode",
+          "advert",
+          "local_file",
+          "unknown"
+        ]
+      },
+      "PlayingTrackLookupSchema": {
+        "properties": {
+          "track": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayingTrackSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "track"
+        ],
+        "title": "PlayingTrackLookupSchema",
+        "description": "``track`` is null when the library doesn't have the song."
+      },
+      "PlayingTrackSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "preference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "preference",
+          "tags"
+        ],
+        "title": "PlayingTrackSchema",
+        "description": "The library's own track for a song that plays, with the user's marks."
       },
       "PlaylistBriefSchema": {
         "properties": {
@@ -11396,6 +11861,75 @@
         ],
         "title": "SetPreferenceRequest",
         "description": "Request body for PUT /tracks/{id}/preference."
+      },
+      "SteerOutcome": {
+        "type": "string",
+        "enum": [
+          "done",
+          "no_device",
+          "cannot_control",
+          "not_connected",
+          "reconnect",
+          "scope_missing",
+          "no_answer",
+          "unavailable"
+        ]
+      },
+      "SteerRequest": {
+        "properties": {
+          "position_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Ms"
+          }
+        },
+        "type": "object",
+        "title": "SteerRequest",
+        "description": "``position_ms`` is for ``seek`` only."
+      },
+      "SteerResultSchema": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/SteerOutcome"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "message",
+          "retry_after_seconds"
+        ],
+        "title": "SteerResultSchema",
+        "description": "How the action ended. ``message`` is null when it is ``done``."
       },
       "SyncKind": {
         "type": "string",
