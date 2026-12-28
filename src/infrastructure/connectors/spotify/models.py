@@ -39,6 +39,7 @@ from pydantic import (
     Field,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 
@@ -355,7 +356,10 @@ class SpotifyExternalUrls(SpotifyBaseModel):
 
 
 class SpotifyPlayingItem(SpotifyBaseModel):
-    """A track, an episode or a local file that plays. A local file has no id."""
+    """A track, an episode or a local file that plays.
+
+    Only ``type`` is sure. A local file has no id, and neither has its artist.
+    """
 
     id: str | None = Field(default=None)
     name: str | None = Field(default=None)
@@ -375,6 +379,17 @@ class SpotifyPlayerActions(SpotifyBaseModel):
     disallows: dict[str, bool | None] = Field(default_factory=dict)
 
 
+def _without_nulls(value: object) -> object:
+    """The answer without its nulls, at any depth, so that each reads as missing."""
+    if isinstance(value, dict):
+        fields = cast("dict[str, object]", value)
+        return {k: _without_nulls(v) for k, v in fields.items() if v is not None}
+    if isinstance(value, list):
+        entries = cast("list[object]", value)
+        return [_without_nulls(entry) for entry in entries if entry is not None]
+    return value
+
+
 class SpotifyCurrentlyPlaying(SpotifyBaseModel):
     """What plays. ``item`` is null for an advert, and when Spotify can't tell."""
 
@@ -384,3 +399,8 @@ class SpotifyCurrentlyPlaying(SpotifyBaseModel):
     currently_playing_type: str = Field(default="unknown")
     item: SpotifyPlayingItem | None = Field(default=None)
     actions: SpotifyPlayerActions = Field(default_factory=SpotifyPlayerActions)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _nulls_are_missing(cls, answer: object) -> object:
+        return _without_nulls(answer)

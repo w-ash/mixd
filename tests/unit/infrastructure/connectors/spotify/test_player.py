@@ -45,24 +45,95 @@ class TestWhatPlays:
         )
 
     def test_a_local_file_has_no_song_id(self):
-        """It can't be found again, so it can't be tagged."""
+        """It can't be found again, so it can't be tagged. Its catalog fields are null."""
         playback = _playback(
             {
                 "id": None,
+                "uri": "spotify:local:A+Friend:Tapes:Demo:180",
+                "href": None,
                 "is_local": True,
                 "type": "track",
                 "name": "Demo",
-                "artists": [{"name": "A Friend"}, {"name": ""}],
-                "album": {"name": "", "images": None},
-                "duration_ms": None,
+                "artists": [
+                    {"id": None, "name": "A Friend", "type": "artist", "uri": None},
+                    {"id": None, "name": ""},
+                ],
+                "album": {
+                    "id": None,
+                    "name": "Tapes",
+                    "album_type": None,
+                    "artists": [],
+                    "images": [],
+                    "release_date": None,
+                    "release_date_precision": None,
+                },
+                "duration_ms": 180_000,
+                "explicit": False,
+                "external_ids": {},
+                "external_urls": {},
             },
             "track",
         )
 
         assert playback is not None
         assert playback.item == PlayingItem(
-            kind="local_file", title="Demo", artists=("A Friend",)
+            kind="local_file",
+            title="Demo",
+            artists=("A Friend",),
+            duration_ms=180_000,
         )
+
+    @pytest.mark.parametrize(
+        ("item", "shown"),
+        [
+            (
+                {"type": "track", "is_local": True}
+                | dict.fromkeys((
+                    "id",
+                    "name",
+                    "artists",
+                    "album",
+                    "duration_ms",
+                    "external_urls",
+                )),
+                PlayingItem(kind="local_file", title="Untitled"),
+            ),
+            (
+                {
+                    "type": "track",
+                    "id": None,
+                    "artists": [None, {"name": None}],
+                    "album": {"name": None, "artists": None, "images": [None]},
+                    "external_urls": {"spotify": None},
+                },
+                PlayingItem(kind="local_file", title="Untitled"),
+            ),
+            (
+                {"type": "episode"}
+                | dict.fromkeys((
+                    "id",
+                    "name",
+                    "show",
+                    "images",
+                    "duration_ms",
+                    "external_urls",
+                )),
+                PlayingItem(kind="episode", title="Untitled episode"),
+            ),
+            (
+                {"type": "episode", "show": {"name": None, "images": None}},
+                PlayingItem(kind="episode", title="Untitled episode"),
+            ),
+        ],
+        ids=["file", "file's parts", "episode", "episode's show"],
+    )
+    def test_only_the_kind_of_an_item_is_sure(
+        self, item: dict[str, object], shown: PlayingItem
+    ):
+        playback = _playback(item, "track", progress_ms=None, actions=None)
+
+        assert playback is not None
+        assert playback.item == shown
 
     @pytest.mark.parametrize(
         ("kind", "is_playing", "shown"),
