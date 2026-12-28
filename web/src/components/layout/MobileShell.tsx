@@ -15,7 +15,7 @@ export function MobileShell() {
 
       <main
         id="main-content"
-        className="flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom)+var(--now-playing-height))]"
+        className="flex-1 px-4 pt-6 pb-[calc(2.4375rem+var(--docked-height))]"
       >
         <RouteOutlet />
       </main>

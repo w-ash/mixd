@@ -10,7 +10,7 @@ import { useChatStore } from "#/stores/chat-store";
 // bottom, over main's own padding, so the message list scrolls and the page does
 // not.
 const FILL_SHELL_CLASS =
-  "-mx-4 -mt-6 -mb-[calc(6rem+env(safe-area-inset-bottom)+var(--now-playing-height))] h-[calc(100svh-3.5rem-var(--mobile-nav-height)-var(--now-playing-height))]";
+  "-mx-4 -mt-6 -mb-[calc(2.4375rem+var(--docked-height))] h-[calc(100svh-3.5rem-var(--docked-height))]";
 
 /**
  * Full-screen chat route for mobile. Desktop has no dedicated route — the
