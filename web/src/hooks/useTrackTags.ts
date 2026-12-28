@@ -5,24 +5,21 @@ import {
 } from "#/api/generated/tracks/tracks";
 import { useTrackWrite } from "#/hooks/useTrackWrite";
 import { useUndoToast } from "#/hooks/useUndoToast";
+import { withoutTag, withTag } from "#/lib/tags";
 
 type TaggedTrack = Pick<LibraryTrackSchema, "id" | "title">;
 type Tags = Pick<LibraryTrackSchema, "tags">;
 
-const adding = (id: string, tag: string) => {
-  // The server has the last word on spelling; its answer replaces this.
-  const shown = tag.toLowerCase();
-  return {
-    changes: new Map([
-      [id, ({ tags = [] }: Tags) => ({ tags: [...new Set([...tags, shown])] })],
-    ]),
-    send: () => addTrackTagApiV1TracksTrackIdTagsPost(id, { tag }),
-  };
-};
+const adding = (id: string, tag: string) => ({
+  changes: new Map([
+    [id, ({ tags = [] }: Tags) => ({ tags: withTag(tags, tag) })],
+  ]),
+  send: () => addTrackTagApiV1TracksTrackIdTagsPost(id, { tag }),
+});
 
 const removing = (id: string, tag: string) => ({
   changes: new Map([
-    [id, ({ tags = [] }: Tags) => ({ tags: tags.filter((t) => t !== tag) })],
+    [id, ({ tags = [] }: Tags) => ({ tags: withoutTag(tags, tag) })],
   ]),
   send: () => deleteTrackTagApiV1TracksTrackIdTagsTagDelete(id, tag),
 });

@@ -494,7 +494,10 @@ describe("Library — tags in the row", () => {
     await openLibrary();
     const dialog = await pickRowAction("Kelp", "Edit tags…");
 
-    await addTag(dialog, "Low Tide");
+    await user.type(
+      dialog.getByPlaceholderText("Add a tag…"),
+      "Low  Tide{Enter}",
+    );
 
     expect(
       await dialog.findByRole("button", { name: "Remove low tide" }),

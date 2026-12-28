@@ -19,6 +19,7 @@ import {
   useTrackPreference,
 } from "#/hooks/useTrackPreference";
 import { useTrackTags } from "#/hooks/useTrackTags";
+import { normalizeTag, withoutTag, withTag } from "#/lib/tags";
 import { toasts } from "#/lib/toasts";
 
 /** A song as the service knows it. */
@@ -67,17 +68,14 @@ const lookupOf = (song: PlayingSong) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** Spelled as the server stores it. The tag field has trimmed it. */
-const spelled = (tag: string) => tag.toLowerCase().replace(/\s+/g, " ");
-
 function withMark({ preference, tags }: Marks, mark: Mark): Marks {
   switch (mark.kind) {
     case "preference":
       return { preference: mark.state, tags };
     case "add":
-      return { preference, tags: [...new Set([...tags, spelled(mark.tag)])] };
+      return { preference, tags: withTag(tags, mark.tag) };
     case "remove":
-      return { preference, tags: tags.filter((tag) => tag !== mark.tag) };
+      return { preference, tags: withoutTag(tags, mark.tag) };
   }
 }
 
@@ -143,7 +141,7 @@ export function useSongMarks(song: PlayingSong) {
           { track_id: track.id, state: null },
         ]);
       } else {
-        offerUndoOfAdd(track, spelled(mark.tag));
+        offerUndoOfAdd(track, normalizeTag(mark.tag));
       }
     },
     onError: (error, { mark }) => toasts.error(FAILED[mark.kind], error),
