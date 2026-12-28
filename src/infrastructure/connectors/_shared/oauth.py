@@ -117,7 +117,11 @@ def _renewal_ended(renewal: asyncio.Task[StoredToken]) -> None:
     """Let the task go, and read its error, which the caller may not wait for."""
     _renewals.discard(renewal)
     if not renewal.cancelled() and (error := renewal.exception()):
-        logger.info("Sign-in not renewed", task=renewal.get_name(), error=str(error))
+        # The text of a store's or a service's error can hold a token.
+        error_type = type(error).__name__
+        logger.info(
+            "Sign-in not renewed", task=renewal.get_name(), error_type=error_type
+        )
 
 
 async def _renew(

@@ -12,6 +12,8 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from sqlalchemy.exc import DBAPIError
+from structlog.testing import capture_logs
 
 from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors._shared.connections import load_connection
@@ -42,13 +44,15 @@ def _sign_in(name: str, *, ends_in: int = _HOUR) -> StoredToken:
 class TokenEndpoint:
     """Renews each sign-in, except the ones in ``refuses``.
 
-    With ``ends_the_old_one`` a refresh token works once.
+    With ``ends_the_old_one`` a refresh token works once. A ``token_type`` of more
+    than 20 characters doesn't fit the table.
     """
 
     def __init__(self) -> None:
         self.sent: list[str] = []
         self.refuses: set[str] = set()
         self.ends_the_old_one = False
+        self.token_type = "Bearer"
         self.meanwhile: Callable[[], Awaitable[None]] | None = None
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
@@ -68,6 +72,7 @@ class TokenEndpoint:
                 "access_token": f"{refresh_token}-renewed",
                 "refresh_token": f"{refresh_token}-next",
                 "expires_in": _HOUR,
+                "token_type": self.token_type,
             },
         )
 
@@ -266,6 +271,24 @@ class TestSignInThatChanges(_SignInThatRunsOut):
             _ = await manager.get_valid_token()
 
         assert raised.value.reason == "not_connected"
+
+    async def test_a_store_that_fails_names_no_token(
+        self,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        """What the database refuses holds the tokens, and its error reaches the log."""
+        endpoint.token_type = "x" * 21
+
+        with capture_logs() as logs, pytest.raises(DBAPIError) as raised:
+            _ = await manager.get_valid_token()
+
+        assert "INSERT INTO oauth_tokens" in str(raised.value)
+        ended = [entry for entry in logs if entry["event"] == "Sign-in not renewed"]
+        assert [entry["error_type"] for entry in ended] == ["DataError"]
+        for told in (str(raised.value), str(logs)):
+            assert "rt-old-renewed" not in told
+            assert "rt-old-next" not in told
 
 
 @pytest.mark.parametrize("service", _MANAGERS)

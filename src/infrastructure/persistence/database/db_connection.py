@@ -149,6 +149,8 @@ def create_db_engine(connection_string: str | None = None) -> AsyncEngine:
         pool_recycle=3600,
         pool_pre_ping=True,
         echo=False,
+        # An error's text goes to the log, and a statement can hold a token.
+        hide_parameters=True,
     )
 
     # Set timeouts via pool event instead of connect_args — compatible with
