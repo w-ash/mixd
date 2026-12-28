@@ -5,7 +5,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.application.use_cases.now_playing import GetNowPlayingResult
-from src.application.use_cases.playing_track import PlayingTrack
+from src.application.use_cases.playing_track import (
+    MarkPlayingSongResult,
+    PlayingTrack,
+)
 from src.domain.entities.playback import (
     PlaybackAction,
     PlaybackState,
@@ -80,6 +83,20 @@ class PlayingTrackLookupSchema(BaseModel):
     track: PlayingTrackSchema | None
 
 
+class SongMarksSchema(BaseModel):
+    """What the user has put on a song."""
+
+    preference: PreferenceState | None
+    tags: list[str]
+
+
+class MarkedSongSchema(BaseModel):
+    """The track after a mark, and what an Undo has to restore."""
+
+    track: PlayingTrackSchema
+    before: SongMarksSchema
+
+
 class MarkPlayingSongRequest(BaseModel):
     """The first mark on a song: one tag, or one rating."""
 
@@ -111,4 +128,14 @@ def to_playing_track(playing: PlayingTrack) -> PlayingTrackSchema:
         title=playing.track.title,
         preference=playing.preference,
         tags=list(playing.tags),
+    )
+
+
+def to_marked_song(result: MarkPlayingSongResult) -> MarkedSongSchema:
+    """A song that was just marked, for the web."""
+    return MarkedSongSchema(
+        track=to_playing_track(result.playing),
+        before=SongMarksSchema(
+            preference=result.before.preference, tags=list(result.before.tags)
+        ),
     )

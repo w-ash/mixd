@@ -10,6 +10,10 @@ import {
 } from '@faker-js/faker';
 
 import type {
+  MarkedSongSchema
+} from '../model/markedSongSchema.ts';
+
+import type {
   NowPlayingSchema
 } from '../model/nowPlayingSchema.ts';
 
@@ -29,10 +33,6 @@ import type {
   PlayingTrackLookupSchema
 } from '../model/playingTrackLookupSchema.ts';
 
-import type {
-  PlayingTrackSchema
-} from '../model/playingTrackSchema.ts';
-
 import {
   PreferenceState
 } from '../model/preferenceState.ts';
@@ -50,7 +50,7 @@ export const getGetNowPlayingApiV1NowPlayingGetResponseMock = (overrideResponse:
 
 export const getGetPlayingTrackApiV1NowPlayingTrackGetResponseMock = (overrideResponse: Partial<Extract<PlayingTrackLookupSchema, object>> = {}): PlayingTrackLookupSchema => ({track: faker.helpers.arrayElement([{id: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), preference: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), tags: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))},null,]), ...overrideResponse})
 
-export const getMarkPlayingSongApiV1NowPlayingTrackPostResponseMock = (overrideResponse: Partial<Extract<PlayingTrackSchema, object>> = {}): PlayingTrackSchema => ({id: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), preference: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), tags: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
+export const getMarkPlayingSongApiV1NowPlayingTrackPostResponseMock = (overrideResponse: Partial<Extract<MarkedSongSchema, object>> = {}): MarkedSongSchema => ({track: {id: faker.string.uuid(), title: faker.string.alpha({length: {min: 10, max: 20}}), preference: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), tags: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))}, before: {preference: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(PreferenceState)),null,]), tags: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))}, ...overrideResponse})
 
 export const getSteerPlaybackApiV1NowPlayingActionPostResponseMock = (overrideResponse: Partial<Extract<SteerResultSchema, object>> = {}): SteerResultSchema => ({outcome: faker.helpers.arrayElement(Object.values(SteerOutcome)), message: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), retry_after_seconds: faker.helpers.arrayElement([faker.number.int(),null,]), ...overrideResponse})
 

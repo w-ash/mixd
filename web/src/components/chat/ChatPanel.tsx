@@ -1,7 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { MessageSquarePlus, X } from "lucide-react";
 import { useCallback } from "react";
 import { matchPath, useLocation } from "react-router";
 
+import { invalidateAllTags } from "#/api/cache-tags";
 import {
   type ChatSSECallbacks,
   type ConfirmationPayload,
@@ -39,15 +41,20 @@ const EVENT_BY_ERROR: Record<string, ConfirmationEvent> = {
   ACTION_EXPIRED: "gone",
 };
 
-/** Wire the SSE callbacks to the store for one assistant message. */
+/**
+ * Wire the SSE callbacks to the store for one assistant message. `onRun` runs when
+ * the confirmed action has run, or may have.
+ */
 function buildCallbacks(
   assistantId: string,
   confirmation?: ConfirmationPayload,
+  onRun?: () => void,
 ): ChatSSECallbacks {
   const store = useChatStore.getState();
   const settle = (event: ConfirmationEvent) => {
-    if (confirmation)
-      store.sendConfirmationEvent(confirmation.action_id, event);
+    if (!confirmation) return;
+    store.sendConfirmationEvent(confirmation.action_id, event);
+    if (confirmation.approved && event !== "refused") onRun?.();
   };
   return {
     onOpen: () => settle("accepted"),
@@ -99,6 +106,7 @@ function startStream(
   currentWorkflowId?: string,
   confirmation?: ConfirmationPayload,
   page?: string,
+  onRun?: () => void,
 ) {
   if (!assistantId) return;
   const store = useChatStore.getState();
@@ -119,7 +127,7 @@ function startStream(
   }
   void sendChatMessage(
     apiMessages,
-    buildCallbacks(assistantId, confirmation),
+    buildCallbacks(assistantId, confirmation, onRun),
     controller.signal,
     confirmation,
     EFFORT_API_VALUES[store.effort],
@@ -129,6 +137,7 @@ function startStream(
 }
 
 export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
+  const queryClient = useQueryClient();
   const messages = useChatStore((s) => s.messages);
   const isStreaming = useChatStore(selectIsStreaming);
   const effort = useChatStore((s) => s.effort);
@@ -184,9 +193,10 @@ export function ChatPanel({ fullScreen = false }: { fullScreen?: boolean }) {
         currentWorkflowId,
         { action_id: actionId, approved },
         page,
+        () => void invalidateAllTags(queryClient),
       );
     },
-    [currentWorkflowId, page],
+    [currentWorkflowId, page, queryClient],
   );
 
   const handleConfirm = useCallback(

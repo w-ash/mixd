@@ -30,10 +30,13 @@ export function useEditorEntry(
   const location = useLocation();
   const loadWorkflow = useEditorStore((s) => s.loadWorkflow);
 
-  // `load`: hydrate from the fetched existing workflow when it arrives.
+  // `load`: hydrate from the fetched existing workflow when it arrives. A later read
+  // with the same definition, for example after a run, leaves unsaved edits alone.
+  const loadedId = workflow?.id;
+  const definition = workflow?.definition;
   useEffect(() => {
-    if (workflow) loadWorkflow(workflow.definition, workflow.id);
-  }, [workflow, loadWorkflow]);
+    if (definition) loadWorkflow(definition, loadedId);
+  }, [definition, loadedId, loadWorkflow]);
 
   // `blank` vs `seed` on a fresh `/workflows/new`. Reset only on a genuine blank
   // entry; a seed navigation (import) already handed the store a draft to keep.

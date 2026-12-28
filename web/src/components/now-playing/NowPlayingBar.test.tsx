@@ -3,6 +3,7 @@ import { HttpResponse, http } from "msw";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { MarkedSongSchema } from "#/api/generated/model/markedSongSchema";
 import type { MarkPlayingSongRequest } from "#/api/generated/model/markPlayingSongRequest";
 import type { NowPlayingSchema } from "#/api/generated/model/nowPlayingSchema";
 import type { PlayingTrackSchema } from "#/api/generated/model/playingTrackSchema";
@@ -46,13 +47,19 @@ const api = {
 async function takeFirstMark(request: Request) {
   const mark = (await request.json()) as MarkPlayingSongRequest;
   api.firstMarks.push(mark);
+  const before = api.library[mark.song_id] ?? TRACK;
   const track = {
-    ...TRACK,
-    preference: mark.preference ?? null,
-    tags: mark.tag ? [mark.tag.toLowerCase()] : [],
+    ...before,
+    preference: mark.preference ?? before.preference,
+    tags: [
+      ...new Set([
+        ...before.tags,
+        ...(mark.tag ? [mark.tag.toLowerCase()] : []),
+      ]),
+    ],
   };
   api.library[mark.song_id] = track;
-  return HttpResponse.json(track);
+  return HttpResponse.json({ track, before } satisfies MarkedSongSchema);
 }
 
 const refuseMark = () =>
@@ -613,7 +620,10 @@ describe("marks", () => {
   it("takes the first tag back with Undo, as the server spells it", async () => {
     server.use(
       http.post("*/api/v1/now-playing/track", () =>
-        HttpResponse.json({ ...TRACK, tags: ["late night"] }),
+        HttpResponse.json({
+          track: { ...TRACK, tags: ["late night"] },
+          before: TRACK,
+        } satisfies MarkedSongSchema),
       ),
     );
     show(nowPlaying());
@@ -670,6 +680,57 @@ describe("marks", () => {
 
     await findButton("Preference for Harbor Lights: not set");
     expect(api.rated).toEqual([{ track_id: TRACK.id, state: null }]);
+  });
+
+  /** Marks the song on another device, after the bar has asked about it. */
+  const markElsewhere = async () => {
+    await findButton("Preference for Harbor Lights: not set");
+    await waitFor(() => expect(api.lookups).toHaveLength(1));
+    await pass(50);
+    api.library["song-a"] = { ...TRACK, preference: "star", tags: ["dusk"] };
+  };
+
+  it("restores a rating that it did not know of with Undo", async () => {
+    show(nowPlaying());
+    await markElsewhere();
+    await rate(/Nah/);
+    await userEvent.click(await findButton("Undo"));
+
+    await findButton("Preference for Harbor Lights: Star");
+    expect(api.rated).toEqual([{ track_id: TRACK.id, state: "star" }]);
+  });
+
+  it("offers no Undo for a tag that was there already", async () => {
+    show(nowPlaying());
+    await markElsewhere();
+    await userEvent.click(button("Add tags to Harbor Lights"));
+    await typeTag("Dusk");
+    await userEvent.keyboard("{Escape}");
+    await findButton("Preference for Harbor Lights: Star");
+
+    expect(button("1 tag for Harbor Lights: dusk")).toBeInTheDocument();
+    expect(toastTitles()).toEqual([]);
+  });
+
+  it("asks the library again when the user comes back after a while", async () => {
+    const comeBack = async () => {
+      hasFocus.mockReturnValue(false);
+      fireEvent.blur(window);
+      hasFocus.mockReturnValue(true);
+      fireEvent.focus(window);
+      await pass(50);
+    };
+    show(nowPlaying());
+    await markElsewhere();
+    await comeBack();
+    expect(api.lookups).toHaveLength(1);
+    await pass(31_000);
+    // Time alone asks for nothing.
+    expect(api.lookups).toHaveLength(1);
+    await comeBack();
+
+    await findButton("Preference for Harbor Lights: Star");
+    expect(api.lookups).toHaveLength(2);
   });
 
   it("takes a tag off again when the write fails, and says so", async () => {

@@ -140,11 +140,19 @@ class MarkPlayingSongCommand:
             raise ValueError("Give either a tag or a preference")
 
 
+@define(frozen=True, slots=True)
+class MarkPlayingSongResult:
+    """The track with the marks on it now, and ``before`` this one."""
+
+    playing: PlayingTrack
+    before: PlayingTrack
+
+
 @define(slots=True)
 class MarkPlayingSongUseCase:
     async def execute(
         self, command: MarkPlayingSongCommand, uow: UnitOfWorkProtocol
-    ) -> PlayingTrack:
+    ) -> MarkPlayingSongResult:
         """Tag or rate a song, and bring it into the library if it is new.
 
         The song and its mark are stored in one transaction: the one of the tag or
@@ -164,10 +172,13 @@ class MarkPlayingSongUseCase:
                 [track] = await TrackResolutionService().ingest(
                     service, [song], uow, user_id=user_id
                 )
+            before = await _with_marks(track, uow, user_id=user_id)
             await _mark(track, command, uow)
             # A mark that was there already commits nothing by itself.
             await uow.commit()
-            return await _with_marks(track, uow, user_id=user_id)
+            return MarkPlayingSongResult(
+                playing=await _with_marks(track, uow, user_id=user_id), before=before
+            )
 
 
 async def _mark(
@@ -216,7 +227,7 @@ async def run_mark_playing_song(
     *,
     raw_tag: str | None = None,
     preference: PreferenceState | None = None,
-) -> PlayingTrack:
+) -> MarkPlayingSongResult:
     """Record the user's own mark, dated now, via execute_use_case."""
     from src.application.runner import execute_use_case
 

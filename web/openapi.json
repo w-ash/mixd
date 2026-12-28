@@ -3487,7 +3487,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlayingTrackSchema"
+                  "$ref": "#/components/schemas/MarkedSongSchema"
                 }
               }
             }
@@ -8948,6 +8948,23 @@
         "title": "MarkPlayingSongRequest",
         "description": "The first mark on a song: one tag, or one rating."
       },
+      "MarkedSongSchema": {
+        "properties": {
+          "track": {
+            "$ref": "#/components/schemas/PlayingTrackSchema"
+          },
+          "before": {
+            "$ref": "#/components/schemas/SongMarksSchema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "track",
+          "before"
+        ],
+        "title": "MarkedSongSchema",
+        "description": "The track after a mark, and what an Undo has to restore."
+      },
       "MatchMethodHealthSchema": {
         "properties": {
           "stats": {
@@ -11862,6 +11879,34 @@
         ],
         "title": "SetPreferenceRequest",
         "description": "Request body for PUT /tracks/{id}/preference."
+      },
+      "SongMarksSchema": {
+        "properties": {
+          "preference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preference",
+          "tags"
+        ],
+        "title": "SongMarksSchema",
+        "description": "What the user has put on a song."
       },
       "SteerOutcome": {
         "type": "string",

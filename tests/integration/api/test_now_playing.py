@@ -672,6 +672,15 @@ async def mark(
     )
 
 
+async def marked(
+    client: httpx2.AsyncClient, song_id: str = SONG_ID, **kind: str
+) -> dict[str, object]:
+    """The track after a mark."""
+    response = await mark(client, song_id, **kind)
+    assert response.status_code == 200
+    return response.json()["track"]
+
+
 @pytest.mark.usefixtures("signed_in")
 class TestTheLibrarysTrack:
     async def test_a_song_that_is_only_shown_is_not_stored(
@@ -685,27 +694,47 @@ class TestTheLibrarysTrack:
     async def test_the_first_mark_brings_the_song_in_and_the_second_finds_it(
         self, client: httpx2.AsyncClient, spotify: Spotify
     ):
-        first = await mark(client, tag="mood:rainy")
+        first = await marked(client, tag="mood:rainy")
         spotify.asked.clear()
-        second = await mark(client, preference="star")
+        second = await marked(client, preference="star")
 
-        assert (first.status_code, second.status_code) == (200, 200)
-        assert first.json()["tags"] == ["mood:rainy"]
-        assert second.json() == {
-            "id": first.json()["id"],
+        assert first["tags"] == ["mood:rainy"]
+        assert second == {
+            "id": first["id"],
             "title": "Airbag",
             "preference": "star",
             "tags": ["mood:rainy"],
         }
-        assert await find(client) == second.json()
+        assert await find(client) == second
         assert (await rows())["tracks"] == 1
         # The library knows the id now, so nobody asks Spotify.
         assert spotify.asked == []
 
+    async def test_a_mark_says_what_was_there_before_it(
+        self, client: httpx2.AsyncClient
+    ):
+        """The page can hold an older answer, and its Undo restores what was there."""
+        befores = [
+            (await mark(client, **kind)).json()["before"]
+            for kind in (
+                {"preference": "star"},
+                {"preference": "nah"},
+                {"tag": "mood:rainy"},
+                {"tag": "Mood:Rainy"},
+            )
+        ]
+
+        assert befores == [
+            {"preference": None, "tags": []},
+            {"preference": "star", "tags": []},
+            {"preference": "nah", "tags": []},
+            {"preference": "nah", "tags": ["mood:rainy"]},
+        ]
+
     async def test_a_song_under_another_id_is_the_same_song(
         self, client: httpx2.AsyncClient, spotify: Spotify
     ):
-        first = (await mark(client, tag="mood:rainy")).json()
+        first = await marked(client, tag="mood:rainy")
         reissue = "reissue".ljust(22, "0")
         spotify.answers["/tracks"] = httpx2.Response(
             200, json={"tracks": [SONG | {"id": reissue}]}
@@ -714,19 +743,19 @@ class TestTheLibrarysTrack:
 
         shown = await find(client, reissue)
         after_the_look = await rows()
-        marked = (await mark(client, reissue, preference="yah")).json()
+        rated = await marked(client, reissue, preference="yah")
 
         assert shown == first
         assert after_the_look == before
-        assert (marked["id"], marked["tags"]) == (first["id"], ["mood:rainy"])
+        assert (rated["id"], rated["tags"]) == (first["id"], ["mood:rainy"])
         assert (await rows())["tracks"] == 1
 
     async def test_two_marks_at_once_make_one_track(self, client: httpx2.AsyncClient):
         tag, rating = await asyncio.gather(
-            mark(client, tag="mood:rainy"), mark(client, preference="star")
+            marked(client, tag="mood:rainy"), marked(client, preference="star")
         )
 
-        assert tag.json()["id"] == rating.json()["id"]
+        assert tag["id"] == rating["id"]
         assert (await rows())["tracks"] == 1
         track = await find(client)
         assert isinstance(track, dict)

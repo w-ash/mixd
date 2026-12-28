@@ -191,7 +191,7 @@ async def exec_mark_playing_song(action: PendingAction, user_id: str) -> JsonVal
         raw_tag=opt_str(details, "tag"),
         preference=opt_preference(details, "preference"),
     )
-    playing = await commit(
+    result = await commit(
         lambda uow: MarkPlayingSongUseCase().execute(command, uow),
         user_id,
         not_found="The service doesn't know this song any more. Nothing was stored.",
@@ -200,9 +200,9 @@ async def exec_mark_playing_song(action: PendingAction, user_id: str) -> JsonVal
     return confirmed(
         action,
         "tag" if command.raw_tag else "rate",
-        track_id=str(playing.track.id),
-        preference=playing.preference,
-        tags=[user_text(tag) for tag in playing.tags],
+        track_id=str(result.playing.track.id),
+        preference=result.playing.preference,
+        tags=[user_text(tag) for tag in result.playing.tags],
     )
 
 

@@ -1225,11 +1225,11 @@ GET    /now-playing/track
 ```
 POST   /now-playing/track
        body: { service: str, song_id: str, tag: str }  or  { …, preference: str }
-       → PlayingTrackSchema
+       → { track: PlayingTrackSchema, before: { preference: str | null, tags: [str] } }
 ```
 - **Use case**: `MarkPlayingSongUseCase`
 - **Status**: ✅ Implemented (v0.13.3)
-- **Note**: The first mark on a song brings it into the library, in one transaction with the mark. 503: the service gave no answer about a new song. 404: it doesn't know the song. Nothing is stored then.
+- **Note**: The first mark on a song brings it into the library, in one transaction with the mark. `before` is what the user had on the song until then, also when the client didn't know of it; an Undo restores that. 503: the service gave no answer about a new song. 404: it doesn't know the song. Nothing is stored then.
 
 ---
 

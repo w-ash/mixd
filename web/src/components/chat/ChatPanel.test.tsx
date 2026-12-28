@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type ChatSSECallbacks, sendChatMessage } from "#/api/chat-sse";
 import type { ChatMessage } from "#/stores/chat-store";
 import { useChatStore } from "#/stores/chat-store";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { seedQuery, wasInvalidated } from "#/test/query-utils";
+import {
+  createTestQueryClient,
+  renderWithProviders,
+  screen,
+} from "#/test/test-utils";
 
 import { ChatPanel } from "./ChatPanel";
 
@@ -302,8 +307,47 @@ describe("ChatPanel", () => {
           toolCalls: [proposal],
         },
       ]);
-      renderWithProviders(<ChatPanel />);
+      const queryClient = createTestQueryClient();
+      const pages = ["/api/v1/playlists", "/api/v1/tracks", "/api/v1/tags"];
+      for (const page of pages) seedQuery(queryClient, [page]);
+      renderWithProviders(<ChatPanel />, { queryClient });
+      return {
+        readAgain: () =>
+          pages.filter((page) => wasInvalidated(queryClient, [page])),
+        pages,
+      };
     }
+
+    it.each<[string, () => void]>([
+      ["it is done", () => lastCallbacks().onOpen()],
+      [
+        "it fails half-way",
+        () => lastCallbacks().onError("TOOL_EXECUTION_ERROR", "It failed"),
+      ],
+      [
+        "no answer says if it ran",
+        () => lastCallbacks().onError("NETWORK_ERROR", "Offline"),
+      ],
+    ])("makes the pages read again when %s", async (_, end) => {
+      const { readAgain, pages } = renderProposal();
+      click("Create playlist");
+      expect(readAgain()).toEqual([]);
+      await act(async () => end());
+
+      expect(readAgain()).toEqual(pages);
+    });
+
+    it("leaves the pages alone when nothing ran", async () => {
+      const { readAgain } = renderProposal();
+      click("Create playlist");
+      await act(async () =>
+        lastCallbacks().onError("RATE_LIMIT_EXCEEDED", "Slow down"),
+      );
+      click("Cancel");
+      await act(async () => lastCallbacks().onOpen());
+
+      expect(readAgain()).toEqual([]);
+    });
 
     it("keeps the keyboard focus, on the outcome and then on the message", () => {
       renderProposal();

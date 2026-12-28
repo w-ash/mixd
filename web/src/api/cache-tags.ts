@@ -337,3 +337,7 @@ export async function invalidateTags(
 
   await queryClient.invalidateQueries({ predicate, refetchType: "active" });
 }
+
+/** Read everything again, after a write that doesn't say what it changed. */
+export const invalidateAllTags = (queryClient: QueryClient): Promise<void> =>
+  invalidateTags(queryClient, [...KNOWN_FAMILIES]);

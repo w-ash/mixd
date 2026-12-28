@@ -13,12 +13,13 @@ from src.application.use_cases.playing_track import (
 from src.domain.entities.playback import PlaybackAction
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.now_playing import (
+    MarkedSongSchema,
     MarkPlayingSongRequest,
     NowPlayingSchema,
     PlayingTrackLookupSchema,
-    PlayingTrackSchema,
     SteerRequest,
     SteerResultSchema,
+    to_marked_song,
     to_now_playing,
     to_playing_track,
 )
@@ -51,16 +52,16 @@ async def get_playing_track(
 async def mark_playing_song(
     body: MarkPlayingSongRequest,
     user_id: str = Depends(get_current_user_id),
-) -> PlayingTrackSchema:
+) -> MarkedSongSchema:
     """Tag or rate a song that plays, and bring it into the library if it is new."""
-    playing = await run_mark_playing_song(
+    result = await run_mark_playing_song(
         user_id,
         body.service,
         body.song_id,
         raw_tag=body.tag,
         preference=body.preference,
     )
-    return to_playing_track(playing)
+    return to_marked_song(result)
 
 
 @router.post("/{action}")

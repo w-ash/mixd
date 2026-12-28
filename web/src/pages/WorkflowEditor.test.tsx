@@ -1,3 +1,5 @@
+import { act } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -41,8 +43,15 @@ vi.mock("#/lib/workflow-layout", () => ({
   createInitialNodes: vi.fn().mockReturnValue({ nodes: [], edges: [] }),
 }));
 
+import { invalidateAllTags } from "#/api/cache-tags";
 import { useEditorStore } from "#/stores/editor-store";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { server } from "#/test/setup";
+import {
+  createTestQueryClient,
+  renderWithProviders,
+  screen,
+  waitFor,
+} from "#/test/test-utils";
 
 import WorkflowEditor from "./WorkflowEditor";
 
@@ -98,6 +107,40 @@ describe("WorkflowEditor entry intent", () => {
     // Seed entry keeps the draft — it must not be reset.
     expect(useEditorStore.getState().workflowName).toBe("Imported draft");
     expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+
+  it("keeps unsaved edits when the workflow is read again after a run", async () => {
+    let reads = 0;
+    server.use(
+      http.get("*/api/v1/workflows/w1", () => {
+        reads += 1;
+        return HttpResponse.json({
+          id: "w1",
+          updated_at: `2026-12-28T10:00:0${reads}Z`,
+          definition: { id: "w1", name: "Saved", version: "1.0", tasks: [] },
+        });
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    renderWithProviders(
+      <Routes>
+        <Route path="workflows/:id/edit" element={<WorkflowEditor />} />
+      </Routes>,
+      {
+        queryClient,
+        routerProps: { initialEntries: ["/workflows/w1/edit"] },
+      },
+    );
+    await waitFor(() =>
+      expect(useEditorStore.getState().workflowName).toBe("Saved"),
+    );
+    act(() =>
+      useEditorStore.setState({ workflowName: "Edited", isDirty: true }),
+    );
+    await act(() => invalidateAllTags(queryClient));
+
+    expect(reads).toBe(2);
+    expect(useEditorStore.getState().workflowName).toBe("Edited");
   });
 });
 

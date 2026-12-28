@@ -20,16 +20,16 @@ import type {
 } from '../model/markPlayingSongRequest.ts';
 
 import type {
+  MarkedSongSchema
+} from '../model/markedSongSchema.ts';
+
+import type {
   NowPlayingSchema
 } from '../model/nowPlayingSchema.ts';
 
 import type {
   PlayingTrackLookupSchema
 } from '../model/playingTrackLookupSchema.ts';
-
-import type {
-  PlayingTrackSchema
-} from '../model/playingTrackSchema.ts';
 
 import type {
   SteerRequest
@@ -73,7 +73,7 @@ export const getGetPlayingTrackApiV1NowPlayingTrackGetMockHandler = (overrideRes
   }, options)
 }
 
-export const getMarkPlayingSongApiV1NowPlayingTrackPostMockHandler = (overrideResponse?: PlayingTrackSchema | ((info: Parameters<HttpResponseResolver<PathParams, MarkPlayingSongRequest>>[0]) => Promise<PlayingTrackSchema> | PlayingTrackSchema), options?: RequestHandlerOptions) => {
+export const getMarkPlayingSongApiV1NowPlayingTrackPostMockHandler = (overrideResponse?: MarkedSongSchema | ((info: Parameters<HttpResponseResolver<PathParams, MarkPlayingSongRequest>>[0]) => Promise<MarkedSongSchema> | MarkedSongSchema), options?: RequestHandlerOptions) => {
   return http.post<PathParams, MarkPlayingSongRequest>('*/api/v1/now-playing/track', async (info: Parameters<HttpResponseResolver<PathParams, MarkPlayingSongRequest>>[0]) => {
 
 

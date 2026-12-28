@@ -14,6 +14,7 @@ from src.application.use_cases.now_playing import (
     SteerPlaybackResult,
 )
 from src.application.use_cases.playing_track import (
+    MarkPlayingSongResult,
     MarkPlayingSongUseCase,
     PlayingTrack,
 )
@@ -141,7 +142,12 @@ class TestMark:
     ):
         """The next song has begun when the user says yes."""
         _ = _plays(monkeypatch, _SONG)
-        marks = AsyncMock(return_value=PlayingTrack(_TRACK, None, ["mood:rainy"]))
+        marks = AsyncMock(
+            return_value=MarkPlayingSongResult(
+                playing=PlayingTrack(_TRACK, None, ["mood:rainy"]),
+                before=PlayingTrack(_TRACK, None, []),
+            )
+        )
         monkeypatch.setattr(MarkPlayingSongUseCase, "execute", marks)
 
         async def run(factory, user_id: str):

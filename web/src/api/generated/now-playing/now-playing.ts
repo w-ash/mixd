@@ -37,16 +37,16 @@ import type {
 } from '../model/markPlayingSongRequest.ts';
 
 import type {
+  MarkedSongSchema
+} from '../model/markedSongSchema.ts';
+
+import type {
   NowPlayingSchema
 } from '../model/nowPlayingSchema.ts';
 
 import type {
   PlayingTrackLookupSchema
 } from '../model/playingTrackLookupSchema.ts';
-
-import type {
-  PlayingTrackSchema
-} from '../model/playingTrackSchema.ts';
 
 import type {
   SteerRequest
@@ -366,7 +366,7 @@ export function useGetPlayingTrackApiV1NowPlayingTrackGet<TData = Awaited<Return
 
 
 export type markPlayingSongApiV1NowPlayingTrackPostResponse200 = {
-  data: PlayingTrackSchema
+  data: MarkedSongSchema
   status: 200
 }
 

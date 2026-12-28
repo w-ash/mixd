@@ -13,6 +13,7 @@ import {
   getPlayingTrackApiV1NowPlayingTrackGet,
   markPlayingSongApiV1NowPlayingTrackPost,
 } from "#/api/generated/now-playing/now-playing";
+import { STALE } from "#/api/query-client";
 import { useIsWindowFocused } from "#/hooks/useIsWindowFocused";
 import {
   useOfferPreferenceUndo,
@@ -56,8 +57,9 @@ const lookupParams = ({ service, songId }: PlayingSong) => ({
 });
 
 /**
- * The lookup of the library's track, once for each song. It leaves out the abort
- * signal: with it, a mark that waits for the lookup is lost when the bar moves on.
+ * The lookup of the library's track. A user who comes back to the window after a
+ * while sees what was marked elsewhere. It leaves out the abort signal: with it, a
+ * mark that waits for the lookup is lost when the bar moves on.
  */
 const lookupOf = (song: PlayingSong) =>
   queryOptions({
@@ -65,7 +67,7 @@ const lookupOf = (song: PlayingSong) =>
       lookupParams(song),
     ),
     queryFn: () => getPlayingTrackApiV1NowPlayingTrackGet(lookupParams(song)),
-    staleTime: Number.POSITIVE_INFINITY,
+    staleTime: STALE.FAST,
   });
 
 function withMark({ preference, tags }: Marks, mark: Mark): Marks {
@@ -109,7 +111,7 @@ export function useSongMarks(song: PlayingSong) {
     mutationFn: async ({ song, mark }: SongMark) => {
       const lookup = await queryClient.fetchQuery(lookupOf(song));
       const known = lookup.status === 200 ? lookup.data.track : null;
-      if (known) return { track: known, isNew: false };
+      if (known) return { track: known, before: null };
 
       // A song that is not in the library has nothing to take off.
       if (
@@ -125,23 +127,26 @@ export function useSongMarks(song: PlayingSong) {
           ? { tag: mark.tag }
           : { preference: mark.state }),
       });
-      return saved.status === 200 ? { track: saved.data, isNew: true } : null;
+      return saved.status === 200 ? saved.data : null;
     },
     onSuccess: (result, { song, mark }) => {
       if (!result) return;
-      const { track, isNew } = result;
-      if (!isNew) return markTrack(track, mark);
+      const { track, before } = result;
+      if (!before) return markTrack(track, mark);
 
       queryClient.setQueryData(
         lookupOf(song).queryKey,
         (old) => old && { ...old, status: 200 as const, data: { track } },
       );
+      // The song can have been marked elsewhere since the lookup.
       if (mark.kind === "preference") {
+        if (before.preference === mark.state) return;
         offerPreferenceUndo([track], mark.state, [
-          { track_id: track.id, state: null },
+          { track_id: track.id, state: before.preference },
         ]);
       } else {
-        offerUndoOfAdd(track, normalizeTag(mark.tag));
+        const tag = normalizeTag(mark.tag);
+        if (!before.tags.includes(tag)) offerUndoOfAdd(track, tag);
       }
     },
     onError: (error, { mark }) => toasts.error(FAILED[mark.kind], error),
