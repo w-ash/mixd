@@ -106,6 +106,27 @@ class TestSignInThatChanges:
         stored = await self.storage.load_token(service, user_id)
         return stored.get("refresh_token") if stored else None
 
+    async def _at_once(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+        ask: str,
+    ) -> list[str | BaseException]:
+        """What two managers get, when the second asks during the first's refresh."""
+        other = _MANAGERS[service](storage=self.storage, user_id=user_id)
+        other._token_info = await self.storage.load_token(service, user_id)
+        second: list[asyncio.Task[str]] = []
+
+        async def the_second_starts() -> None:
+            second.append(asyncio.create_task(getattr(other, ask)()))
+            _ = await asyncio.wait(second, timeout=0.2)
+
+        endpoint.meanwhile = the_second_starts
+        first = await asyncio.gather(getattr(manager, ask)(), return_exceptions=True)
+        return first + await asyncio.gather(*second, return_exceptions=True)
+
     async def test_a_disconnect_during_the_refresh_stays(
         self,
         service: str,
@@ -166,21 +187,31 @@ class TestSignInThatChanges:
     ):
         """Two tabs at the hour, at a service that would refuse the second one."""
         endpoint.ends_the_old_one = True
-        other = _MANAGERS[service](storage=self.storage, user_id=user_id)
-        other._token_info = await self.storage.load_token(service, user_id)
-        second: list[asyncio.Task[str]] = []
 
-        async def the_second_starts() -> None:
-            second.append(asyncio.create_task(getattr(other, ask)()))
-            _ = await asyncio.wait(second, timeout=0.2)
+        assert await self._at_once(service, user_id, manager, endpoint, ask) == [
+            "rt-old-renewed",
+            "rt-old-renewed",
+        ]
 
-        endpoint.meanwhile = the_second_starts
-
-        first = await getattr(manager, ask)()
-
-        assert (first, await second[0]) == ("rt-old-renewed", "rt-old-renewed")
         assert await self._refresh_token(service, user_id) == "rt-old-next"
         assert (await load_connection(service, user_id)).state == "usable"
+
+    async def test_two_refreshes_at_once_of_a_dead_one_ask_to_reconnect(
+        self,
+        service: str,
+        user_id: str,
+        manager: RefreshableTokenManager,
+        endpoint: TokenEndpoint,
+    ):
+        endpoint.refuses = {"rt-old"}
+
+        answers = await self._at_once(
+            service, user_id, manager, endpoint, "get_valid_token"
+        )
+
+        reasons = [getattr(answer, "reason", answer) for answer in answers]
+        assert reasons == ["reconnect", "reconnect"]
+        assert endpoint.sent == ["rt-old"]
 
     async def test_a_new_one_that_has_run_out_is_renewed(
         self,
