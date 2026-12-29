@@ -4,7 +4,7 @@ Steps 0–5 of `/release` for mixd. `SKILL.md` says when to read this file.
 
 ## Versioning scheme
 
-Mixd uses `major.minor.feature.revision` — see the `version-management` rule. Summary for this skill:
+Mixd uses `major.minor.feature.revision`:
 
 - First ship of a new feature (e.g., `0.7.6`) → bump **feature**, no revision segment.
 - Any ship after that on the same feature, while it's still `🚀 Shipped` in the roadmap (post-deploy fixes, additions discovered during prod testing) → bump **revision** (`0.7.6.1`, `0.7.6.2`, ...).
@@ -75,6 +75,10 @@ In `docs/backlog/README.md`:
 - Add the same one-line "Shipped" entry for the revision.
 - The `**Next**:` header is unchanged.
 
+If this ship opens a new minor cycle (`vX.(Y+1).0`), follow `cycle-close.md` in this folder in the same session.
+
+Update the implementation status in `docs/web-ui/` where the ship changed an endpoint or a user flow.
+
 ## Step 3b: Changelog entry
 
 Add a dated section at the top of `CHANGELOG.md` (repo root, newest first):
@@ -97,6 +101,8 @@ Bump according to the shape classified in Step 0:
 - **Revision of the `🚀 Shipped` feature**:
   - If the current version has no revision segment (e.g., `0.7.6`), bump to `0.7.6.1`.
   - If the current version already has a revision segment (e.g., `0.7.6.2`), increment it (`0.7.6.3`).
+
+A new theme (`0.7.x` → `0.8.0`) bumps the **minor** segment. Never use `.postN`: a revision after the historical `0.7.5.post2` counts on as `0.7.5.3`.
 
 Write the new version into `pyproject.toml`.
 

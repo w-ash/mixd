@@ -37,6 +37,17 @@ Apply `.claude/rules/test-value.md` (kill criterion, expected values, mock bound
 - **Vacuity check** — `scripts/check_test_vacuity.py` is an AST checker for the V-codes in `test-value.md`. It ratchets against `tests/.vacuity_baseline.json`: it fails when a flagged test is not in the baseline. With `--base-ref REF` it also fails when the baseline gains an id in a test file changed since REF, so fix a new offender in your change; do not add it with `--update-baseline`. An id in an unchanged file (a sharper checker) may enter the baseline.
 - **Red check** — `scripts/check_tests_red.sh` reports new tests that pass on the base branch. For a bug fix or new behavior, such a test does not catch the change.
 
+## Audit verdicts
+
+For a sweep of existing tests, with the codes of `test-value.md`:
+
+- DELETE: V5, V10, DUP.
+- REWRITE: V1, V2, V3, V6, V7, V8, V9, when no other test covers the contract. When another test covers it, DELETE and name that test.
+- V4: DELETE, unless the behavior that uses the attributes is untested. Then REWRITE to test that behavior.
+- A V3/V9 line in a test with other real assertions: fix the line, keep the test.
+- Protected tests: REWRITE only, never DELETE.
+- Every DELETE names the surviving test that still catches the bug, or states the test was vacuous (V1/V7 with nothing to catch).
+
 ## Test-environment gotchas (source of most false confidence)
 
 - Test DBs are built by the real migrations (`alembic upgrade head`, in `tests/conftest.py`), so migration-only DDL (pg_trgm GIN, BRIN, CHECK constraints, RLS policies) exists and can be tested.

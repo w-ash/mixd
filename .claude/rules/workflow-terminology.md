@@ -5,15 +5,10 @@ paths:
 ---
 # Workflow Identifier Terminology
 
-Three distinct identifiers — **one meaning each, everywhere** (Python vars, config keys, JSON field names, API request/response fields, log fields, error messages). Never overload one to mean another.
+Three identifiers with one meaning each, in code, config keys, JSON, logs, and error messages:
 
-- **`playlist_id`** — the canonical mixd row `playlists.id` (UUID). Never means anything else.
-- **`connector_playlist_id`** — the local cache row's primary key `connector_playlists.id` (UUID).
-- **`connector_playlist_identifier`** — the external service's own ID (Spotify base62, Apple Music alphanumeric, Last.fm slug). Python side: the `ConnectorPlaylistIdentifier` NewType in `src/domain/entities/shared.py`.
+- **`playlist_id`**: mixd's own row, `playlists.id` (UUID).
+- **`connector_playlist_id`**: the cached row, `connector_playlists.id` (UUID).
+- **`connector_playlist_identifier`**: the service's own id (`ConnectorPlaylistIdentifier`). Never call it a "playlist ID".
 
-**How to apply:**
-- Use cases / services / API schemas: `connector_playlist_identifier: ConnectorPlaylistIdentifier` for external IDs, `playlist_id: UUID` for canonical, `connector_playlist_id: UUID` for the cache PK.
-- Error messages and logs: name the field by its true meaning. Never call a Spotify ID a "playlist ID".
-- Before coining a new identifier name, confirm none of the three is already the right word.
-
-**Known exception (still live as of v0.8.3):** the `source.playlist` and `destination.update_playlist` workflow nodes use one polymorphic `playlist_id` config key for both meanings — canonical UUID when `connector` is empty, connector identifier when `connector` is set. Marked `KNOWN TERMINOLOGY EXCEPTION` in `src/application/workflows/nodes/config_fields.py` and `nodes/config_accessors.py`; `require_connector_playlist_identifier` reads it as-is so saved workflows keep running. The schema, every seed JSON under `definitions/`, and the web editor all emit this shape. Fix when next touching the editor / seed JSONs: split into `playlist_id` (canonical-only) + `connector_playlist_identifier` (connector-only), rewrite the seed JSONs, re-run `mixd workflow seed-personal`. No DB migration needed.
+One exception: the config key `playlist_id` of the `source.playlist` and `destination.update_playlist` nodes holds the service's id when `connector` is set. Saved workflows, the seed JSON, and the web editor all have this shape, so split it only in all of them at once (`KNOWN TERMINOLOGY EXCEPTION` in `nodes/config_fields.py`).

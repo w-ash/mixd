@@ -36,7 +36,7 @@ pyproject.toml  ──→  importlib.metadata.version("mixd")
                          └── OpenAPI schema → Orval types
 ```
 
-**To bump the version:** edit `pyproject.toml` (the ONE source of truth), then follow the full checklist in `.claude/rules/version-management.md` — `uv sync`, `pnpm --prefix web sync-api`, changelog entry, docs updates, git tag, backlog hygiene gate. That rule is the single authoritative procedure; this section deliberately doesn't duplicate it.
+**To bump the version:** edit `pyproject.toml` (the ONE source of truth), then follow the full checklist in `.claude/skills/release/shapes.md` — `uv sync`, `pnpm --prefix web sync-api`, changelog entry, docs updates, git tag, backlog hygiene gate. That file is the single authoritative procedure; this section deliberately doesn't duplicate it.
 
 ## Common Tasks
 
