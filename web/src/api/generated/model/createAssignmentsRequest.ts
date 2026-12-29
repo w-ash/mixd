@@ -21,4 +21,5 @@ export interface CreateAssignmentsRequest {
   connector_playlist_ids: string[];
   action_type: AssignmentActionType;
   action_value: string;
+  only_songs_added_later?: boolean;
 }
