@@ -49,7 +49,7 @@ describe("ActiveFilterChips", () => {
     );
 
     expect(screen.getByText(/Search: "radiohead"/)).toBeInTheDocument();
-    expect(screen.getByText("Preference: Star")).toBeInTheDocument();
+    expect(screen.getByText("Rating: Star")).toBeInTheDocument();
     expect(screen.getByText(/Source: Spotify/)).toBeInTheDocument();
     expect(screen.getByText("mood:chill")).toBeInTheDocument();
     expect(
@@ -79,7 +79,7 @@ describe("ActiveFilterChips", () => {
     );
 
     await userEvent.click(
-      screen.getByRole("button", { name: /Remove Preference:/ }),
+      screen.getByRole("button", { name: /Remove Rating:/ }),
     );
     expect(setFilter).toHaveBeenCalledWith("preference", null);
   });

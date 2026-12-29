@@ -18,6 +18,7 @@ import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { useServicesWith } from "#/hooks/useConnectors";
 import type { LibraryFilterState } from "#/lib/filters-to-workflow";
 import {
+  DEFAULT_LIMIT,
   filtersToWorkflowDef,
   summarizeFilters,
 } from "#/lib/filters-to-workflow";
@@ -142,7 +143,8 @@ export function SaveFiltersAsWorkflowDialog({
         </div>
 
         <p className="text-xs text-text-muted">
-          {filterSummary}.{" "}
+          {filterSummary}. It takes the {DEFAULT_LIMIT} songs that you rated
+          last.{" "}
           {isPartial &&
             "Your search, source and play filters are not part of it. "}
           {!filters.preference

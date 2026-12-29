@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useChatStore } from "#/stores/chat-store";
+import { type SaveProposal, useChatStore } from "#/stores/chat-store";
 import { server } from "#/test/setup";
 import { renderWithProviders } from "#/test/test-utils";
 
@@ -83,6 +83,82 @@ describe("WorkflowPreviewCard", () => {
     const save = screen.getByRole("button", { name: "Save workflow" });
     fireEvent.click(save);
     expect(onConfirm).toHaveBeenCalledWith("a1");
+  });
+
+  it("shows what the save changes and warns before the user can confirm", () => {
+    const proposal: SaveProposal = {
+      actionId: "a1",
+      mode: "update",
+      changes: ["1 step changed", "From now on it makes a public playlist"],
+      warning:
+        "This workflow makes a public playlist on Apple Music. Others can see your name.",
+    };
+    renderWithProviders(
+      <WorkflowPreviewCard
+        toolCallId="g1"
+        result={RESULT}
+        saveProposal={proposal}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    const warning = screen.getByRole("alert");
+    expect(warning).toHaveTextContent("makes a public playlist on Apple Music");
+    expect(
+      screen.getByText("From now on it makes a public playlist"),
+    ).toBeInTheDocument();
+    expect(
+      warning.compareDocumentPosition(
+        screen.getByRole("button", { name: "Save changes" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("warns for a proposal that came in a later message", () => {
+    useChatStore.setState({
+      messages: [
+        {
+          id: "m1",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            { id: "g1", name: "generate_workflow_def", result: RESULT },
+          ],
+        },
+        {
+          id: "m2",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "s1",
+              name: "save_workflow",
+              result: {
+                status: "pending_confirmation",
+                action_id: "a1",
+                details: {
+                  mode: "create",
+                  changes: ["It has 2 steps"],
+                  warning: "This workflow makes a public playlist on Spotify.",
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    renderWithProviders(
+      <WorkflowPreviewCard
+        toolCallId="g1"
+        result={RESULT}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This workflow makes a public playlist on Spotify.",
+    );
+    expect(screen.getByText("It has 2 steps")).toBeInTheDocument();
   });
 
   it("label flips to Save changes for update proposals", () => {

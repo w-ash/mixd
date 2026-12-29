@@ -55,7 +55,7 @@ export function PreferenceMenu({
           disabled={value === null}
           onSelect={() => onChange(null)}
         >
-          Clear preference
+          Clear rating
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -378,6 +378,57 @@ export const useChatStore = create<ChatState>()((set) => ({
 const isDraft = (tc: ToolCall): boolean =>
   tc.name === "generate_workflow_def" && !tc.isError;
 
+/** What the user must know before confirming a proposed action. */
+export interface ProposalNotes {
+  /** What it changes, one line each. */
+  changes?: string[];
+  warning?: string;
+}
+
+/** Reads the notes from a proposal's `details`, which come as untyped JSON. */
+export function proposalNotes(
+  details: Record<string, unknown> | undefined,
+): ProposalNotes {
+  const { changes, warning } = details ?? {};
+  return {
+    changes:
+      Array.isArray(changes) &&
+      changes.every((line) => typeof line === "string")
+        ? changes
+        : undefined,
+    warning: typeof warning === "string" && warning ? warning : undefined,
+  };
+}
+
+/** The save that a preview card's button confirms. */
+export interface SaveProposal extends ProposalNotes {
+  actionId: string;
+  mode: "create" | "update";
+}
+
+/** The live save_workflow proposal of a tool call, if it has one. */
+export function saveProposalOf(tc: ToolCall): SaveProposal | undefined {
+  if (tc.name !== "save_workflow" || tc.isError) return undefined;
+  const result = tc.result as
+    | {
+        status?: unknown;
+        action_id?: unknown;
+        details?: Record<string, unknown>;
+      }
+    | undefined;
+  if (
+    result?.status !== "pending_confirmation" ||
+    typeof result.action_id !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    actionId: result.action_id,
+    mode: result.details?.mode === "update" ? "update" : "create",
+    ...proposalNotes(result.details),
+  };
+}
+
 /**
  * The newest live save_workflow proposal for the newest workflow draft: the last
  * non-error `save_workflow` result that waits for confirmation, looking back no
@@ -387,30 +438,14 @@ const isDraft = (tc: ToolCall): boolean =>
  */
 export function findLatestSaveProposal(
   messages: ChatMessage[],
-): { actionId: string; mode: "create" | "update" } | null {
+): SaveProposal | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const calls = messages[i].toolCalls ?? [];
     for (let j = calls.length - 1; j >= 0; j--) {
       const tc = calls[j];
       if (isDraft(tc)) return null;
-      if (tc.name !== "save_workflow" || tc.isError) continue;
-      const r = tc.result as
-        | {
-            status?: unknown;
-            action_id?: unknown;
-            details?: { mode?: unknown };
-          }
-        | undefined;
-      if (
-        r?.status !== "pending_confirmation" ||
-        typeof r.action_id !== "string"
-      ) {
-        continue;
-      }
-      return {
-        actionId: r.action_id,
-        mode: r.details?.mode === "update" ? "update" : "create",
-      };
+      const proposal = saveProposalOf(tc);
+      if (proposal) return proposal;
     }
   }
   return null;

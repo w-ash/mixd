@@ -42,7 +42,7 @@ export function ActiveFilterChips({
     chips.push(
       <DismissibleChip
         key="preference"
-        label={`Preference: ${preferenceName(filters.preference)}`}
+        label={`Rating: ${preferenceName(filters.preference)}`}
         onRemove={() => setFilter("preference", null)}
       />,
     );

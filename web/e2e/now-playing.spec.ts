@@ -97,7 +97,7 @@ test("a toast on a laptop opens above the player", async ({ page }) => {
     mocks: { ...populatedApp, ...writableLibrary(), ...playingMocks() },
   });
   await page
-    .getByRole("button", { name: `Preference for ${LIBRARY[0].title}` })
+    .getByRole("button", { name: `Rating for ${LIBRARY[0].title}` })
     .click();
   await page.getByRole("menuitemradio", { name: /^Nah/ }).click();
   const toast = page.getByRole("listitem").filter({ hasText: "set to Nah" });

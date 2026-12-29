@@ -51,22 +51,23 @@ export interface OperationTypeSpec {
    */
   countKeys: readonly string[];
   /** Terminal-toast title for the resolved count, and for the others if one
-   * number can't tell what the run did. */
-  title: (count: number, counts?: OperationCounts) => string;
+   * number can't tell what the run did. Null for a sync that changed nothing:
+   * why it did not is for the caller to say. */
+  title: (count: number, counts?: OperationCounts) => string | null;
 }
 
 export type OperationCounts = Record<string, unknown>;
 
-/** "Rated 12 songs, tagged 1 song", with only the parts that happened. */
+/** "Rated 12 songs, tagged 1 song", with only the parts that happened, or null. */
 function summarize(
   counts: OperationCounts,
   parts: Record<string, (count: number) => string>,
-): string {
+): string | null {
   const done = Object.entries(parts).flatMap(([key, say]) => {
     const count = counts[key];
     return typeof count === "number" && count > 0 ? [say(count)] : [];
   });
-  if (done.length === 0) return "Already up to date";
+  if (done.length === 0) return null;
   const text = done.join(", ");
   return text[0].toUpperCase() + text.slice(1);
 }
@@ -116,14 +117,12 @@ const SYNC_KINDS: Record<
   plays: {
     label: (service) => `${service} plays`,
     countKeys: PLAY_COUNT_KEYS,
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "play")}` : "Already up to date",
+    title: (n) => (n > 0 ? `Imported ${pluralize(n, "play")}` : null),
   },
   likes: {
     label: (service) => `${service} likes`,
     countKeys: ["imported", "already_liked", "candidates"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "like")}` : "Already up to date",
+    title: (n) => (n > 0 ? `Imported ${pluralize(n, "like")}` : null),
   },
   likes_export: {
     label: (service) => `Likes to ${service}`,

@@ -53,7 +53,7 @@ export function PreferenceToggle({
       })}
       {value !== null && (
         <IconButton
-          label="Clear preference"
+          label="Clear rating"
           size="icon-xs"
           onClick={() => onChange(null)}
           className={cn(

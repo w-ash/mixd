@@ -188,7 +188,7 @@ export function Library() {
         <Hint
           text={
             mappableCount === 0
-              ? "Apply a preference or tag filter first"
+              ? "Apply a rating or tag filter first"
               : "Save the current filters as a reusable workflow"
           }
         >

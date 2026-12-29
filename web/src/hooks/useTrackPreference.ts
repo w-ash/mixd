@@ -46,7 +46,7 @@ export function useOfferPreferenceUndo() {
       undoToast.show({
         message: state
           ? `${what} set to ${preferenceName(state)}`
-          : `Preference cleared for ${what}`,
+          : `Rating cleared for ${what}`,
         undo: () => write(toWrite(old)),
       });
     },
@@ -70,7 +70,7 @@ export function useTrackPreference(): SetTrackPreference {
 
       void write({
         ...toWrite(changing.map(({ id }) => ({ track_id: id, state }))),
-        errorLabel: "Failed to set preference",
+        errorLabel: "Failed to set rating",
         onSaved: (_response, before) => {
           offerUndo(
             changing,

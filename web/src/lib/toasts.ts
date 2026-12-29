@@ -127,14 +127,19 @@ function runTitle(
   operationType: string,
   counts: Record<string, unknown>,
   failed: boolean,
+  issueCount: number,
 ): string {
   const spec = operationSpec(operationType);
   if (!spec) return failed ? "Operation failed" : "Operation complete";
-  for (const key of spec.countKeys) {
-    const v = counts[key];
-    if (typeof v === "number") return spec.title(v, counts);
-  }
-  return spec.title(0, counts);
+  const count = spec.countKeys
+    .map((key) => counts[key])
+    .find((value) => typeof value === "number");
+  const title = spec.title(count ?? 0, counts);
+  if (title !== null) return title;
+  if (failed) return `${spec.label} failed`;
+  return issueCount > 0
+    ? `${spec.label}: nothing changed`
+    : "Already up to date";
 }
 
 export const toasts = {
@@ -222,7 +227,7 @@ export const toasts = {
     /** Replaces the default "View log" action when provided. */
     action?: ToastAction;
   }) {
-    const title = runTitle(operationType, counts, failed);
+    const title = runTitle(operationType, counts, failed, issueCount);
     const description =
       issueCount > 0
         ? `${pluralize(issueCount, "item")} had issues`

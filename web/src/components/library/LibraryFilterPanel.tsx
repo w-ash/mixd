@@ -99,7 +99,7 @@ export function LibraryFilterPanel({
 
   const sections = (
     <>
-      <FilterSection label="Preference">
+      <FilterSection label="Rating">
         <div className="flex flex-col items-start gap-1.5">
           <PreferenceToggle
             value={filters.preference}

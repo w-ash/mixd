@@ -35,7 +35,8 @@ export interface SerializerMeta {
   service?: string;
 }
 
-const DEFAULT_LIMIT = 100;
+/** How many songs a saved filter takes. The dialog says it. */
+export const DEFAULT_LIMIT = 100;
 
 /** The ratings of a song that the user wants to hear. */
 const WANTED: PreferenceState[] = ["yah", "star"];
@@ -125,7 +126,7 @@ export function summarizeFilters(
   suffix?: string,
 ): string {
   const parts: string[] = [];
-  if (state.preference) parts.push(`preference=${state.preference}`);
+  if (state.preference) parts.push(`rating=${state.preference}`);
   if (state.tags && state.tags.length > 0) {
     const joiner = state.tagMode === "or" ? " OR " : " AND ";
     parts.push(`tags=${state.tags.join(joiner)}`);

@@ -461,7 +461,7 @@ export function TrackTable({
               <SortableHead field="last_played" sort={sort}>
                 Last Played
               </SortableHead>
-              <TableHead className="text-center">Pref</TableHead>
+              <TableHead className="text-center">Rating</TableHead>
               <TableHead fit="hide-middle">Tags</TableHead>
               <TableHead fit="hide-second" className="text-center">
                 Sources

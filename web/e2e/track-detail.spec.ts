@@ -79,7 +79,7 @@ test("rating buttons are 44px wide and high under touch", async ({
   });
   await openTrack(page, "full");
   for (const button of await page
-    .getByRole("button", { name: / — |Clear preference/ })
+    .getByRole("button", { name: / — |Clear rating/ })
     .all()) {
     const box = await button.boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(44);

@@ -37,6 +37,12 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
     ["import_play_file", { track_plays: 3 }, "Imported 3 plays"],
     ["sync:spotify:likes", { imported: 5 }, "Imported 5 likes"],
     ["sync:lastfm:likes_export", { exported: 2 }, "Sent 2 likes"],
+    ["sync:lastfm:likes_export", { exported: 0 }, "Already up to date"],
+    [
+      "sync:spotify:playlist_rules",
+      { preferences_applied: 0 },
+      "Already up to date",
+    ],
   ] as const)(
     "%s reads its real metric key → %s",
     (operationType, counts, expectedTitle) => {
@@ -125,6 +131,53 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
     (shown.action as ToastAction).onClick(new MouseEvent("click") as never);
     expect(onNavigate).toHaveBeenCalledWith("/settings/activity?run=run-1");
   });
+
+  it.each([
+    // Every playlist was skipped.
+    [
+      "sync:spotify:playlist_rules",
+      { errors: 3 },
+      false,
+      "Spotify playlist rules: nothing changed",
+    ],
+    [
+      "sync:lastfm:likes_export",
+      { exported: 0, errors: 1 },
+      false,
+      "Likes to Last.fm: nothing changed",
+    ],
+    [
+      "sync:lastfm:plays",
+      { track_plays: 0, errors: 1 },
+      false,
+      "Last.fm plays: nothing changed",
+    ],
+    ["sync:spotify:playlist_rules", {}, true, "Spotify playlist rules failed"],
+    ["sync:spotify:likes", { imported: 0 }, true, "Spotify likes failed"],
+    // What a failed run did before it stopped still counts.
+    [
+      "sync:spotify:playlist_rules",
+      { preferences_applied: 2 },
+      true,
+      "Rated 2 songs",
+    ],
+  ] as const)(
+    "never calls a run up to date when its work failed: %s %o",
+    (operationType, counts, failed, title) => {
+      toasts.runCompleted({
+        operationType,
+        counts,
+        issueCount: issueCountFromCounts(counts),
+        runId: "run-1",
+        failed,
+        onNavigate: noop,
+      });
+      expect(failed ? toast.error : toast.warning).toHaveBeenCalledWith(
+        title,
+        expect.anything(),
+      );
+    },
+  );
 
   it("uses the supplied action override instead of the default View log", () => {
     const onRetry = vi.fn();

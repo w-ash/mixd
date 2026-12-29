@@ -95,7 +95,7 @@ function StatCard({
   );
 }
 
-/* ── Preference stat card ────────────────────────────────── */
+/* ── Rating stat card ────────────────────────────────── */
 
 function PreferenceStatCard({
   counts,
@@ -124,7 +124,7 @@ function PreferenceStatCard({
 
       {hasAny && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 border-t border-border-muted mt-3">
-          {PREFERENCES.map(({ value: state }) => {
+          {PREFERENCES.map(({ value: state, name }) => {
             const count = counts[state] ?? 0;
             if (count === 0) return null;
             return (
@@ -132,8 +132,10 @@ function PreferenceStatCard({
                 key={state}
                 className="flex items-center gap-1.5 text-xs text-text-faint"
               >
-                <PreferenceBadge state={state} />
-                <span className="font-mono">{formatCount(count)}</span>
+                <PreferenceBadge state={state} decorative />
+                <span>
+                  {name} <span className="font-mono">{formatCount(count)}</span>
+                </span>
               </span>
             );
           })}

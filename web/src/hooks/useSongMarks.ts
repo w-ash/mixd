@@ -46,7 +46,7 @@ type Marks = Pick<PlayingTrackSchema, "preference" | "tags">;
 const EARLY_MARKS = "early-song-marks";
 
 const FAILED: Record<Mark["kind"], string> = {
-  preference: "Failed to set preference",
+  preference: "Failed to set rating",
   add: "Failed to add tag",
   remove: "Failed to remove tag",
 };

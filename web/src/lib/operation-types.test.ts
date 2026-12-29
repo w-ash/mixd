@@ -72,7 +72,7 @@ describe("OPERATION_TYPES", () => {
 
 describe("operationSpec", () => {
   it.each([
-    ["plays", 0, "Already up to date"],
+    ["plays", 0, null],
     ["plays", 1, "Imported 1 play"],
     ["likes", 3, "Imported 3 likes"],
   ])("titles a sync of %s with %i as %s", (kind, count, title) => {
@@ -80,7 +80,7 @@ describe("operationSpec", () => {
   });
 
   it.each([
-    ["likes_export", { exported: 0 }, "Already up to date"],
+    ["likes_export", { exported: 0 }, null],
     ["likes_export", { exported: 2 }, "Sent 2 likes"],
     ["likes_export", { exported: 0, taken_back: 1 }, "Took back 1 like"],
     [
@@ -88,7 +88,7 @@ describe("operationSpec", () => {
       { exported: 5, taken_back: 3 },
       "Sent 5 likes, took back 3 likes",
     ],
-    ["playlist_rules", { preferences_applied: 0 }, "Already up to date"],
+    ["playlist_rules", { preferences_applied: 0 }, null],
     [
       "playlist_rules",
       { preferences_applied: 12, tags_applied: 1 },

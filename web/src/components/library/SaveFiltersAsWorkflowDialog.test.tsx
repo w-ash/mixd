@@ -142,6 +142,20 @@ describe("SaveFiltersAsWorkflowDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("says how many songs the workflow takes, and which ones", () => {
+    renderWithProviders(
+      <SaveFiltersAsWorkflowDialog
+        open
+        onOpenChange={vi.fn()}
+        filters={{ preference: "star" }}
+      />,
+    );
+
+    expect(
+      screen.getByText(/It takes the 100 songs that you rated last\./),
+    ).toHaveTextContent("Saved filter: rating=star.");
+  });
+
   it("asks for the service of the new playlists where there is a choice", async () => {
     serveConnectors(APPLE, SPOTIFY);
     const saved: { definition: { tasks: { config: unknown }[] } }[] = [];

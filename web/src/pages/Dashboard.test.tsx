@@ -180,7 +180,9 @@ describe("Dashboard", () => {
     renderWithProviders(<Dashboard />);
 
     const card = (await screen.findByText("Rated Tracks")).closest("article");
-    expect(card).toHaveTextContent(/^201Rated Tracks4288173123$/);
+    expect(card).toHaveTextContent(
+      /^201Rated TracksStar 42Yah 88Hmm 17Skip 31Nah 23$/,
+    );
   });
 
   it("renders per-connector breakdowns", async () => {

@@ -34,7 +34,7 @@ export function PreferenceButton({
       onOpenChange={onOpenChange}
     >
       <IconButton
-        label={`Preference for ${title}: ${value ? preferenceName(value) : "not set"}`}
+        label={`Rating for ${title}: ${value ? preferenceName(value) : "not set"}`}
         {...button}
       >
         {value ? (

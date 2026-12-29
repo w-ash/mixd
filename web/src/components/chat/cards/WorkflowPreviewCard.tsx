@@ -10,6 +10,10 @@ import {
   ConfirmationControls,
   type ConfirmationWords,
 } from "#/components/chat/ConfirmationControls";
+import {
+  ProposalChanges,
+  ProposalWarning,
+} from "#/components/chat/ProposalNotes";
 import { PipelineStrip } from "#/components/shared/PipelineStrip";
 import { Button } from "#/components/ui/button";
 import {
@@ -26,13 +30,11 @@ import {
   findLatestSaveProposal,
   findTriggeringPrompt,
   isSettled,
+  type SaveProposal,
   useChatStore,
 } from "#/stores/chat-store";
 
-import type {
-  GenerateWorkflowResult,
-  SaveProposal,
-} from "./workflow-preview-types";
+import type { GenerateWorkflowResult } from "./workflow-preview-types";
 
 // Lazy: React Flow and ELK must stay out of the chat panel's bundle, which any
 // page can load.
@@ -292,6 +294,15 @@ export function WorkflowPreviewCard({
             </li>
           ))}
         </ul>
+      )}
+
+      {proposal?.changes && (
+        <div className="mt-3">
+          <ProposalChanges changes={proposal.changes} />
+        </div>
+      )}
+      {proposal?.warning && !isSettled(state) && (
+        <ProposalWarning warning={proposal.warning} />
       )}
 
       <div className="flex items-end justify-between gap-2">

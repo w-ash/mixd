@@ -279,11 +279,11 @@ const selectTwoTracks = async (page: Page) => {
 };
 
 /** A row control of the first track, in the table or on its card. */
-const rowButton = (page: Page, name: "Preference for" | "More actions for") =>
+const rowButton = (page: Page, name: "Rating for" | "More actions for") =>
   page.getByRole("button", { name: `${name} ${LIBRARY[0].title}` });
 
 const openRowMenu =
-  (name: "Preference for" | "More actions for") => async (page: Page) => {
+  (name: "Rating for" | "More actions for") => async (page: Page) => {
     await rowButton(page, name).click();
     await page.getByRole("menu").waitFor();
   };
@@ -295,12 +295,12 @@ const pickRowAction = (item: string) => async (page: Page) => {
 };
 
 const hoverRow = async (page: Page) => {
-  await rowButton(page, "Preference for").hover();
+  await rowButton(page, "Rating for").hover();
   await page.getByRole("tooltip").waitFor();
 };
 
 const setPreference = async (page: Page) => {
-  await openRowMenu("Preference for")(page);
+  await openRowMenu("Rating for")(page);
   await page.getByRole("menuitemradio", { name: /^Yah/ }).click();
   await page.getByRole("button", { name: "Undo" }).waitFor();
 };
@@ -318,7 +318,7 @@ const answerSameName = (button: string) => async (page: Page) => {
 
 const openBulkPreference = async (page: Page) => {
   await selectTwoTracks(page);
-  await page.getByRole("button", { name: "Set preference" }).click();
+  await page.getByRole("button", { name: "Set rating" }).click();
   await page.getByRole("menu").waitFor();
 };
 
@@ -514,7 +514,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/preference-menu",
     path: "/library",
-    act: openRowMenu("Preference for"),
+    act: openRowMenu("Rating for"),
   },
   {
     name: "library/row-menu",
@@ -525,7 +525,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/focus-preference",
     path: "/library",
-    act: (page) => focusByKeyboard(page, rowButton(page, "Preference for")),
+    act: (page) => focusByKeyboard(page, rowButton(page, "Rating for")),
   },
   {
     name: "library/focus-row-menu",
@@ -1109,7 +1109,7 @@ export const SCENARIOS: Scenario[] = [
     path: "/chat",
     mocks: playingMocks(),
     act: async (page) => {
-      await page.getByRole("button", { name: /^Preference for/ }).click();
+      await page.getByRole("button", { name: /^Rating for/ }).click();
       await page.getByRole("menu").waitFor();
     },
     widths: MOBILE_SHELL,

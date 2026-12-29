@@ -209,7 +209,7 @@ describe("summarizeFilters", () => {
       tagMode: "and",
     });
     expect(summary).toBe(
-      "Saved filter: preference=star, tags=mood:chill AND energy:low",
+      "Saved filter: rating=star, tags=mood:chill AND energy:low",
     );
   });
 

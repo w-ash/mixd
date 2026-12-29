@@ -42,11 +42,11 @@ function baseProps() {
 }
 
 describe("LibraryFilterPanel", () => {
-  it("groups the filters under Preference, Tags, Plays and Source", () => {
+  it("groups the filters under Rating, Tags, Plays and Source", () => {
     renderWithProviders(<LibraryFilterPanel {...baseProps()} />);
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
-    ).toEqual(["Preference", "Tags", "Plays", "Source"]);
+    ).toEqual(["Rating", "Tags", "Plays", "Source"]);
     // The Tags group hosts the tag filter control.
     expect(
       screen.getByRole("button", { name: "Filter by tag…" }),
