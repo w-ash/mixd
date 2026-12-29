@@ -23,6 +23,7 @@ from attrs import define, field
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_reader,
 )
+from src.application.use_cases._shared.service_links import find_playlists
 from src.config import get_logger
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -71,6 +72,8 @@ class ConnectorPlaylistView:
     collaborative: bool
     is_public: bool
     import_status: ImportStatus
+    open_url: str | None = None
+    open_hint: str | None = None
     current_assignments: list[ActiveAssignmentSummary] = field(factory=list)
     # False when the playlist has not been seen in the account. The view then has
     # only the service's identifier and the user's assignments. Applying one asks
@@ -143,6 +146,13 @@ class ListConnectorPlaylistsUseCase:
             def import_status(identifier: str) -> ImportStatus:
                 return "imported" if identifier in imported_ids else "not_imported"
 
+            places = await find_playlists(
+                command.connector_name,
+                [cp.connector_playlist_identifier for _, cp in identified],
+                uow,
+                user_id=command.user_id,
+            )
+
             views: list[ConnectorPlaylistView] = [
                 ConnectorPlaylistView(
                     connector_playlist_identifier=cp.connector_playlist_identifier,
@@ -159,6 +169,8 @@ class ListConnectorPlaylistsUseCase:
                     collaborative=cp.collaborative,
                     is_public=cp.is_public,
                     import_status=import_status(cp.connector_playlist_identifier),
+                    open_url=places[cp.connector_playlist_identifier].open_url,
+                    open_hint=places[cp.connector_playlist_identifier].open_hint,
                     current_assignments=assignments_by_cp.pop(cp_id, []),
                 )
                 for cp_id, cp in identified

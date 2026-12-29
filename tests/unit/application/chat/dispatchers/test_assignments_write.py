@@ -1,8 +1,8 @@
 """Unit tests for the ``manage_playlist_assignments`` two-phase write dispatcher.
 
 ``handle_manage_playlist_assignments`` proposes and
-``exec_manage_playlist_assignments`` commits through the create /
-create-and-apply / delete assignment use cases. The pending-action store is
+``exec_manage_playlist_assignments`` commits through the create / delete
+use cases of playlist rules. The pending-action store is
 swapped for a fresh instance per test so proposals don't leak, and
 ``execute_use_case`` is monkeypatched on the module under test so the commit
 path never touches a database; the success paths run the real factory into a
@@ -16,23 +16,15 @@ import pytest
 from src.application.chat.dispatchers import _common, assignments_write
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
-from src.application.use_cases.apply_playlist_assignments import (
-    ApplyPlaylistAssignmentsResult,
-)
-from src.application.use_cases.create_and_apply_assignment import (
-    CreateAndApplyAssignmentCommand,
-    CreateAndApplyAssignmentResult,
-    CreateAndApplyAssignmentUseCase,
-)
-from src.application.use_cases.create_playlist_assignment import (
-    CreatePlaylistAssignmentCommand,
-    CreatePlaylistAssignmentResult,
-    CreatePlaylistAssignmentUseCase,
+from src.application.use_cases.create_playlist_assignments import (
+    CreatePlaylistAssignmentsCommand,
+    CreatePlaylistAssignmentsResult,
+    CreatePlaylistAssignmentsUseCase,
 )
 from src.application.use_cases.delete_playlist_assignment import (
     DeletePlaylistAssignmentResult,
 )
-from src.domain.entities.playlist_assignment import PlaylistAssignment
+from src.domain.entities.playlist_assignment import PlaylistRuleSummary
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from tests.fixtures import InMemoryPendingActionStore
 
@@ -76,23 +68,18 @@ def _capture(
     return seen
 
 
-def _make_assignment(cp_id: UUID) -> PlaylistAssignment:
-    return PlaylistAssignment(
-        user_id="default",
+def _made_rule(cp_id: UUID) -> PlaylistRuleSummary:
+    return PlaylistRuleSummary(
+        id=uuid4(),
+        connector_name="spotify",
         connector_playlist_id=cp_id,
-        action_type="set_preference",
-        action_value="star",
-    )
-
-
-def _apply_result() -> ApplyPlaylistAssignmentsResult:
-    return ApplyPlaylistAssignmentsResult(
-        preferences_applied=3,
-        preferences_cleared=0,
-        tags_applied=0,
-        tags_cleared=0,
-        conflicts_logged=0,
-        assignments_processed=1,
+        playlist_name="Chill",
+        image_url=None,
+        action_type="add_tag",
+        action_value="mood:chill",
+        song_count=0,
+        last_run_at=None,
+        accessible=True,
     )
 
 
@@ -104,7 +91,7 @@ class TestManagePlaylistAssignmentsPropose:
         result = await assignments_write.handle_manage_playlist_assignments(
             {
                 "operation": "create",
-                "connector_playlist_id": str(cp_id),
+                "connector_playlist_ids": [str(cp_id), str(cp_id)],
                 "action_type": "set_preference",
                 "action_value": "star",
             },
@@ -114,7 +101,7 @@ class TestManagePlaylistAssignmentsPropose:
         assert result["status"] == "pending_confirmation"
         details = result["details"]
         assert details["operation"] == "create"
-        assert details["connector_playlist_id"] == str(cp_id)
+        assert details["connector_playlist_ids"] == [str(cp_id)]
         assert details["action_type"] == "set_preference"
         assert details["action_value"] == "star"
         assert details["changes"]
@@ -129,7 +116,7 @@ class TestManagePlaylistAssignmentsPropose:
             await assignments_write.handle_manage_playlist_assignments(
                 {
                     "operation": "create",
-                    "connector_playlist_id": str(uuid4()),
+                    "connector_playlist_ids": [str(uuid4())],
                     "action_type": "delete_everything",
                     "action_value": "x",
                 },
@@ -162,14 +149,12 @@ class TestExecManagePlaylistAssignments:
         cp_id = uuid4()
         seen = _capture(
             monkeypatch,
-            CreatePlaylistAssignmentUseCase,
-            CreatePlaylistAssignmentResult(
-                assignment=_make_assignment(cp_id), created=True
-            ),
+            CreatePlaylistAssignmentsUseCase,
+            CreatePlaylistAssignmentsResult("spotify", [_made_rule(cp_id)], created=1),
         )
         action = await self._action({
             "operation": "create",
-            "connector_playlist_id": str(cp_id),
+            "connector_playlist_ids": [str(cp_id)],
             "action_type": "add_tag",
             "action_value": "mood:chill",
         })
@@ -177,51 +162,19 @@ class TestExecManagePlaylistAssignments:
         out = await assignments_write.exec_manage_playlist_assignments(action, "user-7")
 
         command = seen["command"]
-        assert isinstance(command, CreatePlaylistAssignmentCommand)
-        assert command.connector_playlist_id == cp_id
+        assert isinstance(command, CreatePlaylistAssignmentsCommand)
+        assert command.connector_playlist_ids == [cp_id]
         assert command.action_type == "add_tag"
         assert command.raw_action_value == "mood:chill"
         assert command.user_id == "user-7"
         assert seen["user_id"] == "user-7"
         assert out["status"] == "confirmed"
-        assert out["created"] is True
-        # The projection echoes the assignment the use case returned.
-        assert out["assignment"]["action_type"] == "set_preference"
-        assert out["assignment"]["action_value"] == "<user_data>star</user_data>"
-
-    async def test_create_and_apply_commits_through_the_apply_use_case(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        cp_id = uuid4()
-        seen = _capture(
-            monkeypatch,
-            CreateAndApplyAssignmentUseCase,
-            CreateAndApplyAssignmentResult(
-                assignment=_make_assignment(cp_id),
-                apply_result=_apply_result(),
-            ),
-        )
-        action = await self._action({
-            "operation": "create_and_apply",
-            "connector_playlist_id": str(cp_id),
-            "action_type": "set_preference",
-            "action_value": "star",
-        })
-
-        out = await assignments_write.exec_manage_playlist_assignments(action, "user-7")
-
-        command = seen["command"]
-        assert isinstance(command, CreateAndApplyAssignmentCommand)
-        assert command.connector_playlist_id == cp_id
-        assert command.action_type == "set_preference"
-        assert command.raw_action_value == "star"
-        assert command.user_id == "user-7"
-        assert out["status"] == "confirmed"
-        assert out["applied"] == {
-            "preferences_applied": 3,
-            "tags_applied": 0,
-            "assignments_processed": 1,
-        }
+        assert out["created"] == 1
+        # What the use case stored, and how to apply it now.
+        [rule] = out["assignments"]
+        assert rule["connector_playlist_id"] == str(cp_id)
+        assert rule["action_value"] == "<user_data>mood:chill</user_data>"
+        assert out["sync_target"] == "spotify:playlist_rules"
 
     async def test_delete_commits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         assignment_id = uuid4()
@@ -252,7 +205,7 @@ class TestExecManagePlaylistAssignments:
         monkeypatch.setattr(_common, "execute_use_case", _raise)
         action = await self._action({
             "operation": "create",
-            "connector_playlist_id": str(uuid4()),
+            "connector_playlist_ids": [str(uuid4())],
             "action_type": "set_preference",
             "action_value": "bogus",
         })

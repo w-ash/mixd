@@ -134,6 +134,46 @@ class TestCreateAssignments:
         assert len(created) == 2
         assert len(listed) == 2
 
+    async def test_a_new_rating_takes_the_place_of_the_old_one(self, db_session):
+        """The tag of the same playlist stays, and so does another playlist's rating."""
+        first, other = (
+            await _setup_connector_playlist(db_session),
+            await _setup_connector_playlist(db_session),
+        )
+
+        def rule(cp_id: UUID, action_type, value: str) -> PlaylistAssignment:
+            return PlaylistAssignment(
+                user_id=TEST_USER_ID,
+                connector_playlist_id=cp_id,
+                action_type=action_type,
+                action_value=value,
+            )
+
+        uow = get_unit_of_work(db_session)
+        async with uow:
+            repo = uow.get_playlist_assignment_repository()
+            _ = await repo.create_assignments(
+                [
+                    rule(first, "set_preference", "yah"),
+                    rule(first, "add_tag", "gym"),
+                    rule(other, "set_preference", "yah"),
+                ],
+                user_id=TEST_USER_ID,
+            )
+            new = rule(first, "set_preference", "star")
+            created = await repo.create_assignments([new], user_id=TEST_USER_ID)
+            stored = await repo.list_for_user(user_id=TEST_USER_ID)
+            await uow.commit()
+
+        assert created == [new]
+        assert {
+            (r.connector_playlist_id, r.action_type, r.action_value) for r in stored
+        } == {
+            (first, "set_preference", "star"),
+            (first, "add_tag", "gym"),
+            (other, "set_preference", "yah"),
+        }
+
 
 class TestCascadeDelete:
     async def test_deleting_connector_playlist_cascades_to_assignments(

@@ -332,7 +332,7 @@ async def list_playlist_links(
         ),
         user_id=user_id,
     )
-    return [to_link_schema(link) for link in result.links]
+    return [to_link_schema(link, result.places[link.id]) for link in result.links]
 
 
 @router.post("/{playlist_id}/links", status_code=201)
@@ -359,7 +359,7 @@ async def create_playlist_link(
         lambda uow: CreatePlaylistLinkUseCase().execute(command, uow),
         user_id=user_id,
     )
-    return to_link_schema(result.link)
+    return to_link_schema(result.link, result.place)
 
 
 @router.delete("/{playlist_id}/links/{link_id}", status_code=204)
@@ -405,7 +405,7 @@ async def update_playlist_link(
         lambda uow: UpdatePlaylistLinkUseCase().execute(command, uow),
         user_id=user_id,
     )
-    return to_link_schema(result.link)
+    return to_link_schema(result.link, result.place)
 
 
 @router.get("/{playlist_id}/links/{link_id}/sync/preview")

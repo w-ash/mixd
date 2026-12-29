@@ -15,6 +15,10 @@ from src.application.use_cases.batch_tag_tracks import (
     BatchTagTracksCommand,
     BatchTagTracksUseCase,
 )
+from src.application.use_cases.confirm_mapping import (
+    ConfirmMappingCommand,
+    ConfirmMappingUseCase,
+)
 from src.application.use_cases.get_track_details import (
     GetTrackDetailsCommand,
     GetTrackDetailsUseCase,
@@ -261,13 +265,7 @@ async def relink_mapping(
         lambda uow: RelinkConnectorTrackUseCase().execute(command, uow),
         user_id=user_id,
     )
-    # Fresh read after relink
-    detail_cmd = GetTrackDetailsCommand(user_id=user_id, track_id=track_id)
-    result = await execute_use_case(
-        lambda uow: GetTrackDetailsUseCase().execute(detail_cmd, uow),
-        user_id=user_id,
-    )
-    return to_track_detail(result)
+    return await get_track_detail(track_id, user_id)
 
 
 @router.delete("/{track_id}/mappings/{mapping_id}")
@@ -304,13 +302,7 @@ async def set_primary_mapping(
         lambda uow: SetPrimaryMappingUseCase().execute(command, uow),
         user_id=user_id,
     )
-    # Fresh read
-    detail_cmd = GetTrackDetailsCommand(user_id=user_id, track_id=track_id)
-    result = await execute_use_case(
-        lambda uow: GetTrackDetailsUseCase().execute(detail_cmd, uow),
-        user_id=user_id,
-    )
-    return to_track_detail(result)
+    return await get_track_detail(track_id, user_id)
 
 
 @router.patch("/{track_id}/mappings/{mapping_id}/confirm")
@@ -320,7 +312,13 @@ async def confirm_mapping(
     user_id: str = Depends(get_current_user_id),
 ) -> TrackDetailSchema:
     """Record that the user checked this match and that it is right."""
-    raise NotImplementedError(track_id, mapping_id, user_id)
+    command = ConfirmMappingCommand(
+        user_id=user_id, mapping_id=mapping_id, track_id=track_id
+    )
+    await execute_use_case(
+        lambda uow: ConfirmMappingUseCase().execute(command, uow), user_id=user_id
+    )
+    return await get_track_detail(track_id, user_id)
 
 
 @router.put("/{track_id}/preference")

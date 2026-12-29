@@ -1,9 +1,9 @@
 """What can sync: one target for each capability to sync that a connector declares.
 
 A target is named ``"<service>:<kind>"``. Nothing lists the targets: a connector
-that declares ``history_import_api``, ``likes_import`` or ``likes_export`` has the
-target ``<service>:plays``, ``<service>:likes`` or ``<service>:likes_export``. The
-schedules, the API, the assistant, the CLI and the activity groups all read them
+that declares ``history_import_api``, ``likes_import``, ``likes_export`` or
+``playlist_import`` has the target ``<service>:plays``, ``<service>:likes``,
+``<service>:likes_export`` or ``<service>:playlist_rules``. The schedules, the API, the assistant, the CLI and the activity groups all read them
 from here, so a new connector needs no edit outside its package.
 
 The direction is part of the name, because one service can do both, and the two
@@ -28,6 +28,10 @@ from attrs import define
 
 from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
+)
+from src.application.use_cases.apply_playlist_assignments import (
+    apply_to_operation_result,
+    run_apply_playlist_assignments,
 )
 from src.application.use_cases.export_likes import run_likes_export
 from src.application.use_cases.import_likes import run_likes_import
@@ -169,9 +173,12 @@ async def _run_likes_export(
 
 
 async def _run_playlist_rules(
-    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+    user_id: str, service: str, _options: SyncOptions, emitter: ProgressEmitter | None
 ) -> OperationResult:
-    raise NotImplementedError(user_id, service, options, emitter)
+    result = await run_apply_playlist_assignments(
+        user_id, service=service, progress_emitter=emitter
+    )
+    return apply_to_operation_result(result)
 
 
 @define(frozen=True, slots=True)

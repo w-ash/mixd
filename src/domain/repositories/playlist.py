@@ -3,7 +3,8 @@
 Split from the former monolithic ``interfaces.py``.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Sequence
+from datetime import datetime
 from typing import Final, Literal, Protocol
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from src.domain.entities import (
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
+    PlaylistRuleSummary,
 )
 from src.domain.entities.playlist_link import SyncDirection, SyncStatus
 
@@ -207,52 +209,64 @@ class PlaylistSyncBaseRepositoryProtocol(Protocol):
 
 
 class PlaylistAssignmentRepositoryProtocol(Protocol):
-    """Repository interface for playlist assignment persistence.
+    """The user's playlist rules, and the songs that each one has handled."""
 
-    Batch-first: single-item operations are the degenerate case. Assignments
-    are created once and deleted individually; membership snapshots are
-    replaced wholesale (DELETE-by-assignment + INSERT) on every apply.
-    """
+    def list_for_user(
+        self, *, user_id: str, for_update: bool = False
+    ) -> Awaitable[list[PlaylistAssignment]]:
+        """All rules of a user, on every service.
 
-    def list_for_user(self, *, user_id: str) -> Awaitable[list[PlaylistAssignment]]:
-        """All assignments for a user, across every connector playlist."""
+        ``for_update`` lets one run at a time compare and store the handled songs.
+        A rule can't be removed meanwhile. Both wait until the transaction ends.
+        """
         ...
 
     def list_for_ids(
         self, assignment_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[list[PlaylistAssignment]]:
-        """Fetch the given subset of assignments in one round-trip."""
+        """Fetch the given subset of rules in one round-trip."""
+        ...
+
+    def list_summaries(self, *, user_id: str) -> Awaitable[list[PlaylistRuleSummary]]:
+        """All rules of a user, each with its playlist, by service and name."""
         ...
 
     def list_for_connector_playlist(
         self, connector_playlist_id: UUID, *, user_id: str
     ) -> Awaitable[list[PlaylistAssignment]]:
-        """All assignments bound to one connector playlist (may have many)."""
+        """All rules on one connector playlist."""
         ...
 
     def create_assignments(
         self, assignments: Sequence[PlaylistAssignment], *, user_id: str
     ) -> Awaitable[list[PlaylistAssignment]]:
-        """Insert assignments. UNIQUE on (connector_playlist_id, action_type, action_value)."""
+        """Store the rules. Gives those that are new.
+
+        A playlist has one rating rule at most: a new one takes the place of the
+        old, which goes with its members. A rule that is there already stays.
+        """
         ...
 
     def delete_assignment(
         self, assignment_id: UUID, *, user_id: str
     ) -> Awaitable[bool]:
-        """Delete one assignment. Returns True if a row was removed."""
+        """Delete one rule. Returns True if a row was removed."""
         ...
 
     def get_members_for_assignments(
         self, assignment_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, list[PlaylistAssignmentMember]]]:
-        """Batch member load for many assignments in one query."""
+        """The songs that each rule has handled and last found in its playlist."""
         ...
 
-    def replace_members_for_assignments(
+    def record_run(
         self,
-        snapshots: Mapping[UUID, Sequence[PlaylistAssignmentMember]],
+        assignment_ids: Sequence[UUID],
         *,
+        joined: Sequence[PlaylistAssignmentMember],
+        left: Sequence[PlaylistAssignmentMember],
+        at: datetime,
         user_id: str,
-    ) -> Awaitable[int]:
-        """Batch member replace for many assignments: one DELETE + one INSERT."""
+    ) -> Awaitable[None]:
+        """Store that these rules ran, and which songs came and went."""
         ...

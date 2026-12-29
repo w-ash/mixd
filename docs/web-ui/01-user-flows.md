@@ -1354,7 +1354,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 #### 6.5.5 Long-Running Operation from Chat
 
-**Trigger**: User asks for something that takes minutes — "import my Last.fm history", "sync my Friday playlist", "run Weekly Obsessions" (5 tools: `run_workflow`, `run_sync`, `import_connector_playlists`, `apply_playlist_assignments`, `sync_playlist_link`).
+**Trigger**: User asks for something that takes minutes — "import my Last.fm history", "sync my Friday playlist", "run Weekly Obsessions" (`run_workflow`, `run_sync`, `import_connector_playlists`, `sync_playlist_link` and others).
 
 **Steps**:
 

@@ -6,7 +6,6 @@ domain's ``judge_connection`` decides.
 """
 
 from collections.abc import Collection, Mapping
-from datetime import timedelta
 import time
 from typing import Final
 
@@ -59,10 +58,11 @@ def sign_in_required(
     )
 
 
-def _stored_sign_in(token: StoredToken, lifetime: timedelta | None) -> StoredSignIn:
+def _stored_sign_in(token: StoredToken, rules: SignInRules) -> StoredSignIn:
     """What a stored token says about the sign-in, without its secrets."""
     extra = token.get("extra_data") or {}
     account_id = extra.get("account_id")
+    country = extra.get(rules.country_key) if rules.country_key else None
     renewable = bool(token.get("refresh_token"))
     ends_at = token.get("expires_at") or None
     if renewable:
@@ -70,8 +70,8 @@ def _stored_sign_in(token: StoredToken, lifetime: timedelta | None) -> StoredSig
         # sign-in ends when the service says so, counted from the sign-in.
         signed_in_at = extra.get("authorized_at")
         ends_at = (
-            signed_in_at + int(lifetime.total_seconds())
-            if lifetime is not None and isinstance(signed_in_at, int)
+            signed_in_at + int(rules.lifetime.total_seconds())
+            if rules.lifetime is not None and isinstance(signed_in_at, int)
             else None
         )
     return StoredSignIn(
@@ -82,6 +82,7 @@ def _stored_sign_in(token: StoredToken, lifetime: timedelta | None) -> StoredSig
         rejected=bool(extra.get(REJECTED_MARKER))
         or not any(token.get(secret) for secret in _SECRETS),
         ends_at=ends_at,
+        country=country if isinstance(country, str) else None,
     )
 
 
@@ -94,7 +95,7 @@ def connection_of(
     """Judge a token that the caller has already read."""
     rules = sign_in_rules(service)
     if token is not None:
-        sign_in = _stored_sign_in(token, rules.lifetime)
+        sign_in = _stored_sign_in(token, rules)
     else:
         sign_in = rules.from_settings(user_id) if rules.from_settings else None
     return judge_connection(

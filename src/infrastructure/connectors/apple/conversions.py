@@ -21,6 +21,7 @@ from src.infrastructure.connectors.apple.models import (
     AppleMusicArtists,
     AppleMusicArtwork,
     AppleMusicLibraryPlaylist,
+    AppleMusicPlaylistPlayParams,
     AppleMusicSong,
 )
 
@@ -161,6 +162,18 @@ def apple_song_from_payload(payload: Mapping[str, JsonValue]) -> ConnectorTrack:
     return apple_connector_track(AppleMusicSong.model_validate(payload))
 
 
+def playlist_metadata(play_params: AppleMusicPlaylistPlayParams | None) -> JsonDict:
+    """What mixd keeps of a playlist for its link: the id that others can open."""
+    global_id = play_params.global_id if play_params else None
+    return {"global_id": global_id} if global_id else {}
+
+
+def apple_playlist_url(raw_metadata: Mapping[str, JsonValue]) -> str | None:
+    """The address of a playlist that has an id for others. A private one has none."""
+    global_id = raw_metadata.get("global_id")
+    return f"https://music.apple.com/*/playlist/{global_id}" if global_id else None
+
+
 def apple_connector_playlist(playlist: AppleMusicLibraryPlaylist) -> ConnectorPlaylist:
     """A playlist of the user's library, without its songs. Apple gives no number."""
     attributes = playlist.attributes
@@ -174,5 +187,6 @@ def apple_connector_playlist(playlist: AppleMusicLibraryPlaylist) -> ConnectorPl
         is_public=attributes.is_public,
         can_add=attributes.can_edit,
         cover_url=covers[-1].url if covers else None,
+        raw_metadata=playlist_metadata(attributes.play_params),
         tracks_known=False,
     )

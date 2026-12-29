@@ -20,7 +20,7 @@ import json
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import plural, propose_action
-from src.application.chat.dispatchers._targets import quoted
+from src.application.chat.dispatchers._targets import public_playlist_warning, quoted
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import wrap
 from src.application.chat.workflow_schema import workflow_def_to_dict
@@ -96,6 +96,8 @@ def _field_to_dict(f: ConfigFieldDef) -> JsonDict:
         out["max"] = f.max
     if f.options:
         out["options"] = [{"value": o.value, "label": o.label} for o in f.options]
+    if f.visible_when is not None:
+        out["only_when"] = {key: list(v) for key, v in f.visible_when.items()}
     return out
 
 
@@ -349,6 +351,7 @@ async def handle_save_workflow(
     workflow_def, _warnings = _parse_workflow_input(tool_input)
     normalized = workflow_def_to_dict(workflow_def)
     task_count = len(workflow_def.tasks)
+    warning = public_playlist_warning(workflow_def)
 
     raw_id = tool_input.get("workflow_id")
     if raw_id is None:
@@ -360,6 +363,7 @@ async def handle_save_workflow(
             "task_count": task_count,
             "changes": [f"It has {task_count} step{plural(task_count)}"],
             "definition": normalized,
+            **warning,
         }
     else:
         workflow_id = _parse_workflow_id(raw_id)
@@ -372,8 +376,16 @@ async def handle_save_workflow(
             "workflow_id": str(workflow_id),
             "name": workflow_def.name,
             "task_count": task_count,
-            "changes": [wrap(changes)],
+            "changes": [
+                wrap(changes),
+                *(
+                    ["From now on it makes a public playlist"]
+                    if warning and not public_playlist_warning(existing.definition)
+                    else []
+                ),
+            ],
             "definition": normalized,
+            **warning,
         }
     return await propose_action(
         ctx, "save_workflow", tool_input, description, details, label=label

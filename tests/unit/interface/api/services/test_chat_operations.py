@@ -10,19 +10,16 @@ patch the underlying launchers (no DB, no background work) and assert the mappin
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
-from uuid import UUID, uuid4, uuid7
+from uuid import uuid4, uuid7
 
 import pytest
 
 from src.application.chat.pending_actions import PendingAction
 from src.application.use_cases._shared.sync_targets import SyncOptions
-from src.application.use_cases.apply_playlist_assignments import (
-    ApplyPlaylistAssignmentsResult,
-)
 from src.domain.entities import OperationResult
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import ToolExecutionError
+from src.domain.exceptions import OptimisticLockError, ToolExecutionError
 from src.interface.api.schemas.imports import OperationStartedResponse
 from src.interface.api.schemas.workflows import WorkflowRunStartedResponse
 from src.interface.api.services import chat_operations
@@ -85,18 +82,35 @@ class TestRunWorkflow:
         fake = AsyncMock(
             return_value=WorkflowRunStartedResponse(operation_id="op-9", run_id=run_id)
         )
-        action = _action("run_workflow", {"workflow_id": str(workflow_id)})
+        action = _action(
+            "run_workflow", {"workflow_id": str(workflow_id), "definition_version": 4}
+        )
 
         with patch.object(chat_operations, "launch_workflow_run", fake):
             envelope = await chat_operations.launch_chat_operation(action, _USER)
 
-        fake.assert_awaited_once_with(workflow_id, _USER)
+        fake.assert_awaited_once_with(workflow_id, _USER, definition_version=4)
         assert envelope == {
             "status": "operation_started",
             "operation_id": "op-9",
             "run_id": str(run_id),
             "description": "Do the thing",
         }
+
+    @pytest.mark.parametrize("version", [{}, {"definition_version": 4}])
+    async def test_a_workflow_that_changed_since_is_not_run(
+        self, version: dict[str, object]
+    ) -> None:
+        """Nor one whose proposal doesn't say which version it showed."""
+        workflow_id = uuid4()
+        fake = AsyncMock(side_effect=OptimisticLockError(workflow_id, 4))
+        action = _action("run_workflow", {"workflow_id": str(workflow_id), **version})
+
+        with (
+            patch.object(chat_operations, "launch_workflow_run", fake),
+            pytest.raises(ToolExecutionError, match="changed since"),
+        ):
+            await chat_operations.launch_chat_operation(action, _USER)
 
 
 class TestSyncPlaylistLink:
@@ -178,51 +192,6 @@ class TestImportConnectorPlaylists:
         assert kwargs["sync_direction"] is SyncDirection.PUSH
         assert kwargs["force"] is True
         assert envelope["status"] == "operation_started"
-
-
-_NOTHING_APPLIED = ApplyPlaylistAssignmentsResult(0, 0, 0, 0, 0, 0)
-
-
-class TestApplyPlaylistAssignments:
-    async def test_no_ids_apply_every_rule(self) -> None:
-        capturing = _CapturingLaunch()
-        run_uc = AsyncMock(return_value=_NOTHING_APPLIED)
-        action = _action(
-            "apply_playlist_assignments",
-            {"assignment_ids": None},
-        )
-
-        with (
-            patch.object(chat_operations, "launch_sse_operation", capturing),
-            patch.object(chat_operations, "run_apply_playlist_assignments", run_uc),
-        ):
-            await chat_operations.launch_chat_operation(action, _USER)
-
-        assert capturing.kwargs["operation_type"] == "apply_assignments_bulk"
-        assert capturing.kwargs["initiated_by"] == "assistant"
-        assert capturing.kwargs["name_prefix"] == "apply_bulk"
-        _, kwargs = run_uc.await_args
-        assert kwargs["assignment_ids"] is None
-
-    async def test_specific_assignment_ids_parsed_to_uuids(self) -> None:
-        capturing = _CapturingLaunch()
-        run_uc = AsyncMock(return_value=_NOTHING_APPLIED)
-        aid = uuid4()
-        action = _action(
-            "apply_playlist_assignments",
-            {"assignment_ids": [str(aid)]},
-        )
-
-        with (
-            patch.object(chat_operations, "launch_sse_operation", capturing),
-            patch.object(chat_operations, "run_apply_playlist_assignments", run_uc),
-        ):
-            await chat_operations.launch_chat_operation(action, _USER)
-
-        assert capturing.kwargs["initiated_by"] == "assistant"
-        _, kwargs = run_uc.await_args
-        assert kwargs["assignment_ids"] == [aid]
-        assert all(isinstance(x, UUID) for x in kwargs["assignment_ids"])
 
 
 class TestRunSync:

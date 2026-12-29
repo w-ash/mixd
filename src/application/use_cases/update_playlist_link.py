@@ -8,6 +8,10 @@ from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_editor,
 )
 from src.application.use_cases._shared.playlist_resolver import mutate_owned_link
+from src.application.use_cases._shared.service_links import (
+    PlaylistPlace,
+    find_linked_playlists,
+)
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.repositories.playlist import PlaylistLinkRepositoryProtocol
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -31,9 +35,10 @@ class UpdatePlaylistLinkCommand:
 
 @define(frozen=True, slots=True)
 class UpdatePlaylistLinkResult:
-    """Output: the updated link."""
+    """Output: the updated link, and how to open the service's playlist."""
 
     link: PlaylistLink
+    place: PlaylistPlace
 
 
 @define(slots=True)
@@ -65,4 +70,6 @@ class UpdatePlaylistLinkUseCase:
             playlist_id=command.playlist_id,
             mutate=_turn,
         )
-        return UpdatePlaylistLinkResult(link=link)
+        async with uow:
+            places = await find_linked_playlists([link], uow, user_id=command.user_id)
+        return UpdatePlaylistLinkResult(link, places[link.id])

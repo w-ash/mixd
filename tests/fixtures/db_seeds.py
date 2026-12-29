@@ -13,6 +13,10 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.runner import execute_use_case
+from src.domain.entities.playlist_assignment import (
+    AssignmentActionType,
+    PlaylistAssignment,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.persistence.database.models import (
     DBAlbum,
@@ -141,6 +145,34 @@ async def commit_mapped_track(
             await uow.commit()
 
     await execute_use_case(_save, user_id=user_id)
+
+
+async def commit_playlist_rule(
+    user_id: str,
+    connector_playlist_id: UUID,
+    action_type: AssignmentActionType,
+    value: str,
+    *,
+    only_later: bool = False,
+) -> UUID:
+    """Commit a rule on a cached playlist, and give its id."""
+    rule = PlaylistAssignment.create(
+        user_id=user_id,
+        connector_playlist_id=connector_playlist_id,
+        action_type=action_type,
+        raw_action_value=value,
+        only_songs_added_later=only_later,
+    )
+
+    async def _save(uow: UnitOfWorkProtocol) -> None:
+        async with uow:
+            _ = await uow.get_playlist_assignment_repository().create_assignments(
+                [rule], user_id=user_id
+            )
+            await uow.commit()
+
+    await execute_use_case(_save, user_id=user_id)
+    return rule.id
 
 
 async def read_album_placements(

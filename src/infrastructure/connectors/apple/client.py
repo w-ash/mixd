@@ -73,6 +73,7 @@ from src.infrastructure.connectors.apple.models import (
     AppleMusicAlbum,
     AppleMusicAlbumsResponse,
     AppleMusicAlbumTracks,
+    AppleMusicCreatedPlaylist,
     AppleMusicCreatedPlaylistResponse,
     AppleMusicLibraryPlaylist,
     AppleMusicLibraryPlaylistResponse,
@@ -560,16 +561,22 @@ class AppleMusicAPIClient(BaseAPIClient):
             f"{_PLAYLISTS_PATH}/{playlist_id}", absent=_NOT_FOUND
         )
 
-    async def create_library_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist in the user's library, and give its id.
+    async def create_library_playlist(
+        self, name: str, description: str, *, public: bool
+    ) -> AppleMusicCreatedPlaylist:
+        """Create an empty playlist in the user's library.
+
+        Nothing can make it public later.
 
         Raises:
             httpx2.HTTPError: If Apple refused it or gave no answer.
             ValueError: If Apple made one and its answer can't be read.
         """
-        attributes = {"name": name}
+        attributes: JsonDict = {"name": name}
         if description:
             attributes["description"] = description
+        if public:
+            attributes["isPublic"] = True
         response = await self._api_call(
             "create_apple_playlist",
             self._post_as_user,
@@ -581,7 +588,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         made = AppleMusicCreatedPlaylistResponse.model_validate(
             response and parse_json_response(response)
         )
-        return made.data[0].id
+        return made.data[0]
 
     async def add_to_library_playlist(
         self, playlist_id: str, song_ids: Sequence[str]

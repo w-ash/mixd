@@ -218,7 +218,11 @@ class TestAlbumDetailEndpoint:
             (t["disc_number"], t["track_number"], t["track"]["title"])
             for t in body["tracks"]
         ] == [(1, 1, "Odessa"), (1, 2, "Sun")]
-        assert body["tracks"][0]["track"]["album_id"] == str(album_id)
+        song = body["tracks"][0]["track"]
+        assert song["album_id"] == str(album_id)
+        # The page of a song shows the same cover.
+        page = (await client.get(f"/api/v1/tracks/{song['id']}")).json()
+        assert page["cover_url"] == _COVER
         (mapping,) = body["connector_mappings"]
         assert mapping["title"] == "Swim (Deluxe)"
         assert mapping["external_url"] == (

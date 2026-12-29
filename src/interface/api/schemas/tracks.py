@@ -21,7 +21,6 @@ from src.domain.entities.playlist import DB_PSEUDO_CONNECTOR
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.tag import normalize_tag
 from src.domain.entities.track import Track
-from src.infrastructure.connectors._shared.external_urls import connector_track_url
 from src.interface.api.schemas.common import PaginatedResponse
 from src.interface.api.schemas.playlists import ArtistCreditSchema, to_artist_schema
 
@@ -324,7 +323,7 @@ def _to_connector_mapping_schema(info: ConnectorMappingInfo) -> ConnectorMapping
         is_primary=info.is_primary,
         connector_track_title=info.connector_track_title,
         connector_track_artists=info.connector_track_artists,
-        external_url=connector_track_url(info.connector_name, info.connector_track_id),
+        external_url=info.external_url,
     )
 
 
@@ -357,6 +356,7 @@ def to_track_detail(result: TrackDetailsResult) -> TrackDetailSchema:
         connector_mappings=[
             _to_connector_mapping_schema(m) for m in result.connector_mappings
         ],
+        cover_url=result.cover_url,
         play_summary=_to_play_summary_schema(result.play_summary),
         playlists=[_to_playlist_brief_schema(p) for p in result.playlists],
         outside_library=result.outside_library,

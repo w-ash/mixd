@@ -276,7 +276,7 @@ class PlaysRepositoryProtocol(Protocol):
         track_id: UUID | None = None,
         tz: str = "UTC",
     ) -> Awaitable[list[tuple[datetime, int]]]:
-        """Play counts per ``bucket``, ascending; bin starts are ``tz``-local."""
+        """Play counts per ``bucket`` with a play, ascending; starts are ``tz``-local."""
         ...
 
     def recompute_track_play_aggregates(

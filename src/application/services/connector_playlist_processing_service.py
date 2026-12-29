@@ -113,27 +113,9 @@ class ConnectorPlaylistProcessingService:
             - len({item.connector_track_identifier for item in playlist_items}),
         )
 
-        # Get typed connector instance for track conversion
-        from src.application.use_cases._shared.connector_resolver import (
-            resolve_track_conversion_connector,
+        track_id_to_domain_track = await self.resolve_songs(
+            connector_playlist, uow, user_id=user_id
         )
-
-        connector_instance = resolve_track_conversion_connector(connector_name, uow)
-
-        songs = convert_songs(playlist_items, connector_instance)
-        track_id_to_domain_track = await self._resolve_and_ingest_tracks(
-            list(songs.values()), connector_name, uow, user_id=user_id
-        )
-        # Without a payload there is no song to store, but mixd can know it already.
-        bare = {i.connector_track_identifier for i in playlist_items} - songs.keys()
-        if bare:
-            known = await uow.get_connector_repository().find_tracks_by_connectors(
-                [(connector_name, identifier) for identifier in sorted(bare)],
-                user_id=user_id,
-            )
-            track_id_to_domain_track |= {
-                identifier: track for (_, identifier), track in known.items()
-            }
 
         playlist_entries, unresolved_count = self._build_playlist_entries(
             playlist_items,
@@ -167,6 +149,41 @@ class ConnectorPlaylistProcessingService:
                 "unique_tracks": len(track_id_to_domain_track),
             },
         )
+
+    async def resolve_songs(
+        self,
+        connector_playlist: ConnectorPlaylist,
+        uow: UnitOfWorkProtocol,
+        *,
+        user_id: str,
+    ) -> dict[str, Track]:
+        """The user's song for each entry, by the service's id. Stores the new ones.
+
+        An entry without a song, such as a local file, is left out.
+        """
+        from src.application.use_cases._shared.connector_resolver import (
+            resolve_track_conversion_connector,
+        )
+
+        items = connector_playlist.items
+        if not items:
+            return {}
+        connector_name = connector_playlist.connector_name
+        songs = convert_songs(
+            items, resolve_track_conversion_connector(connector_name, uow)
+        )
+        resolved = await self._resolve_and_ingest_tracks(
+            list(songs.values()), connector_name, uow, user_id=user_id
+        )
+        # Without a payload there is no song to store, but mixd can know it already.
+        bare = {i.connector_track_identifier for i in items} - songs.keys()
+        if bare:
+            known = await uow.get_connector_repository().find_tracks_by_connectors(
+                [(connector_name, identifier) for identifier in sorted(bare)],
+                user_id=user_id,
+            )
+            resolved |= {identifier: track for (_, identifier), track in known.items()}
+        return resolved
 
     async def _resolve_and_ingest_tracks(
         self,

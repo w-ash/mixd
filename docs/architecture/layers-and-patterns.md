@@ -257,7 +257,9 @@ class PlaylistReader(Protocol):
 class PlaylistWriter(Protocol):
     """Connector that can create a playlist and add songs at the end of one."""
 
-    async def create_playlist(self, name: str, description: str) -> str: ...
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist: ...
     async def add_songs(
         self, playlist_id: str, song_ids: Sequence[str]
     ) -> SongsAdded: ...

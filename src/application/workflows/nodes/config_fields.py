@@ -58,6 +58,8 @@ class ConfigFieldDef:
     min: float | None = None
     max: float | None = None
     options: tuple[ConfigFieldOption, ...] = ()
+    # Show it only while each of these fields has one of its values.
+    visible_when: Mapping[str, tuple[str, ...]] | None = None
 
     def json_default(self) -> str | float | bool | list[str] | None:
         """The declared default as a JSON value: tuples become lists."""
@@ -368,6 +370,30 @@ def _require_options_for_required_selects(
                 raise RuntimeError(
                     f"{node_id}.{field.key}: required select has no options"
                 )
+
+
+def _public_playlist_field() -> tuple[ConfigFieldDef, ...]:
+    """The choice to make a playlist public, for the services that offer it."""
+    notes = {
+        service.name: (service.display_name, service.public_playlist_note)
+        for service in descriptors_with("playlist_export")
+        if service.public_playlist_note is not None
+    }
+    if not notes:
+        return ()
+    return (
+        ConfigFieldDef(
+            key="public",
+            label="Public, with a link",
+            field_type="boolean",
+            description=" ".join(
+                f"{label}: {note}" if len(notes) > 1 else note
+                for label, note in notes.values()
+            ),
+            default=False,
+            visible_when={"connector": tuple(notes)},
+        ),
+    )
 
 
 def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
@@ -883,6 +909,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 description="Also create it on this service (leave empty for local only). Each run makes a new playlist. For one that grows, use Update Playlist with Append Mode.",
                 options=writable,
             ),
+            *_public_playlist_field(),
             max_new_songs,
         ),
         # KNOWN TERMINOLOGY EXCEPTION — see source.playlist above.

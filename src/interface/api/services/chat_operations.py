@@ -1,8 +1,7 @@
 """Interface-layer ``OperationLauncher`` for confirmed long-running chat tools.
 
-Epic 3's five long tools (``run_workflow``, ``import_connector_playlists``,
-``apply_playlist_assignments``, ``sync_playlist_link``, ``run_sync``) carry no
-application executor: launching a background SSE operation needs the operation
+The long tools (``run_workflow``, ``import_connector_playlists``,
+``sync_playlist_link``, ``run_sync``) carry no application executor: launching a background SSE operation needs the operation
 registry, progress broker, and background dispatch, all of which live in the
 interface layer. So the application registry calls this launcher on confirmation
 (``execute_confirmed_action(..., operation_launcher=launch_chat_operation)``); it
@@ -11,22 +10,19 @@ maps the claimed action's ``tool_name`` + ``details`` (stored by
 the matching REST route uses, and returns the ``{operation_id, run_id}`` handle
 the chat panel subscribes to over ``GET /operations/{id}/progress``.
 
-The returned envelope is intentionally uniform across all five tools —
+The returned envelope is intentionally uniform across all of them —
 ``{"status": "operation_started", "operation_id", "run_id", "description"}`` — so
 the frontend ``ToolResultCard`` can dispatch a progress card on
 ``summary.status == "operation_started"`` regardless of which tool launched.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Final
 from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction
 from src.application.services.progress_broker import get_progress_broker
 from src.application.use_cases._shared.sync_targets import SyncOptions
-from src.application.use_cases.apply_playlist_assignments import (
-    apply_to_operation_result,
-    run_apply_playlist_assignments,
-)
 from src.application.use_cases.import_connector_playlist_as_canonical import (
     run_import_connector_playlists_as_canonical,
     to_operation_result,
@@ -34,13 +30,18 @@ from src.application.use_cases.import_connector_playlist_as_canonical import (
 from src.application.use_cases.rebuild_play_history import run_rebuild
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
-from src.domain.exceptions import ToolExecutionError
+from src.domain.exceptions import OptimisticLockError, ToolExecutionError
 from src.interface.api.services.artist_minting import launch_artist_minting
 from src.interface.api.services.playlist_sync import launch_playlist_link_sync
 from src.interface.api.services.progress import OperationBoundEmitter
 from src.interface.api.services.sse_operations import launch_sse_operation
 from src.interface.api.services.sync_runs import launch_sync
 from src.interface.api.services.workflow_execution import launch_workflow_run
+
+_WORKFLOW_CHANGED: Final = (
+    "The workflow has changed since this run was proposed, so nothing ran. Read it "
+    "again and propose the run anew."
+)
 
 # One launcher: reads the confirmed action's details, kicks off the background
 # operation, and returns the ``(operation_id, run_id)`` handle for the envelope.
@@ -90,10 +91,18 @@ def _flag(details: JsonDict, key: str) -> bool:
 async def _launch_run_workflow(
     details: JsonDict, user_id: str
 ) -> tuple[str, str | None]:
-    """Mirror ``POST /workflows/{id}/run`` (``launch_workflow_run``)."""
+    """Run the workflow, if it is still the one that the proposal showed."""
 
     workflow_id = UUID(_require_str(details, "workflow_id"))
-    resp = await launch_workflow_run(workflow_id, user_id)
+    version = _opt_int(details, "definition_version")
+    try:
+        if version is None:
+            raise ToolExecutionError(_WORKFLOW_CHANGED)
+        resp = await launch_workflow_run(
+            workflow_id, user_id, definition_version=version
+        )
+    except OptimisticLockError as error:
+        raise ToolExecutionError(_WORKFLOW_CHANGED) from error
     return resp.operation_id, str(resp.run_id)
 
 
@@ -155,36 +164,6 @@ async def _launch_import_connector_playlists(
     return resp.operation_id, resp.run_id
 
 
-async def _launch_apply_playlist_assignments(
-    details: JsonDict, user_id: str
-) -> tuple[str, str | None]:
-    """Mirror ``POST /playlist-assignments/apply-bulk``."""
-    raw_ids = details.get("assignment_ids")
-    assignment_ids = (
-        [UUID(x) for x in _str_list(details, "assignment_ids")]
-        if raw_ids is not None
-        else None
-    )
-
-    async def _apply(emitter: OperationBoundEmitter) -> object:
-        return apply_to_operation_result(
-            await run_apply_playlist_assignments(
-                user_id=user_id,
-                assignment_ids=assignment_ids,
-                progress_emitter=emitter,
-            )
-        )
-
-    resp = await launch_sse_operation(
-        user_id=user_id,
-        operation_type="apply_assignments_bulk",
-        coro_factory=_apply,
-        name_prefix="apply_bulk",
-        initiated_by="assistant",
-    )
-    return resp.operation_id, resp.run_id
-
-
 async def _launch_run_sync(details: JsonDict, user_id: str) -> tuple[str, str | None]:
     """Mirror ``POST /sync/targets/{target}/run``."""
     resp = await launch_sync(
@@ -240,7 +219,6 @@ _LAUNCHERS: dict[str, _LaunchFn] = {
     "run_workflow": _launch_run_workflow,
     "sync_playlist_link": _launch_sync_playlist_link,
     "import_connector_playlists": _launch_import_connector_playlists,
-    "apply_playlist_assignments": _launch_apply_playlist_assignments,
     "run_sync": _launch_run_sync,
     "rebuild_play_history": _launch_rebuild_play_history,
     "mint_artists": _launch_mint_artists,

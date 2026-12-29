@@ -1,11 +1,7 @@
-"""Delete a PlaylistAssignment.
+"""Remove a playlist rule. The ratings and tags that it gave stay.
 
-Cascade on ``playlist_assignments.id`` removes the member snapshot
-automatically; this use case deletes only the assignment row itself. Cached
-preferences/tags written by past applies are NOT cleaned up here — users
-who want to remove the effects of an assignment should re-run the apply
-(which will clear assignment-sourced rows for the now-missing assignment
-via the snapshot diff) OR delete the canonical metadata directly.
+The songs that it had handled go with it (a cascade), so no later run takes back what
+it gave.
 """
 
 from uuid import UUID

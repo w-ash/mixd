@@ -630,12 +630,6 @@ ignored_imports = [
     "src.interface.api.routes.connectors -> src.infrastructure.connectors._shared.token_storage",
     "src.interface.api.routes.connectors -> src.infrastructure.connectors.discovery",
     "src.interface.api.routes.connectors -> src.infrastructure.connectors.protocols",
-    # Connector registry metadata, not a credential: each connector declares the
-    # canonical web page for one of its tracks (`track_url`), and the track
-    # detail read-model renders the link. Static config the registry already
-    # publishes to `interface/` next door in `routes/connectors.py`; a port would
-    # carry a callable through the domain to no benefit.
-    "src.interface.api.schemas.tracks -> src.infrastructure.connectors._shared.external_urls",
     "src.interface.cli.discogs_commands -> src.infrastructure.connectors._shared.token_storage",
     "src.interface.cli.discogs_commands -> src.infrastructure.connectors.discogs.token_service",
     # Same carve-out, v0.11.3: `mixd tidal auth` — the device-code flow with

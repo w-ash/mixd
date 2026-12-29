@@ -41,8 +41,8 @@ def why_it_failed(error: Exception) -> str:
     return "it gave no answer"
 
 
-async def create_once(service: str, create: Awaitable[str]) -> str:
-    """Create a playlist and give its id.
+async def create_once[T](service: str, create: Awaitable[T]) -> T:
+    """Create a playlist and give what the service answers.
 
     Raises:
         PlaylistMayExistError: If the service gave no answer, or one that can't be

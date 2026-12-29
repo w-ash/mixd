@@ -224,9 +224,13 @@ class SpotifyConnector:
 
     # Playlist Operations - Delegate to operations
 
-    async def create_playlist(self, name: str, description: str) -> str:
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist:
         """Create an empty, private playlist and give its id."""
-        return await self._playlist_writes.create_playlist(name, description)
+        return await self._playlist_writes.create_playlist(
+            name, description, public=public
+        )
 
     async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
         """Yes for each, without asking: mixd sends Spotify every id that it has."""
@@ -407,6 +411,9 @@ def get_connector_config() -> ConnectorConfig:
         "play_polling": PlayPolling(window=RECENTLY_PLAYED_PAGE_LIMIT, dated=True),
         "track_url": lambda track_id: f"https://open.spotify.com/track/{track_id}",
         "artist_url": lambda artist_id: f"https://open.spotify.com/artist/{artist_id}",
+        "playlist_url": lambda playlist_id, _: (
+            f"https://open.spotify.com/playlist/{playlist_id}"
+        ),
         "artist_address": lambda artist_id: (
             f"https://open.spotify.com/artist/{artist_id}"
         ),

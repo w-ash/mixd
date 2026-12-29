@@ -50,7 +50,7 @@ logger = get_logger(__name__).bind(service="workflows_api")
 
 
 async def launch_workflow_run(
-    workflow_id: UUID, user_id: str
+    workflow_id: UUID, user_id: str, *, definition_version: int | None = None
 ) -> WorkflowRunStartedResponse:
     """Create the run record and kick off background execution, returning at once.
 
@@ -58,7 +58,8 @@ async def launch_workflow_run(
     carry inline: allocate the operation_id + SSE stream first (so the run row can
     persist the operation_id), create the PENDING run (409/404 propagate; the
     stream is torn down on failure), push the one-shot ``run_accepted`` event
-    synchronously, then launch the background workflow task.
+    synchronously, then launch the background workflow task. With
+    ``definition_version``, a workflow that has another one by now is not run.
     """
     # 1. Allocate operation_id + SSE stream first so the run row can persist the
     # operation_id. The snapshot endpoint resolves operation_id -> run via the DB,
@@ -68,7 +69,10 @@ async def launch_workflow_run(
     try:
         # 2. Create run record (PENDING) + check execution guard, with operation_id
         command = RunWorkflowCommand(
-            user_id=user_id, workflow_id=workflow_id, operation_id=operation_id
+            user_id=user_id,
+            workflow_id=workflow_id,
+            operation_id=operation_id,
+            definition_version=definition_version,
         )
         result = await execute_use_case(
             lambda uow: RunWorkflowUseCase().execute(command, uow),

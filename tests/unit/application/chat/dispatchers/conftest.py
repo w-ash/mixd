@@ -11,15 +11,22 @@ from uuid import UUID, uuid5
 import attrs
 import pytest
 
-from src.application.chat.dispatchers import _targets, now_playing
+from src.application.chat import tool_executor
+from src.application.chat.dispatchers import _common, _targets, now_playing
 from src.application.use_cases.now_playing import GetNowPlayingResult
 from src.domain.entities.playback import Playback, PlayingItem
 from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
+from src.domain.entities.workflow import (
+    WorkflowDef,
+    WorkflowTaskDef,
+    WorkflowVersion,
+)
 from src.domain.exceptions import NotFoundError
 from src.infrastructure.connectors.discovery import describe_connector
 from tests.fixtures import (
+    InMemoryPendingActionStore,
     make_artist,
     make_connector_track,
     make_mock_uow,
@@ -31,6 +38,9 @@ from tests.fixtures import (
 
 ABSENT = UUID("00000000-0000-7000-8000-00000000dead")
 """The one id that is not in the library."""
+
+PUBLIC = UUID(int=404)
+"""The workflow that makes a public playlist."""
 
 ENTRIES = [UUID(int=1), UUID(int=2)]
 """The entries of every playlist."""
@@ -57,9 +67,32 @@ def _playlist(id_: UUID) -> Playlist:
     return attrs.evolve(playlist, entries=entries)
 
 
+def _public_workflow() -> WorkflowDef:
+    """Its step makes a playlist that everybody can see."""
+    return make_workflow_def(
+        name="Weekly Obsessions",
+        tasks=[
+            WorkflowTaskDef(id="src", type="source.played_tracks"),
+            WorkflowTaskDef(
+                id="dest",
+                type="destination.create_playlist",
+                config={"name": "Mix", "connector": "apple", "public": True},
+                upstream=["src"],
+            ),
+        ],
+    )
+
+
 def _track(id_: UUID):
     title = f"Track{HOSTILE} {str(uuid5(id_, 't'))[:4]}"
     return make_track(id=_present(id_), title=title, artist="Mira Solene")
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryPendingActionStore:
+    store = InMemoryPendingActionStore()
+    monkeypatch.setattr(_common, "pending_action_store", store)
+    return store
 
 
 @pytest.fixture(autouse=True)
@@ -88,12 +121,22 @@ def library(monkeypatch: pytest.MonkeyPatch):
         return None if artist_id == ABSENT else make_artist(name="Mira Solene")
 
     async def workflow(workflow_id: UUID, *, user_id: str):
-        definition = make_workflow_def(name="Weekly Obsessions")
-        return make_workflow(id=_present(workflow_id), definition=definition)
+        definition = (
+            _public_workflow()
+            if workflow_id == PUBLIC
+            else make_workflow_def(name="Weekly Obsessions")
+        )
+        return make_workflow(
+            id=_present(workflow_id), definition=definition, definition_version=4
+        )
 
     async def version(workflow_id: UUID, number: int):
         if number == 99:
             raise NotFoundError("Version 99 not found")
+        definition = _public_workflow() if number == 2 else make_workflow_def()
+        return WorkflowVersion(
+            workflow_id=workflow_id, version=number, definition=definition
+        )
 
     async def schedule(*, user_id: str, workflow_id=None, sync_target=None):
         return None if workflow_id == ABSENT else SimpleNamespace()
@@ -200,6 +243,7 @@ def library(monkeypatch: pytest.MonkeyPatch):
         )
 
     monkeypatch.setattr(_targets, "execute_use_case", _run)
+    monkeypatch.setattr(tool_executor, "execute_use_case", _run)
     monkeypatch.setattr(now_playing, "run_get_now_playing", plays)
     return asked
 

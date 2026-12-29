@@ -616,6 +616,7 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     repo.set_preferences.return_value = overrides.pop("set_preferences", None)
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
     repo.count_by_state.return_value = overrides.pop("count_by_state", {})
+    repo.get_last_by_hand.return_value = overrides.pop("get_last_by_hand", {})
     repo.add_events.side_effect = overrides.pop(
         "add_events", lambda events, **kw: list(events)
     )
@@ -647,7 +648,6 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ConnectorPlaylistRepositoryProtocol`."""
     repo = protocol_mock(ConnectorPlaylistRepositoryProtocol)
     repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp, **_: cp)
-    repo.has_seen.return_value = overrides.pop("has_seen", True)
     repo.entries_written.return_value = overrides.pop("entries_written", None)
     repo.has_stored_songs.return_value = overrides.pop("has_stored_songs", False)
     repo.has_user_listing.return_value = overrides.pop("has_user_listing", False)
@@ -657,6 +657,7 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     repo.find_by_identifiers.return_value = overrides.pop("find_by_identifiers", [])
     repo.get_identifiers.return_value = overrides.pop("get_identifiers", {})
     repo.get_labels.return_value = overrides.pop("get_labels", {})
+    repo.get_raw_metadata.return_value = overrides.pop("get_raw_metadata", {})
     repo.find_seen_names.return_value = overrides.pop("find_seen_names", {})
     for k, v in overrides.items():
         setattr(repo, k, v)
@@ -685,10 +686,6 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     repo.delete_assignment.return_value = overrides.pop("delete_assignment", True)
     repo.get_members_for_assignments.return_value = overrides.pop(
         "get_members_for_assignments", {}
-    )
-    repo.replace_members_for_assignments.side_effect = overrides.pop(
-        "replace_members_for_assignments",
-        lambda snapshots, **kw: sum(len(m) for m in snapshots.values()),
     )
     for k, v in overrides.items():
         setattr(repo, k, v)

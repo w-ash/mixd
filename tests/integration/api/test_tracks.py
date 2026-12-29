@@ -201,14 +201,14 @@ class TestGetTrackDetailEndpoint:
         assert body["artists"][0]["name"] == "Radiohead"
 
     async def test_detail_for_a_fresh_track(self, client: httpx2.AsyncClient) -> None:
-        """A track with no mappings, likes, playlists or plays has empty sections."""
+        """A track with no mappings, playlists or plays has empty sections."""
         track_id = await _create_track(client, "Test Song")
 
         response = await client.get(f"/api/v1/tracks/{track_id}")
 
         body = response.json()
         assert body["connector_mappings"] == []
-        assert body["like_status"] == {}
+        assert body["cover_url"] is None
         assert body["playlists"] == []
         assert body["play_summary"] == {
             "total_plays": 0,

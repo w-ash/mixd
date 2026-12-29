@@ -373,6 +373,22 @@ moved_tag_events AS (
     SET track_id = :to_id, updated_at = :now
     WHERE track_id = :from_id
     RETURNING id
+),
+-- A playlist rule handles a song once. Without its row the winner would look new
+-- to the rule, and get back a rating or tag that the user has changed since.
+rule_member_conflicts AS (
+    SELECT loser.id AS loser_id
+    FROM playlist_assignment_members loser
+    JOIN playlist_assignment_members winner
+      ON loser.assignment_id = winner.assignment_id
+    WHERE loser.track_id = :from_id AND winner.track_id = :to_id
+),
+moved_rule_members AS (
+    UPDATE playlist_assignment_members
+    SET track_id = :to_id, updated_at = :now
+    WHERE track_id = :from_id
+      AND id NOT IN (SELECT loser_id FROM rule_member_conflicts)
+    RETURNING id
 )
 SELECT
     (SELECT count(*) FROM moved_playlist_tracks) AS playlist_tracks_moved,
@@ -385,7 +401,8 @@ SELECT
     (SELECT count(*) FROM moved_preference_events) AS preference_events_moved,
     (SELECT count(*) FROM deleted_conflict_tags) AS tag_conflicts_resolved,
     (SELECT count(*) FROM moved_tags) AS tags_moved,
-    (SELECT count(*) FROM moved_tag_events) AS tag_events_moved
+    (SELECT count(*) FROM moved_tag_events) AS tag_events_moved,
+    (SELECT count(*) FROM moved_rule_members) AS rule_members_moved
 """
 
 
@@ -416,6 +433,7 @@ class _MoveReferenceCounts(NamedTuple):
     tag_conflicts_resolved: int
     tags_moved: int
     tag_events_moved: int
+    rule_members_moved: int
 
 
 class _MergeMappingRow(NamedTuple):
@@ -1213,7 +1231,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         """Move all foreign key references from one track to another.
 
         Single CTE chain: moves playlist tracks, plays, connector plays, likes,
-        preferences and tags (with conflict resolution). Preference and tag
+        preferences, tags and the members of playlist rules (with conflict
+        resolution). Preference and tag
         events are moved unconditionally — the append-only logs preserve
         history from both tracks. The destination takes the source's album when
         it has none.
@@ -1246,7 +1265,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             f"preference_events_moved={counts.preference_events_moved}, "
             f"tag_conflicts={counts.tag_conflicts_resolved}, "
             f"tags_moved={counts.tags_moved}, "
-            f"tag_events_moved={counts.tag_events_moved})"
+            f"tag_events_moved={counts.tag_events_moved}, "
+            f"rule_members_moved={counts.rule_members_moved})"
         )
 
     @db_operation("merge_mappings_to_track")

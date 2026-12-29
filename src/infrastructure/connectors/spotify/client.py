@@ -749,8 +749,10 @@ class SpotifyAPIClient(BaseAPIClient):
             raise
         return data or {}
 
-    async def create_playlist(self, name: str, description: str) -> SpotifyPlaylist:
-        """Create a new empty, private playlist for the current user.
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> SpotifyPlaylist:
+        """Create a new empty playlist for the current user.
 
         Uses POST /me/playlists — no user ID prefetch required.
         """
@@ -758,7 +760,7 @@ class SpotifyAPIClient(BaseAPIClient):
             "create_spotify_playlist",
             "POST",
             "/me/playlists",
-            {"name": name, "public": False, "description": description},
+            {"name": name, "public": public, "description": description},
         )
         return _validated(SpotifyPlaylist, data, "a playlist")
 

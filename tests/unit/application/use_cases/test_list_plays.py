@@ -184,6 +184,45 @@ class TestGetPlaysHistogramUseCase:
         assert result.bucket == "month"
         assert plays_repo.get_play_histogram.await_count == 1
 
+    @pytest.mark.parametrize(
+        ("since", "bucket", "played", "shown"),
+        [
+            # Over the end of February, and the night when the clocks change.
+            (
+                datetime(2026, 2, 1, tzinfo=UTC),
+                "day",
+                [("2026-02-27", 2), ("2026-03-02", 1)],
+                [("02-27", 2), ("02-28", 0), ("03-01", 0), ("03-02", 1)],
+            ),
+            (
+                datetime(2025, 1, 1, tzinfo=UTC),
+                "week",
+                [("2026-02-23", 2), ("2026-03-16", 1)],
+                [("02-23", 2), ("03-02", 0), ("03-09", 0), ("03-16", 1)],
+            ),
+            (
+                datetime(2020, 1, 1, tzinfo=UTC),
+                "month",
+                [("2025-11-01", 2), ("2026-02-01", 1)],
+                [("11-01", 2), ("12-01", 0), ("01-01", 0), ("02-01", 1)],
+            ),
+        ],
+    )
+    async def test_a_pause_shows_as_empty_periods(self, since, bucket, played, shown):
+        """Only between the first and the last play, and as local dates."""
+        bins = [(datetime.fromisoformat(day), count) for day, count in played]
+        uow = make_mock_uow(plays_repo=make_mock_plays_repo(get_play_histogram=bins))
+
+        result = await GetPlaysHistogramUseCase().execute(
+            GetPlaysHistogramCommand(
+                user_id="u1", since=since, until=datetime(2026, 4, 1, tzinfo=UTC)
+            ),
+            uow,
+        )
+
+        assert result.bucket == bucket
+        assert [(f"{b.bucket_start:%m-%d}", b.count) for b in result.bins] == shown
+
 
 class TestNaiveDatetimesAreNormalized:
     """A bare ``datetime`` query param and ``datetime.fromisoformat`` over

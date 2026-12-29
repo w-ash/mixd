@@ -9,7 +9,6 @@ from uuid import UUID
 
 import pytest
 
-from src.application.chat.dispatchers import _common
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import strip_user_data
 from src.application.tools.registry import TOOLS, execute_tool
@@ -214,13 +213,13 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
     (
         "manage_playlist_assignments",
         {
-            "operation": "create_and_apply",
-            "connector_playlist_id": A,
+            "operation": "create",
+            "connector_playlist_ids": [A],
             "action_type": "add_tag",
             "action_value": "mood:chill",
         },
         "Add a rule to “Discover Weekly” on Spotify",
-        "Add and apply rule",
+        "Add rule",
     ),
     (
         "manage_playlist_assignments",
@@ -295,12 +294,6 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
         "Import playlist",
     ),
     (
-        "apply_playlist_assignments",
-        {"assignment_ids": [A]},
-        "Apply 1 playlist rule",
-        "Apply rules",
-    ),
-    (
         "sync_playlist_link",
         {"link_id": A},
         "Sync “Star Rotation” and “Star Rotation (Spotify)” on Spotify",
@@ -367,7 +360,7 @@ ABSENT_TARGETS: list[tuple[str, dict[str, object]]] = [
         "manage_playlist_assignments",
         {
             "operation": "create",
-            "connector_playlist_id": GONE,
+            "connector_playlist_ids": [A, GONE],
             "action_type": "add_tag",
             "action_value": "gym",
         },
@@ -380,16 +373,8 @@ ABSENT_TARGETS: list[tuple[str, dict[str, object]]] = [
     ),
     ("manage_schedule", {"operation": "upsert", "workflow_id": GONE, "hour": 9}),
     ("run_workflow", {"workflow_id": GONE}),
-    ("apply_playlist_assignments", {"assignment_ids": [GONE]}),
     ("sync_playlist_link", {"link_id": GONE}),
 ]
-
-
-@pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryPendingActionStore:
-    store = InMemoryPendingActionStore()
-    monkeypatch.setattr(_common, "pending_action_store", store)
-    return store
 
 
 def _ids(case: tuple[str, dict[str, object], *tuple[str, ...]]) -> str:
@@ -544,14 +529,18 @@ async def test_a_pause_sends_nothing(store: InMemoryPendingActionStore) -> None:
     assert proposal["details"]["changes"] == ["It keeps its times, and does not run"]
 
 
-async def test_all_rules_means_the_rules_of_one_service(
+async def test_a_sync_of_the_rules_says_what_it_takes_back(
     store: InMemoryPendingActionStore,
 ) -> None:
     proposal = await execute_tool(
-        "apply_playlist_assignments", {}, ToolContext(user_id="user-7")
+        "run_sync", {"target": "spotify:playlist_rules"}, ToolContext(user_id="user-7")
     )
 
-    assert proposal["description"] == "Apply all your playlist rules"
+    assert proposal["description"] == "Sync Spotify playlist rules"
+    assert proposal["details"]["changes"] == [
+        "Songs that are new in a playlist get its rating or tag",
+        "Songs that left lose what no other rule gives them",
+    ]
 
 
 @pytest.mark.parametrize(

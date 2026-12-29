@@ -8,6 +8,7 @@ from attrs import define
 import httpx2
 
 from src.config import get_logger, settings
+from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.playlist.edits import (
     PlaylistEdit,
@@ -25,6 +26,9 @@ from src.infrastructure.connectors._shared.playlist_writes import (
     why_it_failed,
 )
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.conversions import (
+    convert_spotify_playlist_to_connector,
+)
 
 logger = get_logger(__name__).bind(service="spotify_playlist_writes")
 
@@ -72,13 +76,15 @@ class SpotifyPlaylistWrites:
         """The most songs that one request takes."""
         return settings.api.spotify_large_batch_size
 
-    async def create_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist and give its id."""
-
-        async def _create() -> str:
-            return (await self.client.create_playlist(name, description)).id
-
-        return await create_once("spotify", _create())
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool
+    ) -> ConnectorPlaylist:
+        """Create an empty playlist."""
+        return convert_spotify_playlist_to_connector(
+            await create_once(
+                "spotify", self.client.create_playlist(name, description, public=public)
+            )
+        )
 
     async def add_songs(
         self, playlist_id: str, song_ids: Sequence[str], report: SentReport

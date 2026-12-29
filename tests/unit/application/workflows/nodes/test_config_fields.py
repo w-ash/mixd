@@ -381,3 +381,14 @@ class TestJsonDefault:
             ConfigFieldDef(key="k", label="K", field_type="string").json_default()
             is None
         )
+
+
+def test_a_playlist_is_public_only_where_the_user_says_so():
+    """The step says what public means there before it is saved."""
+    fields = {f.key: f for f in get_node_config_fields()["destination.create_playlist"]}
+
+    public = fields["public"]
+
+    assert public.default is False
+    assert public.visible_when == {"connector": ("apple",)}
+    assert "with your name" in (public.description or "")
