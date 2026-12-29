@@ -2,7 +2,8 @@
 
 A rule handles each song once, when the song appears in the playlist. What the user
 changes afterwards stays, also a tag that they took off. A song that left its
-playlists loses what the rules gave it, unless another rule still gives it.
+playlists loses what the rules gave it, unless another rule still gives it. The rating
+that the user gave it by hand before comes back.
 
 A playlist that gives no answer, or not all of its songs, changes nothing. A song
 that can still be in the playlist, because an entry doesn't say what it is, stays.
@@ -470,10 +471,16 @@ async def _store_ratings(
             ])
         )
     }
+    by_hand = await repo.get_last_by_hand(list(left), user_id=user_id)
     settled, settled_events = plan_ratings_after_leaving(
         left,
         {**current, **{p.track_id: p for p in given}},
         held=held,
+        by_hand={
+            track_id: (event.new_state, event.preferred_at)
+            for track_id, event in by_hand.items()
+            if event.new_state is not None
+        },
         liked=await _worth_of_likes(list(left), uow, now, user_id=user_id),
         user_id=user_id,
         now=now,

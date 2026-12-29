@@ -59,6 +59,12 @@ class PreferenceRepositoryProtocol(Protocol):
         """Append preference change events. Events are never updated."""
         ...
 
+    def get_last_by_hand(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, PreferenceEvent]]:
+        """The last change by hand of each track. A cleared rating is one too."""
+        ...
+
     def list_by_state(
         self,
         state: PreferenceState,

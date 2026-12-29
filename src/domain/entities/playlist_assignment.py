@@ -162,6 +162,7 @@ def plan_ratings_after_leaving(
     current: Mapping[UUID, TrackPreference],
     *,
     held: Mapping[UUID, DatedRating],
+    by_hand: Mapping[UUID, DatedRating],
     liked: Mapping[UUID, DatedRating],
     user_id: str,
     now: datetime,
@@ -169,13 +170,13 @@ def plan_ratings_after_leaving(
     """Give the ratings to store, and one event per change, for songs that left.
 
     ``left`` maps each song to the ratings of the rules whose playlist it left.
-    ``held`` is the strongest rating among the rules that still hold it, and ``liked``
-    what its likes are worth.
+    ``held`` is the strongest rating among the rules that still hold it, ``by_hand``
+    the user's own from before the rule, and ``liked`` what its likes are worth.
 
     Only a rating that such a rule gave changes: not one by hand, and not one that a
-    removed rule gave. It becomes that of ``held``, else that of ``liked``, which also
-    goes before an ``hmm``. Without either, the song loses its rating: the event has no
-    ``new_state``, and there is nothing to store.
+    removed rule gave. It becomes that of ``held``, else ``by_hand``, else ``liked``.
+    An ``hmm`` of ``held`` comes last. Without any, the song loses its rating: the
+    event has no ``new_state``, and there is nothing to store.
     """
     to_set: list[TrackPreference] = []
     events: list[PreferenceEvent] = []
@@ -187,11 +188,14 @@ def plan_ratings_after_leaving(
             or rated.state not in ratings
         ):
             continue
-        rule, like = held.get(track_id), liked.get(track_id)
+        rule = held.get(track_id)
         source: MetadataSource = "playlist_assignment"
         new = rule
-        if like is not None and (rule is None or rule[0] == "hmm"):
-            new, source = like, "service_import"
+        if rule is None or rule[0] == "hmm":
+            if track_id in by_hand:
+                new, source = by_hand[track_id], "manual"
+            elif track_id in liked:
+                new, source = liked[track_id], "service_import"
         if new is not None and new[0] == rated.state and new is rule:
             continue
         state, preferred_at = new or (None, now)

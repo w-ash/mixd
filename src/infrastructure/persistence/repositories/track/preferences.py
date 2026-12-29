@@ -10,7 +10,7 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, literal, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -157,6 +157,28 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         self.session.add_all(db_events)
         await self.session.flush()
         return [await self._event_mapper.to_domain(m) for m in db_events]
+
+    @db_operation("get_last_by_hand")
+    async def get_last_by_hand(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, PreferenceEvent]:
+        """The last change by hand of each track. A cleared rating is one too."""
+        if not track_ids:
+            return {}
+        event = DBTrackPreferenceEvent
+        rows = await self.session.scalars(
+            select(event)
+            .ext(distinct_on(event.track_id))
+            .where(
+                event.user_id == user_id,
+                event.track_id.in_(track_ids),
+                event.source == "manual",
+            )
+            .order_by(event.track_id, event.created_at.desc(), event.id.desc())
+        )
+        return {
+            row.track_id: await self._event_mapper.to_domain(row) for row in rows.all()
+        }
 
     @db_operation("list_by_state")
     async def list_by_state(

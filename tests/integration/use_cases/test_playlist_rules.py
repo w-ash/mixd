@@ -16,6 +16,11 @@ from src.application.runner import execute_use_case
 from src.application.use_cases.apply_playlist_assignments import (
     run_apply_playlist_assignments,
 )
+from src.application.use_cases.set_track_preferences import (
+    PreferenceChange,
+    SetTrackPreferencesCommand,
+    SetTrackPreferencesUseCase,
+)
 from src.domain.entities.playlist import ConnectorPlaylistItem
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.entities.preference import PreferenceState, TrackPreference
@@ -95,33 +100,36 @@ async def _song(identifier: str) -> UUID:
     return await _in_uow(find)
 
 
-async def _rating(identifier: str) -> tuple[str, str] | None:
-    """The song's rating, and who gave it."""
+async def _stored_rating(identifier: str) -> TrackPreference | None:
     song = await _song(identifier)
 
-    async def read(uow: UnitOfWorkProtocol) -> tuple[str, str] | None:
+    async def read(uow: UnitOfWorkProtocol) -> TrackPreference | None:
         found = await uow.get_preference_repository().get_preferences(
             [song], user_id=TEST_USER_ID
         )
-        rating = found.get(song)
-        return (rating.state, rating.source) if rating else None
+        return found.get(song)
 
     return await _in_uow(read)
 
 
-async def _rate_by_hand(identifier: str, state: PreferenceState, at: datetime) -> None:
-    song = await _song(identifier)
-    rating = TrackPreference(
+async def _rating(identifier: str) -> tuple[str, str] | None:
+    """The song's rating, and who gave it."""
+    rating = await _stored_rating(identifier)
+    return (rating.state, rating.source) if rating else None
+
+
+async def _rate_by_hand(
+    identifier: str, state: PreferenceState | None, at: datetime
+) -> None:
+    command = SetTrackPreferencesCommand(
         user_id=TEST_USER_ID,
-        track_id=song,
-        state=state,
+        changes=[PreferenceChange(await _song(identifier), state)],
         source="manual",
         preferred_at=at,
     )
-    await _in_uow(
-        lambda uow: uow.get_preference_repository().set_preferences(
-            [rating], user_id=TEST_USER_ID
-        )
+    _ = await execute_use_case(
+        lambda uow: SetTrackPreferencesUseCase().execute(command, uow),
+        user_id=TEST_USER_ID,
     )
 
 
@@ -291,13 +299,46 @@ async def test_a_song_that_left_gets_what_still_speaks_for_it(new_fm):
     assert await _rating("stays") == STAR
     assert result.preferences_cleared == 3
 
-    song = await _song("liked")
-    ratings = await _in_uow(
-        lambda uow: uow.get_preference_repository().get_preferences(
-            [song], user_id=TEST_USER_ID
-        )
-    )
-    assert ratings[song].preferred_at == liked_at
+    liked = await _stored_rating("liked")
+    assert liked is not None
+    assert liked.preferred_at == liked_at
+
+
+async def test_a_rating_by_hand_comes_back_when_the_song_leaves(new_fm):
+    """The last one from before the rule, unless the user took it off again."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p2", "add_tag", "known")
+    songs = ["back", "cleared", "held"]
+    new_fm.remote.songs["p2"] = songs
+    _ = await _run()
+    rated_at = datetime(2026, 3, 1, tzinfo=UTC)
+    for song in songs:
+        await _rate_by_hand(song, "hmm", rated_at - timedelta(days=9))
+        await _rate_by_hand(song, "yah", rated_at)
+        await _like(song, "spotify", rated_at)
+    await _rate_by_hand("cleared", None, datetime.now(UTC))
+
+    new_fm.remote.songs["p1"] = songs
+    _ = await _run()
+    assert {await _rating(song) for song in songs} == {STAR}
+    _ = await _rule(new_fm, "p3", "set_preference", "yah")
+    new_fm.remote.songs |= {"p1": [], "p3": ["held"]}
+    _ = await _run()
+
+    assert await _rating("back") == ("yah", "manual")
+    back = await _stored_rating("back")
+    assert back is not None
+    assert back.preferred_at == rated_at
+    assert await _rating("cleared") == ("yah", "service_import")
+    assert await _rating("held") == YAH
+
+    # A second time as well: what came back is still the user's own rating.
+    new_fm.remote.songs["p1"] = ["back"]
+    _ = await _run()
+    assert await _rating("back") == STAR
+    new_fm.remote.songs["p1"] = []
+    _ = await _run()
+    assert await _rating("back") == ("yah", "manual")
 
 
 async def test_a_tag_stays_while_another_rule_gives_it(new_fm):
@@ -468,7 +509,7 @@ async def test_without_a_rule_the_service_is_asked_nothing(new_fm):
 
 
 async def test_two_runs_at_once_handle_each_song_once(new_fm):
-    """Two rules made one after the other start two runs."""
+    """Such as one by hand while the schedule runs."""
     _ = await _rule(new_fm, "p1", "set_preference", "star")
     new_fm.remote.songs["p1"] = ["A"]
 

@@ -612,6 +612,7 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     repo.get_preferences.return_value = overrides.pop("get_preferences", {})
     repo.set_preferences.return_value = overrides.pop("set_preferences", None)
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
+    repo.get_last_by_hand.return_value = overrides.pop("get_last_by_hand", {})
     repo.add_events.side_effect = overrides.pop(
         "add_events", lambda events, **kw: list(events)
     )

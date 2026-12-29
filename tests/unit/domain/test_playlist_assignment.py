@@ -106,16 +106,18 @@ class TestPlaylistAssignmentMember:
 
 _NOW = datetime(2026, 12, 28, tzinfo=UTC)
 _LIKED = datetime(2020, 5, 1, tzinfo=UTC)
+_BY_HAND = datetime(2024, 1, 1, tzinfo=UTC)
 _HANDLED = datetime(2025, 1, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
-    ("rated", "left", "held", "liked", "after"),
+    ("rated", "left", "held", "by_hand", "liked", "after"),
     [
         pytest.param(
             ("star", "playlist_assignment"),
             {"star"},
             ("hmm", _HANDLED),
+            None,
             ("yah", _LIKED),
             ("yah", "service_import", _LIKED),
             id="a like goes before hmm",
@@ -123,15 +125,26 @@ _HANDLED = datetime(2025, 1, 1, tzinfo=UTC)
         pytest.param(
             ("star", "playlist_assignment"),
             {"star"},
+            ("hmm", _HANDLED),
+            ("skip", _BY_HAND),
+            ("yah", _LIKED),
+            ("skip", "manual", _BY_HAND),
+            id="the user's own goes before hmm and a like",
+        ),
+        pytest.param(
+            ("star", "playlist_assignment"),
+            {"star"},
             ("nah", _HANDLED),
+            ("yah", _BY_HAND),
             ("yah", _LIKED),
             ("nah", "playlist_assignment", _HANDLED),
-            id="another rule goes before a like",
+            id="another rule goes before the user's own and a like",
         ),
         pytest.param(
             ("star", "playlist_assignment"),
             {"yah"},
             None,
+            ("yah", _BY_HAND),
             None,
             None,
             id="a removed rule gave the star",
@@ -140,6 +153,7 @@ _HANDLED = datetime(2025, 1, 1, tzinfo=UTC)
             ("star", "playlist_assignment"),
             {"star", "yah"},
             ("star", _HANDLED),
+            ("yah", _BY_HAND),
             ("yah", _LIKED),
             None,
             id="another rule gives the same",
@@ -148,13 +162,16 @@ _HANDLED = datetime(2025, 1, 1, tzinfo=UTC)
             ("star", "service_import"),
             {"star"},
             None,
+            ("yah", _BY_HAND),
             None,
             None,
             id="a service gave the star",
         ),
     ],
 )
-def test_the_rating_of_a_song_that_left(rated, left, held, liked, after) -> None:
+def test_the_rating_of_a_song_that_left(
+    rated, left, held, by_hand, liked, after
+) -> None:
     song = uuid7()
     current = TrackPreference(
         user_id="u",
@@ -168,6 +185,7 @@ def test_the_rating_of_a_song_that_left(rated, left, held, liked, after) -> None
         {song: left},
         {song: current},
         held={song: held} if held else {},
+        by_hand={song: by_hand} if by_hand else {},
         liked={song: liked} if liked else {},
         user_id="u",
         now=_NOW,

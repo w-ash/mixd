@@ -177,7 +177,7 @@ Manage stored playlists, connector links, and sync operations.
 **`playlist sync` and `sync-preview` options:** `--direction` `push|pull` (default: the link's own); `sync` also `--confirm` (goes on with a sync that removes many tracks)
 **`playlist browse`, `import`, `refresh`, `assign` and `unassign` options:** `--connector` / `-c` names the service. It is needed only if you connected several that list playlists.
 
-`mixd sync run <service>:playlist_rules` applies the rules, and `mixd sync schedule` runs them by themselves. A rule handles each song once, when it appears in the playlist, so what you change afterwards stays. A song that leaves the playlist loses what the rule gave it.
+`mixd sync run <service>:playlist_rules` applies the rules, and `mixd sync schedule` runs them by themselves. A rule handles each song once, when it appears in the playlist, so what you change afterwards stays. A song that leaves the playlist loses what the rule gave it. A rating that you gave it before comes back.
 
 `pull` brings the service's changes to Mixd, `push` sends Mixd's to the service. A service that only takes new songs, such as Apple Music, has no push.
 
