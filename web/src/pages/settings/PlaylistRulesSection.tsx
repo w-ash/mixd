@@ -14,6 +14,7 @@ import { useRunSyncTargetApiV1SyncTargetsTargetRunPost } from "#/api/generated/s
 import { ConnectorPlaylistPickerDialog } from "#/components/shared/ConnectorPlaylistPickerDialog";
 import { CoverArt } from "#/components/shared/CoverArt";
 import { EmptyState } from "#/components/shared/EmptyState";
+import { LEAVING_RATING } from "#/components/shared/PlaylistRuleDialog";
 import {
   PreferenceBadge,
   type PreferenceState,
@@ -28,7 +29,6 @@ import { IconButton } from "#/components/ui/icon-button";
 import { useServicesWith } from "#/hooks/useConnectors";
 import { useImportOperation } from "#/hooks/useImportOperation";
 import {
-  type PlaylistRule,
   ruleValueName,
   useRemovePlaylistRule,
 } from "#/hooks/useRemovePlaylistRule";
@@ -71,7 +71,7 @@ const PLAYLISTS_SHOWN = 4;
 
 function RuleBlock({ rule }: { rule: Rule }) {
   const [showsAll, setShowsAll] = useState(false);
-  const remove = useRemovePlaylistRule();
+  const { remove, isPending, confirmation } = useRemovePlaylistRule();
   const { type, value, playlists } = rule;
   const songs = playlists.reduce((sum, p) => sum + (p.song_count ?? 0), 0);
   const isLong = playlists.length > PLAYLISTS_SHOWN + 1;
@@ -80,7 +80,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
   const name = ruleValueName({ action_type: type, action_value: value });
 
   const removeFrom = (from: AssignmentSchema[]) =>
-    remove.mutate({
+    remove({
       action_type: type,
       action_value: value,
       playlists: from.map((p) => ({
@@ -89,7 +89,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
         name: p.playlist_name,
         accessible: p.accessible ?? true,
       })),
-    } satisfies PlaylistRule);
+    });
 
   return (
     <section
@@ -119,7 +119,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
           size="sm"
           className="mobile-tap-area -mr-2 text-text-muted"
           aria-label={`Remove the ${name} rule`}
-          disabled={remove.isPending}
+          disabled={isPending}
           onClick={() => removeFrom(playlists)}
         >
           Remove
@@ -164,7 +164,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
                 label={`Remove ${playlist.playlist_name} from the ${name} rule`}
                 size="icon-sm"
                 className="text-text-faint"
-                disabled={remove.isPending}
+                disabled={isPending}
                 onClick={() => removeFrom([playlist])}
               >
                 <X />
@@ -184,6 +184,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
           {showsAll ? "Show fewer" : `Show all ${playlists.length} playlists`}
         </Button>
       )}
+      {confirmation}
     </section>
   );
 }
@@ -323,9 +324,8 @@ export function PlaylistRulesSection({
         <p className="flex gap-2 text-sm text-text-muted">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            A song that leaves a playlist loses what the playlist gave it. To
-            empty a playlist and keep its ratings and tags, remove the rule
-            first.
+            {LEAVING_RATING} Its tag goes, unless another rule gives it too. To
+            empty a playlist and keep what it gave, remove the rule first.
           </span>
         </p>
       </QueryStates>
@@ -337,7 +337,7 @@ export function PlaylistRulesSection({
           connector={picking}
           onOpenChange={(open) => !open && setPicking(null)}
           onRuleCreated={(operation) =>
-            setStarted({ ...started, [picking.name]: operation })
+            operation && setStarted({ ...started, [picking.name]: operation })
           }
         />
       )}

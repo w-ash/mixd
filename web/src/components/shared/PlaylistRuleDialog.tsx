@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "#/components/ui/dialog";
+import { ExplainedButton } from "#/components/ui/explained-button";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { pluralize } from "#/lib/pluralize";
@@ -29,6 +30,10 @@ const GIVES = [
   { value: "add_tag", label: "A tag" },
 ] as const satisfies { value: AssignmentActionType; label: string }[];
 
+/** What becomes of a rating that a rule gave, when its song leaves the playlist. */
+export const LEAVING_RATING =
+  "A song that leaves the playlist loses the rule's rating. It falls back to the rating of another rule, or to Yah if you like it on a service.";
+
 interface PlaylistRuleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -38,8 +43,9 @@ interface PlaylistRuleDialogProps {
     ConnectorPlaylistBrowseSchema,
     "connector_playlist_db_id" | "name" | "current_assignments"
   >[];
-  /** Gets the sync that applies the new rule. */
-  onCreated?: (started: OperationStartedResponse) => void;
+  /** Gets the sync that applies the new rule, or null if a sync runs already and
+   * the next one applies it. */
+  onCreated?: (started: OperationStartedResponse | null) => void;
 }
 
 /** Asks what the songs of the playlists get, and makes the rule. */
@@ -67,6 +73,7 @@ export function PlaylistRuleDialog({
     gives === "set_preference" && rating !== null
       ? playlists.filter((p) => (ratingOf(p) ?? rating) !== rating)
       : [];
+  const isTag = gives === "add_tag";
   const isNew = playlists.some(
     ({ current_assignments }) =>
       !current_assignments.some(
@@ -78,10 +85,13 @@ export function PlaylistRuleDialog({
     mutation: {
       onSuccess: (response) => {
         if (response.status !== 202) return;
+        const { operation } = response.data;
         toasts.success("Rule added", {
-          description: `mixd is ${gives === "add_tag" ? "tagging" : "rating"} the songs now.`,
+          description: operation
+            ? `mixd is ${isTag ? "tagging" : "rating"} the songs now.`
+            : `Your rules are running already. The next run ${isTag ? "tags" : "rates"} these songs.`,
         });
-        onCreated?.(response.data.operation);
+        onCreated?.(operation);
         onOpenChange(false);
       },
       // The toast speaks of the rule, so the lists must be current first.
@@ -93,6 +103,12 @@ export function PlaylistRuleDialog({
     },
   });
 
+  const cantAdd =
+    value === null
+      ? `Choose a ${isTag ? "tag" : "rating"} first.`
+      : isNew
+        ? undefined
+        : `The ${only ? "playlist already has" : "playlists already have"} this rule.`;
   const meaning = PREFERENCES.find((p) => p.value === rating);
 
   return (
@@ -111,6 +127,7 @@ export function PlaylistRuleDialog({
           The songs in {only ? "this playlist" : "these playlists"} get it now,
           and so does each song that you add on {connector.display_name} later.
           What you change in mixd after that stays.
+          {!isTag && " A rule never lowers a rating that a song already has."}
         </DialogDescription>
       </DialogHeader>
 
@@ -122,7 +139,7 @@ export function PlaylistRuleDialog({
           onValueChange={setGives}
           className="flex w-full"
         />
-        {gives === "add_tag" ? (
+        {isTag ? (
           <div className="min-h-24">
             {tag === null ? (
               <TagAutocomplete
@@ -156,6 +173,11 @@ export function PlaylistRuleDialog({
             )}
           </div>
         )}
+        <p className="text-xs text-text-muted">
+          {isTag
+            ? "A song that leaves the playlist loses the tag, unless another rule gives it too."
+            : LEAVING_RATING}
+        </p>
       </div>
 
       <DialogFooter>
@@ -166,7 +188,9 @@ export function PlaylistRuleDialog({
         >
           Cancel
         </Button>
-        <Button
+        <ExplainedButton
+          disabledReason={cantAdd}
+          disabled={create.isPending}
           onClick={() => {
             if (value === null) return;
             create.mutate({
@@ -179,10 +203,9 @@ export function PlaylistRuleDialog({
               },
             });
           }}
-          disabled={create.isPending || value === null || !isNew}
         >
           Add rule
-        </Button>
+        </ExplainedButton>
       </DialogFooter>
     </ResponsiveDialog>
   );

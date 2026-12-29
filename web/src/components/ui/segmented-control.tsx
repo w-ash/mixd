@@ -14,8 +14,11 @@ interface SegmentedControlProps<T extends string> {
   /** Names the group for a screen reader. */
   label: string;
   options: readonly SegmentedOption<T>[];
-  value: T;
+  /** Undefined when no choice is known. */
+  value: T | undefined;
   onValueChange: (value: T) => void;
+  /** Why the choice can't change now. Show it beside the control as well. */
+  disabledReason?: string;
   /** `default` lines up with an input, `sm` with a small button. */
   size?: "sm" | "default";
   className?: string;
@@ -30,6 +33,7 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onValueChange,
+  disabledReason,
   size = "default",
   className,
 }: SegmentedControlProps<T>) {
@@ -37,8 +41,10 @@ export function SegmentedControl<T extends string>({
 
   return (
     <fieldset
+      disabled={disabledReason !== undefined}
+      aria-description={disabledReason}
       className={cn(
-        "inline-flex shrink-0 rounded-md border border-border-muted bg-surface-sunken p-0.5 font-display text-sm font-medium",
+        "inline-flex shrink-0 rounded-md border border-border-muted bg-surface-sunken p-0.5 font-display text-sm font-medium disabled:pointer-events-none disabled:opacity-50",
         size === "sm" ? "h-8" : "h-9",
         className,
       )}

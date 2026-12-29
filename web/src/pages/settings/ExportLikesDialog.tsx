@@ -6,30 +6,37 @@ import type {
 } from "#/api/generated/model";
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { Input } from "#/components/ui/input";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
-
-/** An export that does more than change likes says so, and asks before it starts. */
-export function asksBeforeExport(target: SyncTargetSchema) {
-  return target.kind === "likes_export" && target.note !== null;
-}
+import { SYNC_KIND_COPY } from "#/lib/sync-target";
 
 /** The likes that the next export sends, and the ones it takes back. */
-export function waitingLikes(checkpoint: CheckpointStatusSchema | undefined) {
-  return {
-    toSend: checkpoint?.unsent_count ?? 0,
-    toTakeBack: checkpoint?.to_take_back_count ?? 0,
-  };
+export interface WaitingLikes {
+  toSend: number;
+  toTakeBack: number;
 }
+
+/** What waits for the export, or null if the counts didn't load. */
+export function waitingLikes(
+  checkpoint: CheckpointStatusSchema | undefined,
+): WaitingLikes | null {
+  const { unsent_count: toSend, to_take_back_count: toTakeBack } =
+    checkpoint ?? {};
+  return toSend == null || toTakeBack == null ? null : { toSend, toTakeBack };
+}
+
+export const NOT_COUNTED =
+  "Couldn't count the likes to send and take back. Reload the page to update them.";
 
 const likes = (count: number) =>
   `${formatCount(count)} like${pluralSuffix(count)}`;
 
 /** "312 likes to send, 4 to take back". */
-export function describeWaitingLikes(
-  checkpoint: CheckpointStatusSchema | undefined,
-): string {
-  const { toSend, toTakeBack } = waitingLikes(checkpoint);
+export function describeWaitingLikes({
+  toSend,
+  toTakeBack,
+}: WaitingLikes): string {
   if (toTakeBack === 0) {
     return toSend === 0 ? "No likes to send" : `${likes(toSend)} to send`;
   }
@@ -38,31 +45,40 @@ export function describeWaitingLikes(
     : `${likes(toSend)} to send, ${formatCount(toTakeBack)} to take back`;
 }
 
+/** What an export does at the service, for the question before it starts. */
+export function describeExport({ service, kind, note }: SyncTargetSchema) {
+  const purpose = SYNC_KIND_COPY[kind].describe(getConnectorLabel(service));
+  return note ? `${purpose} ${note}` : purpose;
+}
+
 const FIRST_EXPORT = 100;
 
 /** Says what the export takes back, and asks how many of the waiting likes to send. */
 export function ExportLikesDialog({
   target,
-  checkpoint,
+  waiting,
   open,
   onOpenChange,
   onSend,
 }: {
   target: SyncTargetSchema;
-  checkpoint: CheckpointStatusSchema | undefined;
+  waiting: WaitingLikes;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Gets no limit when there is nothing to send. */
-  onSend: (limit?: number) => void;
+  /** Gets how many likes to send. With 0 the export only takes likes back. */
+  onSend: (limit: number) => void;
 }) {
-  const { toSend, toTakeBack } = waitingLikes(checkpoint);
+  const { toSend, toTakeBack } = waiting;
   const [typed, setTyped] = useState<string | null>(null);
   const field = useId();
+  const hint = useId();
   const value = typed ?? String(Math.min(FIRST_EXPORT, toSend));
-  const limit = Number(value);
-  const sends = toSend > 0;
+  const limit = value === "" ? Number.NaN : Number(value);
+  const least = toTakeBack > 0 ? 0 : 1;
   const isValid =
-    !sends || (Number.isInteger(limit) && limit >= 1 && limit <= toSend);
+    toSend === 0 ||
+    (Number.isInteger(limit) && limit >= least && limit <= toSend);
+  const sends = toSend > 0 && limit !== 0;
 
   const close = (next: boolean) => {
     onOpenChange(next);
@@ -84,16 +100,16 @@ export function ExportLikesDialog({
       open={open}
       onOpenChange={close}
       title={target.label}
-      description={target.note ?? undefined}
+      description={describeExport(target)}
       confirmLabel={actions.charAt(0).toUpperCase() + actions.slice(1)}
       disabled={!isValid}
       onConfirm={() => {
-        onSend(sends ? limit : undefined);
+        onSend(sends ? limit : 0);
         close(false);
       }}
     >
       <p className="font-mono text-sm text-text">
-        {describeWaitingLikes(checkpoint)}
+        {describeWaitingLikes(waiting)}
       </p>
       {toTakeBack > 0 && (
         <p className="mt-1 text-sm text-text-muted">
@@ -102,7 +118,7 @@ export function ExportLikesDialog({
             : "You rated those songs lower since, so their likes go."}
         </p>
       )}
-      {sends && (
+      {toSend > 0 && (
         <>
           <label
             htmlFor={field}
@@ -114,13 +130,19 @@ export function ExportLikesDialog({
             id={field}
             type="number"
             inputMode="numeric"
-            min={1}
+            min={least}
             max={toSend}
             value={value}
             aria-invalid={!isValid}
             onChange={(event) => setTyped(event.target.value)}
+            aria-describedby={least === 0 ? hint : undefined}
             className="h-11 font-mono"
           />
+          {least === 0 && (
+            <p id={hint} className="mt-1 text-xs text-text-muted">
+              0 only takes likes back.
+            </p>
+          )}
         </>
       )}
     </ConfirmationDialog>

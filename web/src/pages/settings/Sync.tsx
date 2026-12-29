@@ -33,9 +33,9 @@ import { pluralSuffix } from "#/lib/pluralize";
 import { IMPORT_MODE_COPY, SYNC_KIND_COPY } from "#/lib/sync-target";
 import { toasts } from "#/lib/toasts";
 import {
-  asksBeforeExport,
   describeWaitingLikes,
   ExportLikesDialog,
+  NOT_COUNTED,
   waitingLikes,
 } from "#/pages/settings/ExportLikesDialog";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
@@ -49,9 +49,12 @@ import { PlaylistRulesSection } from "#/pages/settings/PlaylistRulesSection";
 function SyncTargetCard({
   target,
   checkpoint,
+  isCounting,
 }: {
   target: SyncTargetSchema;
   checkpoint: CheckpointStatusSchema | undefined;
+  /** True until the checkpoints have loaded, or failed to. */
+  isCounting: boolean;
 }) {
   const [mode, setMode] = useState(target.modes[0]);
   const [startAgain, setStartAgain] = useState(false);
@@ -61,8 +64,8 @@ function SyncTargetCard({
   );
   const [isAsking, setIsAsking] = useState(false);
   const copy = SYNC_KIND_COPY[target.kind];
+  const isExport = target.kind === "likes_export";
   const waiting = waitingLikes(checkpoint);
-  const asks = asksBeforeExport(target);
   const start = (limit?: number) =>
     operation.trigger(
       {
@@ -70,7 +73,7 @@ function SyncTargetCard({
         data: {
           ...(mode && { mode }),
           ...(startAgain && { force: true }),
-          ...(limit && { limit }),
+          ...(limit !== undefined && { limit }),
         },
       },
       () => setStartAgain(false),
@@ -86,8 +89,10 @@ function SyncTargetCard({
       runId={operation.runId}
       operationType={`sync:${target.id}`}
       isPending={operation.isPending}
-      onTrigger={() => (asks ? setIsAsking(true) : start())}
-      triggerDisabled={asks && waiting.toSend + waiting.toTakeBack === 0}
+      onTrigger={() => (isExport ? setIsAsking(true) : start())}
+      triggerDisabled={
+        isExport && (!waiting || waiting.toSend + waiting.toTakeBack === 0)
+      }
       triggerLabel={copy.action}
       target={target}
     >
@@ -112,14 +117,16 @@ function SyncTargetCard({
       {target.kind === "likes" && checkpoint && (
         <LikesProgress checkpoint={checkpoint} />
       )}
-      {target.kind === "likes_export" && (
-        <LikesFromField service={target.service} />
-      )}
-      {checkpoint?.unsent_count != null && (
-        <p className="mt-2 font-mono text-xs text-text-muted">
-          {describeWaitingLikes(checkpoint)}
-        </p>
-      )}
+      {isExport && <LikesFromField service={target.service} />}
+      {isExport &&
+        !isCounting &&
+        (waiting ? (
+          <p className="mt-2 font-mono text-xs text-text-muted">
+            {describeWaitingLikes(waiting)}
+          </p>
+        ) : (
+          <p className="mt-2 text-xs text-status-expired">{NOT_COUNTED}</p>
+        ))}
       {target.kind === "likes" && checkpoint && (
         <label
           htmlFor={`start-again-${target.id}`}
@@ -139,10 +146,10 @@ function SyncTargetCard({
       {target.note && (
         <p className="mt-2 text-xs text-text-faint">{target.note}</p>
       )}
-      {asks && (
+      {isExport && waiting && (
         <ExportLikesDialog
           target={target}
-          checkpoint={checkpoint}
+          waiting={waiting}
           open={isAsking}
           onOpenChange={setIsAsking}
           onSend={start}
@@ -300,7 +307,8 @@ function SyncCards({
 }: {
   kinds: readonly SyncKind[];
   targets: SyncTargetSchema[];
-  checkpoints: CheckpointStatusSchema[];
+  /** Undefined while they load. */
+  checkpoints: CheckpointStatusSchema[] | undefined;
   children?: React.ReactNode;
 }) {
   return (
@@ -315,7 +323,8 @@ function SyncCards({
           >
             <SyncTargetCard
               target={target}
-              checkpoint={checkpoints.find((cp) => cp.target === target.id)}
+              checkpoint={checkpoints?.find((cp) => cp.target === target.id)}
+              isCounting={checkpoints === undefined}
             />
           </div>
         ))}
@@ -325,9 +334,14 @@ function SyncCards({
 }
 
 export function Sync() {
-  const { data: checkpointData, isLoadingError: checkpointsFailed } =
-    useGetCheckpointsApiV1ImportsCheckpointsGet();
-  const checkpoints = checkpointData?.status === 200 ? checkpointData.data : [];
+  const {
+    data: checkpointData,
+    isPending: areCheckpointsPending,
+    isLoadingError: checkpointsFailed,
+  } = useGetCheckpointsApiV1ImportsCheckpointsGet();
+  const loadedCheckpoints =
+    checkpointData?.status === 200 ? checkpointData.data : [];
+  const checkpoints = areCheckpointsPending ? undefined : loadedCheckpoints;
   const { data, isPending, isLoadingError, error } =
     useListSyncTargetsApiV1SyncTargetsGet({
       // The route's cache tag also reads `connectors`, so a connect or disconnect
@@ -390,7 +404,10 @@ export function Sync() {
             />
           </section>
 
-          <PlaylistRulesSection targets={targets} checkpoints={checkpoints} />
+          <PlaylistRulesSection
+            targets={targets}
+            checkpoints={loadedCheckpoints}
+          />
 
           <section className="space-y-3">
             <SectionHeader

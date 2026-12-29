@@ -188,6 +188,7 @@ describe("ConnectorPlaylistImportRow", () => {
           connector_playlist_ids: ["db-1"],
           action_type: "add_tag",
           action_value: "mood:chill",
+          only_songs_added_later: true,
         },
       ]),
     );
@@ -218,7 +219,12 @@ describe("ConnectorPlaylistImportRow", () => {
       screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
     );
 
-    // The rule can't be made again, so there is no Undo to offer.
+    // The rule can't be made again, so the user confirms, and gets no Undo.
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "'Chill Vibes' is no longer in your account, so you can't make this rule again.",
+    );
+    expect(deleted).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove rule" }));
     expect(
       await screen.findByText("Removed the mood:chill rule from 'Chill Vibes'"),
     ).toBeInTheDocument();

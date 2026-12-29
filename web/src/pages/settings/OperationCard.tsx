@@ -27,8 +27,10 @@ import { describeMinutes } from "#/lib/schedule";
 import { syncTargetBlock } from "#/lib/sync-target";
 import { cn } from "#/lib/utils";
 import {
-  asksBeforeExport,
+  describeExport,
   describeWaitingLikes,
+  NOT_COUNTED,
+  waitingLikes,
 } from "#/pages/settings/ExportLikesDialog";
 
 /**
@@ -67,17 +69,22 @@ function UserScheduleField({
   const controller = useSyncScheduleController(target.id);
   // What the user asked for, until they confirm it.
   const [asked, setAsked] = useState<{ save: () => void } | null>(null);
-  const guarded = asksBeforeExport(target)
-    ? {
-        ...controller,
-        onSave: (request: ScheduleUpsertRequest) =>
-          setAsked({ save: () => controller.onSave(request) }),
-        onToggle: (enabled: boolean) =>
-          enabled
-            ? setAsked({ save: () => controller.onToggle(true) })
-            : controller.onToggle(false),
-      }
-    : controller;
+  const waiting = waitingLikes(checkpoint);
+  // A schedule that starts changes likes at the service with nobody watching.
+  const guarded =
+    target.kind === "likes_export"
+      ? {
+          ...controller,
+          onSave: (request: ScheduleUpsertRequest) =>
+            controller.schedule
+              ? controller.onSave(request)
+              : setAsked({ save: () => controller.onSave(request) }),
+          onToggle: (enabled: boolean) =>
+            enabled
+              ? setAsked({ save: () => controller.onToggle(true) })
+              : controller.onToggle(false),
+        }
+      : controller;
   return (
     <div className="mt-3 border-t border-border-muted pt-3">
       <p className="mb-2 font-display text-xs text-text-muted">
@@ -88,16 +95,18 @@ function UserScheduleField({
         open={asked !== null}
         onOpenChange={(open) => !open && setAsked(null)}
         title={`Schedule ${target.label}`}
-        description={target.note ?? undefined}
+        description={describeExport(target)}
         confirmLabel="Save schedule"
+        disabled={waiting === null}
         onConfirm={() => {
           asked?.save();
           setAsked(null);
         }}
       >
         <p className="text-sm text-text">
-          {describeWaitingLikes(checkpoint)}. The schedule does all of that,
-          over several runs if there is much, and then follows each change.
+          {waiting
+            ? `Now: ${describeWaitingLikes(waiting)}. The schedule does all that waits, over several runs if there is much, and then follows each change of your ratings.`
+            : NOT_COUNTED}
         </p>
       </ConfirmationDialog>
     </div>

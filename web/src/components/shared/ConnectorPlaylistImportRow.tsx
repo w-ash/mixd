@@ -47,9 +47,9 @@ export function ConnectorPlaylistImportRow({
   onSelectedChange,
   onAddRule,
 }: ConnectorPlaylistImportRowProps) {
-  const remove = useRemovePlaylistRule();
+  const { remove, confirmation } = useRemovePlaylistRule();
   const removeRule = (rule: ActiveAssignmentSchema) =>
-    remove.mutate({
+    remove({
       ...rule,
       playlists: [
         {
@@ -159,6 +159,7 @@ export function ConnectorPlaylistImportRow({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {confirmation}
     </div>
   );
 }

@@ -94,8 +94,9 @@ interface ConnectorPlaylistPickerDialogProps {
    * `rule` — multi-select, then one rule for all of them.
    */
   mode?: "import" | "select" | "rule";
-  /** Gets the sync that applies the new rule, in `rule` mode. */
-  onRuleCreated?: (started: OperationStartedResponse) => void;
+  /** Gets the sync that applies the new rule, in `rule` mode. Null if the next
+   * run applies it. */
+  onRuleCreated?: (started: OperationStartedResponse | null) => void;
   /** List only the playlists that can take new songs. */
   onlyAddable?: boolean;
 }

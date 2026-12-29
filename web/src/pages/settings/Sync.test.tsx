@@ -91,12 +91,14 @@ const checkpoints: CheckpointStatusSchema[] = [
     has_previous_sync: false,
     last_sync_timestamp: null,
     unsent_count: 1250,
+    to_take_back_count: 0,
   },
   {
     target: "apple:likes_export",
     has_previous_sync: false,
     last_sync_timestamp: null,
     unsent_count: 11570,
+    to_take_back_count: 0,
   },
 ];
 
@@ -161,6 +163,24 @@ function renderSync(...targets: SyncTargetSchema[]) {
   renderWithProviders(<Sync />);
   return started;
 }
+
+/** What waits for an export of likes: how many to send, and to take back. */
+const waiting = (
+  target: SyncTargetSchema,
+  unsent_count: number | null,
+  to_take_back_count: number | null = 0,
+) =>
+  http.get("*/api/v1/imports/checkpoints", () =>
+    HttpResponse.json([
+      {
+        target: target.id,
+        has_previous_sync: true,
+        last_sync_timestamp: null,
+        unsent_count,
+        to_take_back_count,
+      },
+    ]),
+  );
 
 async function findCard(title: string) {
   return (await screen.findByText(title)).closest(
@@ -272,18 +292,7 @@ describe("sync cards", () => {
   it("claims no more than that there is nothing to send", async () => {
     // Some likes can never get there, so "every like is there" can be untrue.
     renderSync(LIKES_EXPORT);
-    server.use(
-      http.get("*/api/v1/imports/checkpoints", () =>
-        HttpResponse.json([
-          {
-            target: "lastfm:likes_export",
-            has_previous_sync: true,
-            last_sync_timestamp: "2026-12-02T10:00:00Z",
-            unsent_count: 0,
-          },
-        ]),
-      ),
-    );
+    server.use(waiting(LIKES_EXPORT, 0));
 
     const card = await findCard("Likes to Last.fm");
     expect(
@@ -324,21 +333,9 @@ describe("sync cards", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  const heartsWaiting = (unsent_count: number) =>
-    http.get("*/api/v1/imports/checkpoints", () =>
-      HttpResponse.json([
-        {
-          target: "apple:likes_export",
-          has_previous_sync: true,
-          last_sync_timestamp: null,
-          unsent_count,
-        },
-      ]),
-    );
-
   it("has nothing to export when no like waits", async () => {
     renderSync(HEARTS_EXPORT);
-    server.use(heartsWaiting(0));
+    server.use(waiting(HEARTS_EXPORT, 0));
 
     const card = await findCard("Likes to Apple Music");
     await within(card).findByText("No likes to send");
@@ -349,19 +346,7 @@ describe("sync cards", () => {
 
   it("takes likes back when there is none to send", async () => {
     const started = renderSync(HEARTS_EXPORT);
-    server.use(
-      http.get("*/api/v1/imports/checkpoints", () =>
-        HttpResponse.json([
-          {
-            target: "apple:likes_export",
-            has_previous_sync: true,
-            last_sync_timestamp: null,
-            unsent_count: 0,
-            to_take_back_count: 3,
-          },
-        ]),
-      ),
-    );
+    server.use(waiting(HEARTS_EXPORT, 0, 3));
     const card = await findCard("Likes to Apple Music");
     expect(
       await within(card).findByText("3 likes to take back"),
@@ -379,25 +364,15 @@ describe("sync cards", () => {
     );
 
     await waitFor(() =>
-      expect(started).toEqual([{ target: "apple:likes_export", body: {} }]),
+      expect(started).toEqual([
+        { target: "apple:likes_export", body: { limit: 0 } },
+      ]),
     );
   });
 
   it("says how many likes an export sends and how many it takes back", async () => {
     renderSync(HEARTS_EXPORT);
-    server.use(
-      http.get("*/api/v1/imports/checkpoints", () =>
-        HttpResponse.json([
-          {
-            target: "apple:likes_export",
-            has_previous_sync: true,
-            last_sync_timestamp: null,
-            unsent_count: 312,
-            to_take_back_count: 4,
-          },
-        ]),
-      ),
-    );
+    server.use(waiting(HEARTS_EXPORT, 312, 4));
     const card = await findCard("Likes to Apple Music");
     await within(card).findByText("312 likes to send, 4 to take back");
     await userEvent.click(
@@ -412,6 +387,70 @@ describe("sync cards", () => {
       }),
     ).toBeEnabled();
   });
+
+  it("only takes likes back when the user sends 0", async () => {
+    const started = renderSync(LIKES_EXPORT);
+    server.use(waiting(LIKES_EXPORT, 312, 4));
+    const card = await findCard("Likes to Last.fm");
+    await within(card).findByText("312 likes to send, 4 to take back");
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Update likes" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByLabelText("How many to send now");
+    expect(field).toHaveAccessibleDescription(/0 only takes likes back/);
+    await userEvent.clear(field);
+    expect(
+      within(dialog).getByRole("button", { name: "Send likes, take back 4" }),
+    ).toBeDisabled();
+    await userEvent.type(field, "0");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Take back 4 likes" }),
+    );
+
+    await waitFor(() =>
+      expect(started).toEqual([
+        { target: "lastfm:likes_export", body: { limit: 0 } },
+      ]),
+    );
+  });
+
+  it.each([
+    ["doesn't load", () => HttpResponse.error()],
+    ["has no counts", () => HttpResponse.json([])],
+  ])(
+    "sends no likes when the sync history %s, and says why",
+    async (_, answer) => {
+      const started = renderSync(LIKES_EXPORT);
+      server.use(
+        http.get("*/api/v1/imports/checkpoints", answer),
+        http.get("*/api/v1/sync/schedules/:target", () =>
+          HttpResponse.json({}, { status: 404 }),
+        ),
+      );
+
+      const card = await findCard("Likes to Last.fm");
+      expect(
+        await within(card).findByText(
+          "Couldn't count the likes to send and take back. Reload the page to update them.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(card).getByRole("button", { name: "Update likes" }),
+      ).toBeDisabled();
+
+      await userEvent.click(
+        await within(card).findByRole("button", { name: "Schedule" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Couldn't count the likes");
+      expect(
+        within(dialog).getByRole("button", { name: "Save schedule" }),
+      ).toBeDisabled();
+      expect(started).toEqual([]);
+    },
+  );
 
   it("saves from which rating a service gets likes, for that service only", async () => {
     const saved: unknown[] = [];
@@ -449,7 +488,7 @@ describe("sync cards", () => {
 
   it("offers no more likes than wait", async () => {
     renderSync(HEARTS_EXPORT);
-    server.use(heartsWaiting(7));
+    server.use(waiting(HEARTS_EXPORT, 7));
     const card = await findCard("Likes to Apple Music");
     const button = within(card).getByRole("button", { name: "Update likes" });
     await waitFor(() => expect(button).toBeEnabled());
@@ -465,17 +504,74 @@ describe("sync cards", () => {
     ).toBeDisabled();
   });
 
-  it("starts an export that only sends likes with one click", async () => {
+  it("asks before every export, also one without a note", async () => {
     const started = renderSync(LIKES_EXPORT);
     const card = await findCard("Likes to Last.fm");
+    await within(card).findByText("1,250 likes to send");
 
     await userEvent.click(
       within(card).getByRole("button", { name: "Update likes" }),
     );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("1,250 likes to send");
+    expect(started).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Send 100 likes" }),
+    );
 
     await waitFor(() =>
-      expect(started).toEqual([{ target: "lastfm:likes_export", body: {} }]),
+      expect(started).toEqual([
+        { target: "lastfm:likes_export", body: { limit: 100 } },
+      ]),
     );
+  });
+
+  it("says why the choice of ratings can't change when it doesn't load", async () => {
+    server.use(http.get("*/api/v1/settings", () => HttpResponse.error()));
+    renderSync(LIKES_EXPORT);
+
+    const card = await findCard("Likes to Last.fm");
+    expect(
+      await within(card).findByText(
+        "Couldn't load from which rating songs get a like. Reload the page to change it.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("radio", { name: "Star only" }),
+    ).toBeDisabled();
+  });
+
+  it("asks nothing when the user moves a schedule that runs already", async () => {
+    const saved: unknown[] = [];
+    renderSync(LIKES_EXPORT);
+    server.use(
+      http.get("*/api/v1/sync/schedules/:target", () =>
+        HttpResponse.json({
+          id: "s-1",
+          schedule_type: "daily",
+          hour: 7,
+          minute: 0,
+          day_of_week: null,
+          timezone: "UTC",
+          status: "enabled",
+          next_run_at: "2026-12-29T07:00:00Z",
+        }),
+      ),
+      http.put("*/api/v1/sync/schedules/:target", async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({});
+      }),
+    );
+    const card = await findCard("Likes to Last.fm");
+    await userEvent.click(
+      await within(card).findByRole("button", { name: "Edit schedule" }),
+    );
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Update schedule" }),
+    );
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("says what a schedule of such an export does before it saves it", async () => {
@@ -500,7 +596,7 @@ describe("sync cards", () => {
     expect(dialog).toHaveTextContent(
       "Apple Music also adds each song to your library.",
     );
-    expect(dialog).toHaveTextContent("11,570 likes to send");
+    expect(dialog).toHaveTextContent("Now: 11,570 likes to send.");
     expect(saved).toEqual([]);
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Save schedule" }),
