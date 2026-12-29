@@ -82,7 +82,7 @@ export function filtersToWorkflowDef(
       id: "filter_tags",
       type: "filter.by_tag",
       config: {
-        tags,
+        tags: tags.join(","),
         match_mode: state.tagMode === "or" ? "any" : "all",
       },
       upstream: ["enrich_tags"],

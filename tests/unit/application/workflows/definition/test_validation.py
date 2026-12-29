@@ -4,6 +4,9 @@ Tests structural validation (required config, upstream references, node types)
 and DAG ordering with cycle detection.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from src.application.workflows.definition.validation import (
@@ -20,7 +23,11 @@ from src.application.workflows.definition.validation import (
 import src.application.workflows.nodes.catalog as _catalog
 from src.application.workflows.nodes.config_fields import get_node_config_fields
 from src.domain.entities.shared import JsonValue
-from src.domain.entities.workflow import WorkflowDef, WorkflowTaskDef
+from src.domain.entities.workflow import (
+    WorkflowDef,
+    WorkflowTaskDef,
+    parse_workflow_def,
+)
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors.discovery import discover_connectors
 from tests.fixtures.service_playlists import (
@@ -745,3 +752,13 @@ class TestValidatorParity:
             "tasks", validate_workflow_def_detailed(self._duplicate_ids())
         )
         assert all("Cycle detected" not in h["message"] for h in hits)
+
+
+def test_a_filter_saved_in_the_web_app_is_a_valid_workflow():
+    """``filters-to-workflow.test.ts`` writes this file's definition."""
+    web = Path(__file__).parents[5] / "web/src/lib"
+    saved = (web / "__fixtures__/saved-filter-workflow.json").read_text()
+
+    definition = parse_workflow_def(json.loads(saved))
+
+    assert validate_workflow_def_detailed(definition) == []

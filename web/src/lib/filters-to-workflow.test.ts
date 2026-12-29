@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowDefSchemaInput } from "#/api/generated/model/workflowDefSchemaInput";
 import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model/workflowTaskDefSchemaInput";
+import savedFilter from "./__fixtures__/saved-filter-workflow.json";
 import {
   filtersToWorkflowDef,
   summarizeFilters,
@@ -41,6 +42,16 @@ describe("toWorkflowId", () => {
 });
 
 describe("filtersToWorkflowDef", () => {
+  // test_validation.py puts the same file through the server's validation.
+  it("writes what the server accepts", () => {
+    expect(
+      filtersToWorkflowDef(
+        { preference: "star", tags: ["mood:late"] },
+        { name: "Late Stars", service: "apple" },
+      ),
+    ).toEqual(savedFilter);
+  });
+
   it("preference-only → source.preferred_tracks + limit + destination", () => {
     const wf = filtersToWorkflowDef(
       { preference: "star" },
@@ -119,7 +130,7 @@ describe("filtersToWorkflowDef", () => {
 
     const filter = findTask(wf, "filter.by_tag");
     expect(filter.config).toMatchObject({
-      tags: ["mood:chill"],
+      tags: "mood:chill",
       match_mode: "all",
     });
     expect(filter.upstream).toEqual(["enrich_tags"]);
@@ -131,6 +142,7 @@ describe("filtersToWorkflowDef", () => {
       { name: "Mellow" },
     );
     expect(findTask(wf, "filter.by_tag").config).toMatchObject({
+      tags: "mood:chill,mood:melancholy",
       match_mode: "any",
     });
   });
