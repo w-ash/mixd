@@ -30,10 +30,8 @@ class TestGetDashboardStatsUseCase:
                 total_tracks=150,
                 total_plays=4200,
                 total_playlists=7,
-                total_liked=85,
                 total_favorite_artists=9,
                 tracks_by_connector={"spotify": 120, "lastfm": 90},
-                liked_by_connector={"spotify": 42, "lastfm": 30},
                 plays_by_connector={"spotify": 3000, "lastfm": 1200},
                 playlists_by_connector={"spotify": 5, "lastfm": 2},
                 preference_counts={"star": 10, "yah": 20, "hmm": 5, "nah": 3},
@@ -47,9 +45,7 @@ class TestGetDashboardStatsUseCase:
         assert result.total_tracks == 150
         assert result.total_plays == 4200
         assert result.total_playlists == 7
-        assert result.total_liked == 85
         assert result.tracks_by_connector == {"spotify": 120, "lastfm": 90}
-        assert result.liked_by_connector == {"spotify": 42, "lastfm": 30}
         assert result.plays_by_connector == {"spotify": 3000, "lastfm": 1200}
         assert result.playlists_by_connector == {"spotify": 5, "lastfm": 2}
         assert result.total_favorite_artists == 9

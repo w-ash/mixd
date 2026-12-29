@@ -4,7 +4,7 @@ A connector that lists, takes and checks likes stands in for Apple Music and Tid
 Spotify's import and Last.fm's export run over their real connectors.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from unittest.mock import MagicMock
@@ -21,11 +21,7 @@ from src.application.use_cases.enrich_tracks import (
 from src.application.use_cases.export_likes import (
     ExportLikesCommand,
     ExportLikesUseCase,
-    count_likes_to_send,
-)
-from src.application.use_cases.get_liked_tracks import (
-    GetLikedTracksCommand,
-    GetLikedTracksUseCase,
+    count_exports,
 )
 from src.application.use_cases.import_likes import (
     ImportLikesCommand,
@@ -36,17 +32,18 @@ from src.application.use_cases.match_and_identify_tracks import (
     MatchAndIdentifyTracksResult,
     MatchAndIdentifyTracksUseCase,
 )
-from src.application.use_cases.sync_preferences_from_likes import (
-    SyncPreferencesFromLikesCommand,
-    SyncPreferencesFromLikesUseCase,
-)
 from src.application.use_cases.unreject_mapping_candidate import (
     UnrejectMappingCandidateCommand,
     UnrejectMappingCandidateUseCase,
 )
+from src.application.use_cases.user_settings import (
+    PatchUserSettingsCommand,
+    PatchUserSettingsUseCase,
+)
 from src.application.workflows.nodes.enricher import make_liked_status_enricher
 from src.domain.entities import OperationResult, Track, TrackList
 from src.domain.entities.likes import LikedSong
+from src.domain.entities.preference import PreferenceState, TrackPreference
 from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorQuotaExhaustedError,
@@ -54,6 +51,7 @@ from src.domain.exceptions import (
 )
 from src.domain.matching.content_digest import service_side
 from src.domain.repositories.resolution import RejectionCandidate
+from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.apple.inward_resolver import AppleMusicInwardResolver
@@ -62,6 +60,7 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackArtist,
     DBTrackLike,
+    DBTrackPreference,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.resolution import (
@@ -69,6 +68,7 @@ from src.infrastructure.persistence.repositories.resolution import (
 )
 from tests.fixtures import make_connector_track, make_track
 from tests.fixtures.connector_transport import FakeTokenStorage
+from tests.fixtures.ratings import rate_by_hand
 from tests.fixtures.service_likes import (
     SERVICE_LIKES,
     FakeLikesService,
@@ -119,10 +119,10 @@ async def _export(
     )
 
 
-async def _like_here(
+async def _star_here(
     session: AsyncSession, *titles: str, with_isrc: bool = True
 ) -> None:
-    """Songs that the user liked in mixd long ago."""
+    """Songs that the user rated Star long ago, and has on no service."""
     uow = get_unit_of_work(session)
     songs = await uow.get_track_repository().save_tracks([
         make_track(
@@ -133,8 +133,16 @@ async def _like_here(
         )
         for title in titles
     ])
-    await uow.get_like_repository().save_track_likes_batch(
-        [(song.id, "mixd", LONG_AGO) for song in songs], user_id=TEST_USER_ID
+    await _star(uow, songs)
+
+
+async def _star(uow: UnitOfWorkProtocol, songs: Sequence[Track]) -> None:
+    await uow.get_preference_repository().set_preferences(
+        [
+            TrackPreference(TEST_USER_ID, song.id, "star", "manual", LONG_AGO)
+            for song in songs
+        ],
+        user_id=TEST_USER_ID,
     )
 
 
@@ -156,7 +164,7 @@ async def test_an_export_after_an_import_sends_only_what_did_not_come_from_there
     db_session: AsyncSession, new_fm: Install
 ):
     service = new_fm()
-    await _like_here(db_session, "Older 1", "Older 2")
+    await _star_here(db_session, "Older 1", "Older 2")
     service.like("From there", LONG_AGO)
 
     await _import(db_session)
@@ -174,7 +182,7 @@ async def test_a_like_that_failed_is_sent_again_and_the_rest_is_not(
     db_session: AsyncSession, new_fm: Install
 ):
     service = new_fm()
-    await _like_here(db_session, "Refused", "Taken")
+    await _star_here(db_session, "Refused", "Taken")
     service.refuses = frozenset({"Refused"})
     await _export(db_session)
     service.refuses = frozenset()
@@ -194,12 +202,12 @@ async def test_a_like_behind_200_that_mixd_sent_is_found(
     await _import(db_session)
 
     service.like("The user's own", datetime.now(UTC))
-    await _like_here(db_session, *(f"Sent {number}" for number in range(200)))
+    await _star_here(db_session, *(f"Sent {number}" for number in range(200)))
     await _export(db_session)
     service.asked.clear()
     await _import(db_session)
 
-    assert "The user's own" in await _liked_on(db_session, "mixd")
+    assert "The user's own" in await _liked_on(db_session, "newfm")
     # The four pages that mixd filled, and the one where the old likes begin.
     assert service.asked == ["likes"] * 5
 
@@ -220,7 +228,7 @@ async def test_a_list_that_cant_say_where_to_stop_is_read_to_the_end(
 
     await _import(db_session)
 
-    assert await _liked_on(db_session, "mixd") == {"One", "Two", "Three"}
+    assert await _liked_on(db_session, "newfm") == {"One", "Two", "Three"}
 
 
 async def test_a_limit_ends_the_import_after_its_page_and_the_next_one_goes_on(
@@ -235,10 +243,10 @@ async def test_a_limit_ends_the_import_after_its_page_and_the_next_one_goes_on(
     assert service.asked == ["likes"]
 
     await _import(db_session, max_imports=10)
-    assert len(await _liked_on(db_session, "mixd")) == 15
+    assert len(await _liked_on(db_session, "newfm")) == 15
 
     await _import(db_session)
-    assert len(await _liked_on(db_session, "mixd")) == 20
+    assert len(await _liked_on(db_session, "newfm")) == 20
 
 
 async def test_a_forced_import_reads_the_whole_list_again(
@@ -251,10 +259,10 @@ async def test_a_forced_import_reads_the_whole_list_again(
     service.likes.append(LikedSong(make_connector_track("late", "newfm"), LONG_AGO))
 
     await _import(db_session)
-    assert "Song late" not in await _liked_on(db_session, "mixd")
+    assert "Song late" not in await _liked_on(db_session, "newfm")
     await _import(db_session, force=True)
 
-    assert "Song late" in await _liked_on(db_session, "mixd")
+    assert "Song late" in await _liked_on(db_session, "newfm")
 
 
 @pytest.mark.parametrize("account_id", ["first", "second"])
@@ -276,24 +284,23 @@ async def test_an_account_is_read_from_its_first_like(
 
     await _import(db_session)
 
-    is_read = "Song old" in await _liked_on(db_session, "mixd")
+    is_read = "Song old" in await _liked_on(db_session, "newfm")
     assert is_read is (account_id == "second")
 
 
 async def test_a_like_that_is_here_keeps_its_date(
     db_session: AsyncSession, new_fm: Install
 ):
-    """Otherwise an old like becomes the latest one, when a second service has it."""
+    """Otherwise an old like becomes the latest one."""
     service = new_fm()
-    await _like_here(db_session, "Creep")
+    service.like("Creep", LONG_AGO)
+    await _import(db_session)
+    service.likes.clear()
     service.like("Creep", LONG_AGO + timedelta(days=900))
 
-    await _import(db_session)
+    await _import(db_session, force=True)
 
-    assert await _likes(db_session) == {
-        ("Creep", "newfm", LONG_AGO + timedelta(days=900)),
-        ("Creep", "mixd", LONG_AGO),
-    }
+    assert await _likes(db_session) == {("Creep", "newfm", LONG_AGO)}
 
 
 @pytest.fixture
@@ -315,9 +322,7 @@ async def test_spotifys_likes_come_in_once(
 ):
     remote.liked = {"Lucky": LONG_AGO + timedelta(days=1), "Creep": LONG_AGO}
     expected = {
-        (title, place, liked_at)
-        for title, liked_at in remote.liked.items()
-        for place in ("spotify", "mixd")
+        (title, "spotify", liked_at) for title, liked_at in remote.liked.items()
     }
 
     first = await _import(db_session, "spotify")
@@ -339,28 +344,31 @@ def apple(monkeypatch: pytest.MonkeyPatch, remote: RemoteLikes) -> RemoteLikes:
     return apple
 
 
-async def test_a_heart_becomes_a_like_here_and_a_love_on_lastfm(
+async def test_a_heart_becomes_a_yah_and_a_love_where_the_user_wants_one(
     db_session: AsyncSession, apple: RemoteLikes, remote: RemoteLikes
 ):
     apple.liked = {"Lucky": LONG_AGO}
 
+    await _import(db_session, "apple")
+    await _export(db_session, "lastfm")
+    assert await _ratings(db_session) == {"Lucky": "yah"}
+    assert remote.liked == {}
+
+    await PatchUserSettingsUseCase().execute(
+        PatchUserSettingsCommand(TEST_USER_ID, {"likes_from": {"lastfm": "yah"}}),
+        get_unit_of_work(db_session),
+    )
     for _ in range(2):
         await _import(db_session, "apple")
         await _export(db_session, "lastfm")
         await _export(db_session, "apple")
-    await SyncPreferencesFromLikesUseCase().execute(
-        SyncPreferencesFromLikesCommand(user_id=TEST_USER_ID),
-        get_unit_of_work(db_session),
-    )
 
     assert {(title, place) for title, place, _ in await _likes(db_session)} == {
         ("Lucky", "apple"),
-        ("Lucky", "mixd"),
         ("Lucky", "lastfm"),
     }
     assert [*remote.liked] == ["Lucky"]
-    rated = await db_session.execute(text("SELECT state FROM track_preferences"))
-    assert rated.scalars().all() == ["yah"]
+    assert apple.writes == []
 
 
 async def test_a_heart_belongs_to_the_song_that_was_played(
@@ -390,7 +398,7 @@ async def test_a_like_from_here_gets_a_heart_unless_the_user_dislikes_the_song(
 ):
     apple.has = frozenset({"Lucky", "Creep"})
     apple.disliked = {"Creep"}
-    await _like_here(db_session, "Lucky", "Creep", "Not on Apple Music")
+    await _star_here(db_session, "Lucky", "Creep", "Not on Apple Music")
 
     result = await _export(db_session, "apple")
 
@@ -398,13 +406,13 @@ async def test_a_like_from_here_gets_a_heart_unless_the_user_dislikes_the_song(
     assert result.summary_metrics.get("exported") == 1
     assert result.summary_metrics.get("unsendable") == 2
     assert not result.is_failure
-    # Dated by the like here, also in the rating that follows from it.
+    # Dated by the rating.
     assert ("Lucky", "apple", LONG_AGO) in await _likes(db_session)
     assert await _liked_on(db_session, "apple") == {"Lucky"}
 
 
 async def test_likes_go_to_lastfm_once(db_session: AsyncSession, remote: RemoteLikes):
-    await _like_here(db_session, "Lucky", "Creep")
+    await _star_here(db_session, "Lucky", "Creep")
 
     await _export(db_session, "lastfm")
     assert set(remote.liked) == {"Lucky", "Creep"}
@@ -424,9 +432,7 @@ async def test_a_song_without_an_artist_is_not_sent_by_name(
     nameless = await uow.get_track_repository().save_track(
         make_track(title="Creep", artist="Unknown", connector_track_identifiers={})
     )
-    await uow.get_like_repository().save_track_likes_batch(
-        [(nameless.id, "mixd", None)], user_id=TEST_USER_ID
-    )
+    await _star(uow, [nameless])
 
     result = await _export(db_session, "lastfm")
 
@@ -451,10 +457,11 @@ async def test_a_like_that_was_taken_back_there_is_not_sent_again(
     assert await _liked_on(db_session, "newfm") == {"Taken back"}
 
 
-async def test_a_like_that_was_taken_back_where_mixd_only_reads_is_gone(
-    db_session: AsyncSession, remote: RemoteLikes
+@pytest.mark.parametrize("rated_again", [None, "star"])
+async def test_a_like_that_the_user_took_back_on_spotify_never_returns(
+    db_session: AsyncSession, remote: RemoteLikes, rated_again: PreferenceState | None
 ):
-    """Nothing sends it there again, so the user's own no is all that counts."""
+    """The song is still a Yah here, and a Star is no wish to like it there again."""
     remote.liked = {"Kept": LONG_AGO, "Taken back": LONG_AGO}
     await _import(db_session, "spotify")
     del remote.liked["Taken back"]
@@ -462,23 +469,23 @@ async def test_a_like_that_was_taken_back_where_mixd_only_reads_is_gone(
     marked = await _workflow_checks(
         db_session, SERVICE_LIKES["spotify"](remote), "spotify"
     )
+    if rated_again:
+        await rate_by_hand(db_session, "Taken back", rated_again)
+    await _export(db_session, "spotify")
 
     assert marked == {"Kept": True, "Taken back": False}
-    source = await GetLikedTracksUseCase().execute(
-        GetLikedTracksCommand(user_id=TEST_USER_ID, connector_filter="spotify"),
-        get_unit_of_work(db_session),
-    )
-    assert [song.title for song in source.tracklist.tracks] == ["Kept"]
-    await SyncPreferencesFromLikesUseCase().execute(
-        SyncPreferencesFromLikesCommand(user_id=TEST_USER_ID),
-        get_unit_of_work(db_session),
-    )
-    rated = await db_session.scalars(
+    assert remote.writes == []
+    assert [*remote.liked] == ["Kept"]
+
+
+async def _ratings(session: AsyncSession) -> dict[str, str]:
+    rows = await session.execute(
         text(
-            "SELECT t.title FROM track_preferences p JOIN tracks t ON t.id = p.track_id"
+            "SELECT t.title, p.state FROM track_preferences p"
+            " JOIN tracks t ON t.id = p.track_id"
         )
     )
-    assert rated.all() == ["Kept"]
+    return dict(rows.tuples().all())
 
 
 async def _library(session: AsyncSession) -> TrackList:
@@ -548,6 +555,7 @@ async def _delete(session: AsyncSession, song: Track) -> None:
     """What happens to the song that loses a merge."""
     for model, column in (
         (DBTrackLike, DBTrackLike.track_id),
+        (DBTrackPreference, DBTrackPreference.track_id),
         (DBTrackArtist, DBTrackArtist.track_id),
         (DBTrack, DBTrack.id),
     ):
@@ -555,10 +563,10 @@ async def _delete(session: AsyncSession, song: Track) -> None:
 
 
 async def _to_send(session: AsyncSession, service: str = "newfm") -> int:
-    counts = await count_likes_to_send(
+    to_send, _ = await count_exports(
         [service], get_unit_of_work(session), user_id=TEST_USER_ID
     )
-    return counts[service]
+    return to_send[service]
 
 
 class TestAServiceThatWantsItsOwnId:
@@ -569,7 +577,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         service = new_fm(by_id=True)
         service.lacks = frozenset({"Not there"})
-        await _like_here(db_session, "Not there", "There")
+        await _star_here(db_session, "Not there", "There")
         assert await _to_send(db_session) == 2
 
         first = await _export(db_session)
@@ -605,7 +613,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         service = new_fm(by_id=True)
         service.lacks = frozenset({"Not there"})
-        await _like_here(db_session, "Not there")
+        await _star_here(db_session, "Not there")
         await _workflow_looks_up(db_session, service)
         service.looked_for.clear()
 
@@ -618,7 +626,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         service = new_fm(by_id=True)
         service.refuses = frozenset({"Refused"})
-        await _like_here(db_session, "Refused")
+        await _star_here(db_session, "Refused")
         await _export(db_session)
         service.looked_for.clear()
 
@@ -632,7 +640,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         service = new_fm(by_id=True)
         service.search_error = RuntimeError("New FM is down")
-        await _like_here(db_session, "Song")
+        await _star_here(db_session, "Song")
 
         result = await _export(db_session)
 
@@ -652,7 +660,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         service = new_fm(by_id=True)
         service.search_error = ConnectorAuthRequiredError("newfm", label="New FM")
-        await _like_here(db_session, "Song")
+        await _star_here(db_session, "Song")
 
         with pytest.raises(ConnectorAuthRequiredError, match="Reconnect"):
             await _export(db_session)
@@ -666,7 +674,7 @@ class TestAServiceThatWantsItsOwnId:
         self, db_session: AsyncSession, new_fm: Install, it_has_the_song: bool
     ):
         service = new_fm(by_id=True)
-        await _like_here(db_session, "Gone", "Found", "Missing")
+        await _star_here(db_session, "Gone", "Found", "Missing")
         service.lacks = frozenset(
             {"Missing"} if it_has_the_song else {"Missing", "Gone"}
         )
@@ -688,9 +696,9 @@ class TestAServiceThatWantsItsOwnId:
     ):
         """Else the next export would like it again, also when the user took it back."""
         service = new_fm(by_id=True)
-        await _like_here(db_session, "Known")
+        await _star_here(db_session, "Known")
         await _workflow_looks_up(db_session, service)
-        await _like_here(db_session, "Gone")
+        await _star_here(db_session, "Gone")
         service.lacks = frozenset({"Gone"})
         service.on_search = partial(_delete, db_session)
 
@@ -713,19 +721,19 @@ class TestAServiceThatWantsItsOwnId:
 
         monkeypatch.setattr(ResolutionNegativeRepository, "upsert_not_on_service", fail)
         service = new_fm(by_id=True)
-        await _like_here(db_session, "Song")
+        await _star_here(db_session, "Song")
 
         result = await _workflow_looks_up(db_session, service)
 
         assert "division by zero" in result.errors[0]
-        assert await _liked_on(db_session, "mixd") == {"Song"}
+        assert await _ratings(db_session) == {"Song": "star"}
 
     async def _until_the_quota_is_gone(
         self, session: AsyncSession, service: FakeLikesService, allowed: int
     ) -> None:
         titles = [f"Song {number:02d}" for number in range(20)]
         service.lacks = frozenset({"Song 03"})
-        await _like_here(session, *titles)
+        await _star_here(session, *titles)
 
         async def count(_: Track) -> None:
             if len(service.looked_for) > allowed:
@@ -807,7 +815,7 @@ class TestAServiceThatWantsItsOwnId:
         """The answer was about what mixd knew then."""
         service = new_fm(by_id=True)
         service.lacks = frozenset({"Song"})
-        await _like_here(db_session, "Song")
+        await _star_here(db_session, "Song")
         await _export(db_session)
         assert await _to_send(db_session) == 0
         service.lacks = frozenset()
@@ -825,7 +833,7 @@ class TestAServiceThatWantsItsOwnId:
         self, db_session: AsyncSession, new_fm: Install
     ):
         service = new_fm(by_id=True)
-        await _like_here(db_session, "Song", with_isrc=False)
+        await _star_here(db_session, "Song", with_isrc=False)
         assert await _to_send(db_session) == 0
 
         result = await _export(db_session)
@@ -847,7 +855,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         """The command says that it is a candidate again."""
         service = new_fm(by_id=True)
-        await _like_here(db_session, "Song")
+        await _star_here(db_session, "Song")
         [song] = (await _library(db_session)).tracks
         uow = get_unit_of_work(db_session)
         recorder = uow.get_resolution_recorder()
@@ -885,7 +893,7 @@ class TestAServiceThatWantsItsOwnId:
         service = new_fm(by_id=True)
         titles = [f"Song {number}" for number in range(60)]
         service.lacks = frozenset(titles)
-        await _like_here(db_session, *titles)
+        await _star_here(db_session, *titles)
 
         await _export(db_session, limit=1)
 
@@ -896,7 +904,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         """It is asked for once, and no like goes over the limit."""
         service = new_fm(by_id=True)
-        await _like_here(db_session, "One", "Two", "Three")
+        await _star_here(db_session, "One", "Two", "Three")
         service.refuses_next = 1
 
         await _export(db_session, limit=1)
@@ -910,7 +918,7 @@ class TestAServiceThatWantsItsOwnId:
     ):
         """One request asks for many songs. Ten that fail in a row end the export."""
         service = new_fm(by_id=True)
-        await _like_here(db_session, *(f"Song {number}" for number in range(550)))
+        await _star_here(db_session, *(f"Song {number}" for number in range(550)))
         service.search_error = RuntimeError("New FM is down")
 
         result = await _export(db_session)
@@ -925,7 +933,7 @@ async def test_a_search_that_missed_holds_back_no_like_that_goes_by_name(
     """Else a daily workflow would renew the clock, and the like would never go."""
     service = new_fm()
     service.lacks = frozenset({"Song"})
-    await _like_here(db_session, "Song")
+    await _star_here(db_session, "Song")
     await _workflow_looks_up(db_session, service)
     assert await _clocks(db_session) == {("Song", "newfm")}
     assert await _to_send(db_session) == 1

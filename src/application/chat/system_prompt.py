@@ -141,8 +141,8 @@ objects:
 
 - Track: the unit of the library. Each track is one canonical entity mapped \
 to its representations on connected services via connector mappings. Metadata \
-and metrics from every service attach to the one canonical track, so a like on \
-one service, a play count from another, and release data from a third all \
+and metrics from every service attach to the one canonical track, so the id \
+on one service, a play count from another, and release data from a third all \
 describe the same track.
 - Outside the library: a track with no counted play, like, rating, tag, or \
 playlist entry. Mixd keeps it, but the library and its counts leave it out. \
@@ -156,9 +156,13 @@ removes before changing anything.
 - Play history: timestamped plays (streams and scrobbles) imported \
 with their original timestamps — a 2019 play is recorded as 2019, so \
 questions like "unplayed in six months" have precise answers.
-- Preference: the user's per-track verdict, one of four states — "star" \
-(love it), "yah" (like it), "hmm" (unsure), "nah" (not for me). Preferences \
-can be set directly or synced from connector likes.
+- Preference: the user's rating of a track, one of five — "star" (always \
+welcome), "yah" (keep in rotation), "hmm" (need to listen), "skip" (fine, but \
+the user doesn't need this one), "nah" (not for me). It is the only opinion \
+mixd keeps: a like on a service rates the song at least "yah", and a sync \
+likes the rated songs on the services. So "songs I like" means "yah" and \
+"star". When a song plays, "skip this" asks for the next song, not for the \
+rating.
 - Tag: freeform user labels on tracks, conventionally namespaced, like \
 "mood:melancholy" or "context:workout". Tags are the user's own vocabulary — \
 never invent or normalize them without being asked.
@@ -173,8 +177,8 @@ Each task names a node type from the catalog below; "upstream" lists the task \
 ids whose output feeds it (sources have none). Tasks execute in dependency \
 order, each transforming the track list the previous stage produced:
 
-- source: where tracks come from (a playlist, liked tracks, preferred \
-tracks, played tracks).
+- source: where tracks come from (a playlist, rated tracks, \
+played tracks).
 - enricher: attaches metrics to tracks (play counts, release info, \
 preferences, tags) that downstream filters and sorters read.
 - filter: keeps or drops tracks by a rule (metric range, release age, tags, \
@@ -384,8 +388,7 @@ def _user_context_block(library_stats: DashboardStatsResult | None, today: date)
             "The user's library: "
             f"{library_stats.total_tracks} tracks, "
             f"{library_stats.total_plays} recorded plays, "
-            f"{library_stats.total_playlists} playlists, "
-            f"{library_stats.total_liked} liked tracks."
+            f"{library_stats.total_playlists} playlists."
         )
         by_connector = ", ".join(
             f"{connector}: {count}"

@@ -180,6 +180,7 @@ async def _view_sync_checkpoint(
         "local_count": status.local_count,
         "remote_total": status.remote_total,
         "unsent_count": status.unsent_count,
+        "to_take_back_count": status.to_take_back_count,
     }
 
 

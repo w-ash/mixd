@@ -21,6 +21,4 @@ class TestGetDashboardStats:
         assert body["total_tracks"] == 0
         assert body["total_plays"] == 0
         assert body["total_playlists"] == 0
-        assert body["total_liked"] == 0
         assert body["tracks_by_connector"] == {}
-        assert body["liked_by_connector"] == {}

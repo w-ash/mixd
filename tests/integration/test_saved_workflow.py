@@ -25,7 +25,7 @@ _SAVED = {
     "name": "Loud and clean",
     "version": "1.0",
     "tasks": [
-        {"id": "likes", "type": "source.liked_tracks", "config": {}, "upstream": []},
+        {"id": "likes", "type": "source.played_tracks", "config": {}, "upstream": []},
         {
             "id": "explicit",
             "type": "enricher.spotify",

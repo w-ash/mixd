@@ -70,7 +70,7 @@ class TestRaiseOnSqlGuardFires:
                 definition=WorkflowDef(
                     id="t",
                     name="T",
-                    tasks=[WorkflowTaskDef(id="s1", type="source.liked_tracks")],
+                    tasks=[WorkflowTaskDef(id="s1", type="source.played_tracks")],
                 ),
             )
         )
@@ -82,7 +82,7 @@ class TestRaiseOnSqlGuardFires:
                 nodes=[
                     WorkflowRunNode(
                         node_id="s1",
-                        node_type="source.liked_tracks",
+                        node_type="source.played_tracks",
                         execution_order=1,
                     )
                 ],

@@ -7,8 +7,8 @@ existed still answers with a complete object.
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -49,19 +49,27 @@ class UserSettingsRepository:
     async def patch(self, updates: JsonDict, user_id: str) -> JsonDict:
         """Merge ``updates`` into the stored settings; returns the merged result.
 
-        Read-then-upsert on one session, so the merge sees the same snapshot
-        it writes back.
+        A setting that is an object keeps the keys that the update doesn't name. The
+        database merges, so two updates at once both hold.
         """
         now = datetime.now(UTC)
-        current = await self.load(user_id)
-        merged: JsonDict = {**current, **updates}
+        stored = func.coalesce(DBUserSettings.settings, cast({}, JSONB))
+        merged = stored.op("||")(
+            cast({k: v for k, v in updates.items() if not isinstance(v, dict)}, JSONB)
+        )
+        for key, value in updates.items():
+            if isinstance(value, dict):
+                inner = func.coalesce(stored[key], cast({}, JSONB)).op("||")(
+                    cast(value, JSONB)
+                )
+                merged = merged.op("||")(func.jsonb_build_object(key, inner))
 
-        await self._session.execute(
+        saved = await self._session.scalar(
             pg_insert(DBUserSettings)
             .values(
                 user_id=user_id,
                 key=_DEFAULT_KEY,
-                settings=merged,
+                settings=updates,
                 created_at=now,
                 updated_at=now,
             )
@@ -69,8 +77,9 @@ class UserSettingsRepository:
                 index_elements=["user_id", "key"],
                 set_={"settings": merged, "updated_at": now},
             )
+            .returning(DBUserSettings.settings)
         )
-        return merged
+        return {**_DEFAULT_SETTINGS, **(saved or {})}
 
 
 __all__ = ["UserSettingsRepository"]

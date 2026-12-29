@@ -5,7 +5,7 @@ from typing import Literal
 
 from attrs import define, field
 
-from .track import ConnectorTrack
+from .track import ConnectorTrack, Track
 
 
 @define(frozen=True, slots=True)
@@ -52,3 +52,33 @@ class LikeResult:
     shares_request: bool = False
     # It failed without an answer, so the like can be there all the same.
     may_be_there: bool = False
+
+
+@define(frozen=True, slots=True)
+class LikeToRemove:
+    """A song whose like mixd takes back at a service."""
+
+    song: Track
+    # Every id that the service has for the song. A like on one that is left out
+    # would come back with the next import.
+    service_ids: tuple[str, ...] = ()
+
+
+type RemovalOutcome = Literal["removed", "failed", "unsendable"]
+"""What became of one like that mixd took back.
+
+``removed`` — the user doesn't like the song there now, also if they didn't before.
+``failed`` — it can work the next time.
+``unsendable`` — mixd can't name the song to that service.
+"""
+
+
+@define(frozen=True, slots=True)
+class RemovalResult:
+    """The outcome for one song."""
+
+    outcome: RemovalOutcome
+    # What went wrong, for a removal that failed.
+    error: str = ""
+    # It failed with one request that was about several songs.
+    shares_request: bool = False

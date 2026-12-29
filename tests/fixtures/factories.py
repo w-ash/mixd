@@ -584,7 +584,7 @@ def make_workflow_def(
         tasks = [
             WorkflowTaskDef(
                 id="source",
-                type="source.liked_tracks",
+                type="source.played_tracks",
                 config={"service": "spotify"},
             ),
         ]

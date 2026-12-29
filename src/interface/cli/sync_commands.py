@@ -48,19 +48,20 @@ YesOption = Annotated[
 ]
 
 
-def _explain(target: str, *, asks: bool) -> None:
+def _explain(target: str, *, asks: bool, is_limited: bool = False) -> None:
     """Print what a sync does beside its work, before it does it.
 
-    An export of likes with such an effect also says how many it sends, and asks.
+    An export of likes also says how many it sends and takes back. It asks before it
+    takes one back, which no limit holds up, or before it sends them all to a service
+    that does more with a like than like the song.
     """
     from src.application.use_cases import sync_checkpoints
     from src.application.use_cases._shared.sync_targets import require_sync_target
     from src.interface.cli.async_runner import run_async
 
     spec = require_sync_target(target)
-    if spec.note is None:
-        return
-    console.print(f"[yellow]{spec.note}[/yellow]")
+    if spec.note is not None:
+        console.print(f"[yellow]{spec.note}[/yellow]")
     if spec.kind != "likes_export":
         return
     try:
@@ -69,8 +70,17 @@ def _explain(target: str, *, asks: bool) -> None:
         )
     except Exception as e:
         handle_cli_error(e, "Failed to count the likes to send")
+    to_take_back = status.to_take_back_count or 0
     console.print(f"{status.unsent_count or 0:,} likes to send")
-    if asks and not Confirm.ask("Send them all?", default=False):
+    if to_take_back:
+        console.print(
+            f"{to_take_back:,} likes to take back, because you rated the song lower"
+        )
+    if (
+        asks
+        and (to_take_back or (spec.note is not None and not is_limited))
+        and not Confirm.ask("Go on?", default=False)
+    ):
         console.print("[dim]Cancelled[/dim]")
         raise typer.Exit(0)
 
@@ -96,8 +106,9 @@ def run_sync(
         typer.Option(
             "--limit",
             "-l",
-            min=1,
-            help="Stop after this many; an import of likes finishes its page",
+            min=0,
+            help="Stop after this many; an import of likes finishes its page, and an "
+            "export with 0 only takes likes back",
         ),
     ] = None,
     force: Annotated[
@@ -136,7 +147,7 @@ def run_sync(
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
 
-    _explain(target, asks=limit is None and not yes)
+    _explain(target, asks=not yes, is_limited=limit is not None)
     try:
         outcome = run_with_progress(
             lambda emitter: run_sync_by_hand(

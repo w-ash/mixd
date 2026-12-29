@@ -60,7 +60,7 @@ Dependencies only flow inward, creating a stable core surrounded by adaptable in
     - Core playlist operations: create, read, update, delete canonical playlists
     - Connector operations: create/update connector playlists
     - Data operations: import play history, enrich tracks, sync likes
-    - Query operations: list playlists, get liked/played tracks, match and identify tracks
+    - Query operations: list playlists, get rated/played tracks, match and identify tracks
   - `services/` - Application-level coordination services (7 services)
     - `batch_file_import_service.py` - Batch file import orchestration
     - `connector_playlist_processing_service.py` - Playlist processing coordination
@@ -229,9 +229,13 @@ class LikesReader(Protocol):
 
 
 class LikesWriter(Protocol):
-    """Connector that can like songs on its service, with one result for each."""
+    """Connector that can like songs on its service, and take likes back."""
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]: ...
+
+    async def remove_likes(
+        self, likes: Sequence[LikeToRemove]
+    ) -> list[RemovalResult]: ...
 
 
 class LikesChecker(Protocol):
@@ -435,7 +439,7 @@ Service A → Mixd (Resolution) → Service B
 ```
 
 **Synchronization Types**:
-- **Bidirectional Likes**: Spotify ↔ Last.fm through intelligent matching
+- **One rating**: a like on a service rates the song, and the rating likes the song on the services
 - **Play History Import**: Spotify GDPR exports with enhanced resolution
 - **Playlist Backup**: Local storage with restoration capability
 

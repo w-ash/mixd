@@ -38,7 +38,7 @@ _VALID_DEF = {
     "id": "chill-weekend",
     "name": "Chill Weekend",
     "tasks": [
-        {"id": "src", "type": "source.liked_tracks", "config": {"limit": 100}},
+        {"id": "src", "type": "source.played_tracks", "config": {"limit": 100}},
         {
             "id": "dest",
             "type": "destination.create_playlist",
@@ -95,7 +95,7 @@ class TestPreviewWorkflow:
             node_summaries=[
                 NodePreviewSummary(
                     node_id="src",
-                    node_type="source.liked_tracks",
+                    node_type="source.played_tracks",
                     track_count=42,
                     sample_titles=["Song A"],
                 )

@@ -241,7 +241,7 @@ _VALID_DEF = {
     "id": "chill-weekend",
     "name": "Chill Weekend",
     "tasks": [
-        {"id": "src", "type": "source.liked_tracks", "config": {"limit": 100}},
+        {"id": "src", "type": "source.played_tracks", "config": {"limit": 100}},
         {
             "id": "dest",
             "type": "destination.create_playlist",

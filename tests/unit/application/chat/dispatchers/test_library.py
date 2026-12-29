@@ -28,7 +28,6 @@ from src.application.use_cases.get_artist_detail import (
     GetArtistDetailResult,
     RelatedProject,
 )
-from src.application.use_cases.get_liked_tracks import GetLikedTracksResult
 from src.application.use_cases.get_played_tracks import (
     GetPlayedTracksCommand,
     GetPlayedTracksResult,
@@ -126,13 +125,12 @@ class TestUnusedArguments:
         "selector",
         [
             {},
-            {"scope": "liked"},
             {"scope": "preferred", "state": "star"},
             {"scope": "played"},
             {"entity": "artists"},
             {"entity": "albums"},
         ],
-        ids=["all", "liked", "preferred", "played", "artists", "albums"],
+        ids=["all", "preferred", "played", "artists", "albums"],
     )
     async def test_each_read_refuses_exactly_what_it_never_looks_up(
         self, monkeypatch: pytest.MonkeyPatch, selector: dict[str, str]
@@ -153,8 +151,8 @@ class TestUnusedArguments:
         refused = {
             key
             for key in arguments - set(selector)
-            # "liked" is a real scope, and any other error means the key was read.
-            if "cannot be used with" in await _error({**selector, key: "liked"})
+            # "played" is a real scope, and any other error means the key was read.
+            if "cannot be used with" in await _error({**selector, key: "played"})
         }
         assert refused == arguments - plain.looked_up
 
@@ -178,7 +176,6 @@ class TestScopeAllListing:
             total=1,
             limit=50,
             offset=0,
-            liked_track_ids={track.id},
             outside_library_ids=set(),
             preference_map={track.id: "star"},
             tag_map={track.id: ["mood:night"]},
@@ -193,7 +190,6 @@ class TestScopeAllListing:
         assert out["next_cursor"] == "cur123"
         entry = out["tracks"][0]
         assert entry["track_id"] == str(track.id)
-        assert entry["liked"] is True
         assert entry["preference"] == "star"
         assert "outside_library" not in entry
 
@@ -206,7 +202,6 @@ class TestScopeAllListing:
             total=1,
             limit=50,
             offset=0,
-            liked_track_ids=set(),
             outside_library_ids=set(),
             preference_map={},
         )
@@ -230,7 +225,6 @@ class TestScopeAllListing:
             total=0,
             limit=50,
             offset=0,
-            liked_track_ids=set(),
             outside_library_ids=set(),
             preference_map={},
         )
@@ -254,7 +248,6 @@ class TestScopeAllListing:
             total=1,
             limit=50,
             offset=0,
-            liked_track_ids=set(),
             outside_library_ids={track.id},
             preference_map={},
         )
@@ -330,7 +323,7 @@ class TestScopePreferred:
         seen = _capture(
             monkeypatch,
             GetPreferredTracksUseCase,
-            GetPreferredTracksResult(tracklist=TrackList(tracks=tracks)),
+            GetPreferredTracksResult(TrackList(tracks=tracks), total_available=9),
         )
 
         out = await library.handle_query_library(
@@ -339,33 +332,20 @@ class TestScopePreferred:
 
         command = seen["command"]
         assert isinstance(command, GetPreferredTracksCommand)
-        assert command.state == "star"
+        assert command.states == ("star",)
         assert command.limit == 7
         assert isinstance(out, dict)
-        assert out["count"] == 2
+        assert out["total"] == 9
         assert out["tracks"][0]["preference"] == "star"
 
     async def test_missing_state_is_actionable(self) -> None:
-        with pytest.raises(ToolExecutionError, match="one of: hmm, nah, yah, star"):
+        with pytest.raises(
+            ToolExecutionError, match="one of: star, yah, hmm, skip, nah"
+        ):
             await library.handle_query_library({"scope": "preferred"}, _CTX)
 
 
-class TestScopeLikedAndPlayed:
-    async def test_liked_marks_tracks_liked(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        tracks = make_tracks(count=3)
-        result = GetLikedTracksResult(
-            tracklist=TrackList(tracks=tracks), total_available=3
-        )
-        monkeypatch.setattr(library, "execute_use_case", _fake_runner(result))
-
-        out = await library.handle_query_library({"scope": "liked"}, _CTX)
-
-        assert isinstance(out, dict)
-        assert out["total"] == 3
-        assert all(t["liked"] is True for t in out["tracks"])
-
+class TestScopePlayed:
     async def test_played_forwards_window_and_connector(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -591,7 +571,7 @@ class TestAlbumEntity:
         (listed,) = out["tracks"]
         assert (listed["disc_number"], listed["track_number"]) == (1, 3)
         assert listed["title"] == wrap("Odessa")
-        assert (listed["liked"], listed["preference"]) == (True, "star")
+        assert listed["preference"] == "star"
         (edition,) = out["connectors"]
         assert edition["title"] == wrap("Swim (Deluxe)")
         assert edition["url"] == "https://open.spotify.com/album/al-1"

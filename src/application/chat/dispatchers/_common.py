@@ -87,6 +87,10 @@ def require_choice[Choice: str](
 
 
 RATINGS: Final = PREFERENCE_STATES
+RATINGS_IN_WORDS: Final = (
+    "star (highly curated), yah (approved), hmm (undecided), skip (fine, but the user "
+    "doesn't need this one) or nah (rejected)"
+)
 
 
 def opt_preference(args: Mapping[str, JsonValue], key: str) -> PreferenceState | None:
@@ -283,7 +287,6 @@ def user_text(value: str | None) -> JsonValue:
 def project_track(
     track: Track,
     *,
-    liked: bool | None = None,
     outside_library: bool = False,
     preference: PreferenceState | None = None,
     tags: Sequence[str] | None = None,
@@ -298,8 +301,6 @@ def project_track(
         out["album"] = user_text(track.album)
     if track.isrc:
         out["isrc"] = track.isrc
-    if liked is not None:
-        out["liked"] = liked
     if outside_library:
         out["outside_library"] = True
     if preference is not None:

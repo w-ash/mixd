@@ -20,7 +20,12 @@ from src.domain.entities import (
 )
 from src.domain.entities.album_facts import AlbumFacts
 from src.domain.entities.connector import LikeTraits, PlayPolling
-from src.domain.entities.likes import LikesPage
+from src.domain.entities.likes import (
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
@@ -50,6 +55,10 @@ from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_playlist_to_connector,
     convert_spotify_track_to_connector,
     spotify_album_payload,
+)
+from src.infrastructure.connectors.spotify.library_writes import (
+    remove_songs,
+    save_songs,
 )
 from src.infrastructure.connectors.spotify.models import SpotifyTrack
 from src.infrastructure.connectors.spotify.operations import SpotifyOperations
@@ -262,6 +271,14 @@ class SpotifyConnector:
         """Read one page of the user's saved tracks, the latest first."""
         return await self._operations.read_saved_tracks(cursor)
 
+    async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
+        """Save every song in the user's library, which is a like on Spotify."""
+        return await save_songs(self._client, songs)
+
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        """Take every song out of the user's library, under each of its ids."""
+        return await remove_songs(self._client, likes)
+
     async def update_playlist_metadata(
         self, playlist_id: str, metadata_updates: dict[str, str]
     ) -> None:
@@ -357,6 +374,7 @@ def get_connector_config() -> ConnectorConfig:
             "playlist_export",
             "playlist_sync",
             "likes_import",
+            "likes_export",
             "history_import_file",
             "history_import_api",
             "track_enrichment",
@@ -372,7 +390,7 @@ def get_connector_config() -> ConnectorConfig:
                 " play is never counted twice."
             ),
         },
-        "likes": LikeTraits(worth="yah", newest_first=True),
+        "likes": LikeTraits(worth="yah", by_id=True, newest_first=True),
         "sign_in": SignInRules(
             scopes=CAPABILITY_SCOPES,
             lifetime=SIGN_IN_LIFETIME,

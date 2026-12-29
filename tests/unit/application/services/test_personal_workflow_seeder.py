@@ -16,12 +16,12 @@ def _sample_defs() -> list[WorkflowDef]:
         WorkflowDef(
             id="personal_a",
             name="Personal A",
-            tasks=[WorkflowTaskDef(id="s1", type="source.liked_tracks")],
+            tasks=[WorkflowTaskDef(id="s1", type="source.played_tracks")],
         ),
         WorkflowDef(
             id="personal_b",
             name="Personal B",
-            tasks=[WorkflowTaskDef(id="s2", type="source.liked_tracks")],
+            tasks=[WorkflowTaskDef(id="s2", type="source.played_tracks")],
         ),
     ]
 

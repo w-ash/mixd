@@ -74,7 +74,7 @@ class TestCreateVersion:
         saved = await repo.create_version(version)
 
         assert len(saved.definition.tasks) == len(parent.definition.tasks)
-        assert saved.definition.tasks[0].type == "source.liked_tracks"
+        assert saved.definition.tasks[0].type == "source.played_tracks"
 
 
 class TestListVersions:

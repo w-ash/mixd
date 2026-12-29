@@ -127,7 +127,7 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 
 - Answers 204. Within 12 seconds the song is out of the favorites playlist, `inFavorites` is false and the rating is gone.
 - The copy that the heart put into the library stays.
-- mixd sends no `DELETE`. A check sees a heart that was taken back.
+- It deletes a dislike as well. So mixd reads the rating first, and sends the `DELETE` only for an id that has a 1. A check sees a heart that was taken back.
 
 ### What the sign-in can do
 

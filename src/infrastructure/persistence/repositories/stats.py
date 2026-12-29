@@ -1,11 +1,10 @@
 """Cross-table read-only stats repository for dashboard aggregation.
 
-Replaces 8 sequential COUNT queries with 5 efficient queries:
-1. Scalar sub-selects for totals (tracks, plays, playlists, liked)
+Four queries for all counts:
+1. Scalar sub-selects for totals (tracks, plays, playlists, favorite artists)
 2. GROUP BY plays by service
-3. GROUP BY likes by service
-4. GROUP BY tracks by connector
-5. GROUP BY playlists by connector
+3. GROUP BY tracks and playlists by connector
+4. GROUP BY ratings by state
 
 Not parallelizable — AsyncSession supports one query at a time.
 """
@@ -22,7 +21,6 @@ from src.infrastructure.persistence.database.models import (
     DBPlaylist,
     DBPlaylistMapping,
     DBTrack,
-    DBTrackLike,
     DBTrackMapping,
     DBTrackPlay,
     DBTrackPreference,
@@ -66,10 +64,6 @@ class StatsRepository:
             .where(DBPlaylist.user_id == user_id)
             .scalar_subquery()
             .label("total_playlists"),
-            select(func.count(distinct(DBTrackLike.track_id)))
-            .where(DBTrackLike.user_id == user_id)
-            .scalar_subquery()
-            .label("total_liked"),
             select(func.count(distinct(favorite_leads(user_id).subquery().c[0])))
             .scalar_subquery()
             .label("total_favorite_artists"),
@@ -78,11 +72,10 @@ class StatsRepository:
             total_tracks,
             total_plays,
             total_playlists,
-            total_liked,
             total_favorite_artists,
         ) = (await self._session.execute(totals_stmt)).one()
 
-        # --- Query 2: service breakdowns (plays + likes) ---------------------
+        # --- Query 2: plays by service -------------------------------
         plays_by_svc_stmt = (
             select(
                 DBTrackPlay.service,
@@ -98,20 +91,6 @@ class StatsRepository:
             (await self._session.execute(plays_by_svc_stmt)).all(),
         )
         plays_by_connector = {str(svc): int(cnt) for svc, cnt in plays_rows}
-
-        liked_by_svc_stmt = (
-            select(
-                DBTrackLike.service,
-                func.count(distinct(DBTrackLike.track_id)),
-            )
-            .where(DBTrackLike.user_id == user_id)
-            .group_by(DBTrackLike.service)
-        )
-        liked_rows = cast(
-            "list[tuple[str, int]]",
-            (await self._session.execute(liked_by_svc_stmt)).all(),
-        )
-        liked_by_connector = {str(svc): int(cnt) for svc, cnt in liked_rows}
 
         # --- Query 3: connector breakdowns (tracks + playlists) --------------
         # track_mappings is user-scoped, so filter directly
@@ -172,10 +151,8 @@ class StatsRepository:
             total_tracks=total_tracks,
             total_plays=total_plays,
             total_playlists=total_playlists,
-            total_liked=total_liked,
             total_favorite_artists=total_favorite_artists,
             tracks_by_connector=tracks_by_connector,
-            liked_by_connector=liked_by_connector,
             plays_by_connector=plays_by_connector,
             playlists_by_connector=playlists_by_connector,
             preference_counts=preference_counts,

@@ -146,13 +146,6 @@ class UseCaseProviderImpl:
 
         return EnrichTracksUseCase(metric_config=self._metric_config)
 
-    async def get_liked_tracks_use_case(self):
-        from src.application.use_cases.get_liked_tracks import (
-            GetLikedTracksUseCase,
-        )
-
-        return GetLikedTracksUseCase()
-
     async def get_played_tracks_use_case(self):
         from src.application.use_cases.get_played_tracks import (
             GetPlayedTracksUseCase,

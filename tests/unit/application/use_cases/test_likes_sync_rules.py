@@ -29,11 +29,11 @@ from src.domain.entities import (
     OperationResult,
     SyncCheckpoint,
     Track,
-    TrackLike,
 )
 from src.domain.entities.connector import Connection, LikeTraits
 from src.domain.entities.likes import LikedSong, LikeResult, LikesPage
 from src.domain.entities.operations import SyncKind
+from src.domain.entities.preference import TrackPreference
 from tests.fixtures import (
     TEST_USER_ID,
     make_connector_track,
@@ -306,20 +306,26 @@ class _Target:
         self.uow, _ = _wire(self, "likes_export")
         likes = self.uow.get_like_repository()
         likes.get_unsynced_likes.side_effect = self._unsent
-        likes.count_liked_tracks.side_effect = self._count
         likes.save_track_likes_batch.side_effect = self._save
         self.uow.get_track_repository().find_tracks_by_ids.side_effect = self._find
+        preferences = self.uow.get_preference_repository()
+        preferences.get_preferences.side_effect = self._rated
 
-    async def _unsent(self, *_: object, **__: object) -> list[TrackLike]:
+    async def _unsent(self, *_: object, **__: object) -> dict[UUID, datetime]:
         # A query without an order gives any order.
-        return [
-            TrackLike(track_id=one, service="mixd", user_id=TEST_USER_ID)
+        return {
+            one: datetime.now(UTC)
             for one in reversed(self.songs)
             if one not in self.there
-        ]
+        }
 
-    async def _count(self, **_: object) -> int:
-        return len(self.songs)
+    async def _rated(
+        self, ids: Sequence[UUID], **_: object
+    ) -> dict[UUID, TrackPreference]:
+        return {
+            one: TrackPreference(TEST_USER_ID, one, "yah", "manual", datetime.now(UTC))
+            for one in ids
+        }
 
     async def _find(self, ids: Sequence[UUID], **_: object) -> dict[UUID, Track]:
         return {one: self.songs[one][0] for one in reversed(ids)}
@@ -327,6 +333,9 @@ class _Target:
     async def _save(self, rows: Sequence[tuple[UUID, str, datetime]], **_: object):
         self.there |= {row[0] for row in rows}
         return []
+
+    async def remove_likes(self, likes: Sequence[object]) -> list[object]:
+        raise AssertionError("No song was turned down")
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         assert not {song.id for song in songs} & self.there

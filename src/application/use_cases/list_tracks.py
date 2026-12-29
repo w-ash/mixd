@@ -54,7 +54,6 @@ class ListTracksCommand:
 
     user_id: str
     query: str | None = None
-    liked: bool | None = None
     connector: str | None = None
     preference: str | None = None
     tags: Sequence[str] | None = field(default=None, converter=_normalize_tags)
@@ -82,7 +81,6 @@ class ListTracksResult:
     total: int | None
     limit: int
     offset: int
-    liked_track_ids: set[UUID]
     # The listed tracks that are not in the library.
     outside_library_ids: set[UUID]
     preference_map: dict[UUID, PreferenceState]
@@ -111,7 +109,6 @@ class ListTracksUseCase:
             page: TrackListingPage = await track_repo.list_tracks(
                 user_id=command.user_id,
                 query=command.query,
-                liked=command.liked,
                 connector=command.connector,
                 preference=command.preference,
                 tags=command.tags,
@@ -139,7 +136,6 @@ class ListTracksUseCase:
                 total=page["total"],
                 limit=command.limit,
                 offset=command.offset,
-                liked_track_ids=page["liked_track_ids"],
                 outside_library_ids=page["outside_library_ids"],
                 preference_map=annotations.preferences,
                 tag_map=annotations.tags,

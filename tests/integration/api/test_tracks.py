@@ -150,7 +150,6 @@ class TestListTracksEndpoint:
         assert track["album"] is None
         assert track["duration_ms"] is None
         assert track["connector_names"] == []
-        assert track["is_liked"] is False
         assert track["tags"] == []
         assert track["total_plays"] == 0
 
@@ -328,7 +327,6 @@ class TestListTracksFacets:
         assert facets is not None
         # preference is empty dict when there are no tracks
         assert facets["preference"] == {}
-        assert facets["liked"] == {"true": 0, "false": 0}
         assert facets["connector"] == {}
 
     async def test_unrated_count_populated_when_tracks_have_no_preference(

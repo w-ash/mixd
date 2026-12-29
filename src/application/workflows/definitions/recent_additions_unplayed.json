@@ -1,12 +1,14 @@
 {
-  "name": "Fresh Likes",
+  "name": "Fresh Yahs",
   "description": "Recently added tracks you haven't explored yet — newest additions first",
   "version": "1.0",
   "tasks": [
     {
-      "id": "liked_tracks",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "rated_tracks",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_play_history",
@@ -14,7 +16,7 @@
       "config": {
         "metrics": ["total_plays"]
       },
-      "upstream": ["liked_tracks"]
+      "upstream": ["rated_tracks"]
     },
     {
       "id": "filter_barely_played",
@@ -46,8 +48,8 @@
       "id": "create_playlist",
       "type": "destination.create_playlist",
       "config": {
-        "name": "Fresh Likes {date}",
-        "description": "Top 20% of recently liked tracks you barely played — time to explore"
+        "name": "Fresh Yahs {date}",
+        "description": "Top 20% of recently rated tracks you barely played — time to explore"
       },
       "upstream": ["select_percentage"]
     }

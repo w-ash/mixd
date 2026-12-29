@@ -15,7 +15,6 @@ from src.application.use_cases.create_connector_playlist import (
     CreateConnectorPlaylistUseCase,
 )
 from src.application.use_cases.enrich_tracks import EnrichTracksUseCase
-from src.application.use_cases.get_liked_tracks import GetLikedTracksUseCase
 from src.application.use_cases.get_played_tracks import GetPlayedTracksUseCase
 from src.application.use_cases.get_preferred_tracks import GetPreferredTracksUseCase
 from src.application.use_cases.read_canonical_playlist import (
@@ -46,7 +45,6 @@ class TestWorkflowContextContracts:
             ("get_create_canonical_playlist_use_case", CreateCanonicalPlaylistUseCase),
             ("get_create_connector_playlist_use_case", CreateConnectorPlaylistUseCase),
             ("get_enrich_tracks_use_case", EnrichTracksUseCase),
-            ("get_liked_tracks_use_case", GetLikedTracksUseCase),
             ("get_played_tracks_use_case", GetPlayedTracksUseCase),
             ("get_preferred_tracks_use_case", GetPreferredTracksUseCase),
             ("get_read_canonical_playlist_use_case", ReadCanonicalPlaylistUseCase),

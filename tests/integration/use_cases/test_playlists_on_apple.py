@@ -248,13 +248,13 @@ class TestAWriteThatBreaksOff:
         run_node = executor.execute_node
 
         async def node(node_type: str, context: dict, config: dict):
-            if node_type == "source.liked_tracks":
+            if node_type == "source.played_tracks":
                 return {"tracklist": TrackList(tracks=songs)}
             return await run_node(node_type, context, config)
 
         monkeypatch.setattr(executor, "execute_node", node)
         steps = [
-            WorkflowTaskDef(id="s", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="s", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="d",
                 type="destination.create_playlist",

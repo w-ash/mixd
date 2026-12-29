@@ -74,6 +74,8 @@ _WRITE_PLAYLISTS: Final = frozenset({
 CAPABILITY_SCOPES: Final[Mapping[Capability, frozenset[str]]] = {
     "history_import_api": frozenset({"user-read-recently-played"}),
     "likes_check": _READ_LIBRARY,
+    # It reads what is saved already, so that no song is saved twice.
+    "likes_export": _READ_LIBRARY | {"user-library-modify"},
     "likes_import": _READ_LIBRARY,
     "playback": frozenset({
         "user-modify-playback-state",

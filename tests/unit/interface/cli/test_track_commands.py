@@ -42,7 +42,6 @@ class TestListCommand:
         list_tracks.return_value = {
             "tracks": [outside, played],
             "total": 2,
-            "liked_track_ids": set(),
             "outside_library_ids": {outside.id},
             "next_page_key": None,
             "facets": None,

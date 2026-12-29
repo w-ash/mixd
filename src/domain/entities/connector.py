@@ -14,7 +14,7 @@ from typing import Final, Literal
 
 from attrs import define, field
 
-from .preference import PreferenceState
+from .preference import LikesFrom, PreferenceState
 
 type ConnectorCategory = Literal["streaming", "enrichment", "history", "physical"]
 """Taxonomy of music-service kinds, used to group connectors on the UI.
@@ -91,6 +91,8 @@ class LikeTraits:
     by_id: bool = False
     # Its list begins with the like that was set last, and dates each one.
     newest_first: bool = False
+    # The lowest rating that mixd likes there, until the user chooses another.
+    likes_from: LikesFrom = "yah"
 
 
 @define(frozen=True, slots=True, kw_only=True)

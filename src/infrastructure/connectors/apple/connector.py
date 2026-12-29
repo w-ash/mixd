@@ -20,7 +20,12 @@ from attrs import define, evolve, field
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, PlayPolling
-from src.domain.entities.likes import LikeResult, LikesPage
+from src.domain.entities.likes import (
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
@@ -68,6 +73,10 @@ class AppleMusicConnector:
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         """Give each song a heart. Apple also adds it to the user's library."""
         return await hearts.send_hearts(self._client, songs)
+
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        """Take each heart back. The song stays in the user's library."""
+        return await hearts.remove_hearts(self._client, likes)
 
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
         """Whether each song has a heart, by the song's own id."""
@@ -192,8 +201,9 @@ def get_connector_config() -> ConnectorConfig:
             ),
             "likes_export": (
                 "Apple Music also adds each song to your library when mixd likes it"
-                " there, and you can only remove it there by hand. A song that Apple"
-                " says you dislike is left alone."
+                " there. It stays in your library when mixd takes the like back, and"
+                " you can only remove it there by hand. A song that Apple says you"
+                " dislike is left alone."
             ),
         },
         "likes": LikeTraits(worth="yah", by_id=True),

@@ -14,7 +14,7 @@ _BODY = {
     "generated_workflow_def": {
         "id": "chill-weekend",
         "name": "Chill Weekend",
-        "tasks": [{"id": "src", "type": "source.liked_tracks", "config": {}}],
+        "tasks": [{"id": "src", "type": "source.played_tracks", "config": {}}],
     },
     "signal": "positive",
 }

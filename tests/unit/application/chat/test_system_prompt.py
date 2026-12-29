@@ -20,10 +20,8 @@ _STATS = DashboardStatsResult(
     total_tracks=4321,
     total_plays=98765,
     total_playlists=12,
-    total_liked=567,
     total_favorite_artists=12,
     tracks_by_connector={"spotify": 4000, "lastfm": 3200},
-    liked_by_connector={"spotify": 567},
     plays_by_connector={"lastfm": 98765},
     playlists_by_connector={"spotify": 12},
     preference_counts={"star": 40, "yah": 200, "nah": 15},
@@ -120,7 +118,7 @@ class TestNodeCatalog:
         ]
         parsed = json.loads(payload)
         assert parsed["name"] == workflow.definition.name
-        assert parsed["tasks"][0]["type"] == "source.liked_tracks"
+        assert parsed["tasks"][0]["type"] == "source.played_tracks"
 
 
 # Cache-activation minimums, in tokens, for the models this app can run.

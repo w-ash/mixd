@@ -1,6 +1,6 @@
 """User settings endpoints."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from src.application.runner import execute_use_case
 from src.application.use_cases.user_settings import (
@@ -40,8 +40,11 @@ async def patch_settings(
     command = PatchUserSettingsCommand(
         user_id=user_id, updates=body.model_dump(exclude_none=True)
     )
-    result = await execute_use_case(
-        lambda uow: PatchUserSettingsUseCase().execute(command, uow),
-        user_id=user_id,
-    )
+    try:
+        result = await execute_use_case(
+            lambda uow: PatchUserSettingsUseCase().execute(command, uow),
+            user_id=user_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     return UserSettingsResponse.model_validate(result.settings)

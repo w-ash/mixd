@@ -122,6 +122,8 @@ class SyncCheckpointStatus:
     remote_total: int | None = None
     # How many likes an export would send now. None for every other sync.
     unsent_count: int | None = None
+    # How many likes it would take back, because the user rated the song lower since.
+    to_take_back_count: int | None = None
     # Adaptive-polling surface (v0.10.1), populated only for polled checkpoints
     # and left None elsewhere. ``poll_health`` cannot be derived client-side from
     # ``last_polled_at`` alone: under adaptive backoff a 20-hour-old check can be
@@ -314,6 +316,7 @@ _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
     "resolved",
     "imported",
     "exported",
+    "taken_back",
     "assignments_processed",
 })
 

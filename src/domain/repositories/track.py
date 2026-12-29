@@ -95,8 +95,7 @@ class TrackFacets(TypedDict):
     semantics; revisit if user feedback demands the Algolia shape.
     """
 
-    preference: dict[str, int]  # "star"|"yah"|"hmm"|"nah"|"unrated" → count
-    liked: dict[str, int]  # "true"|"false" → count
+    preference: dict[str, int]  # "star"|"yah"|"hmm"|"skip"|"nah"|"unrated" → count
     connector: dict[str, int]
 
 
@@ -145,7 +144,6 @@ class TrackListingPage(TypedDict):
 
     tracks: list[Track]
     total: int | None  # None when count was skipped (cursor-paginated pages)
-    liked_track_ids: set[UUID]
     # The listed tracks that are not in the library.
     outside_library_ids: set[UUID]
     # The last row's (sort value, id); None on the last page. The value's
@@ -330,7 +328,6 @@ class TrackRepositoryProtocol(Protocol):
         *,
         user_id: str,
         query: str | None = None,
-        liked: bool | None = None,
         connector: str | None = None,
         artist_id: UUID | None = None,
         album_id: UUID | None = None,
@@ -356,7 +353,6 @@ class TrackRepositoryProtocol(Protocol):
 
         Args:
             query: Text search across title, artist, album.
-            liked: Filter by canonical liked status (liked on any service).
             connector: Filter by connector mapping presence.
             artist_id: Filter to tracks carrying any credit resolved to this
                 canonical artist — the artist detail page's track table.
@@ -380,7 +376,7 @@ class TrackRepositoryProtocol(Protocol):
                 already has the total from page 1).
 
         Returns:
-            TrackListingPage with tracks, total, liked_track_ids,
+            TrackListingPage with tracks, total,
             outside_library_ids, and next_page_key.
         """
         ...
