@@ -86,7 +86,7 @@ _ = node(
 
 _ = node(
     "enricher.preferences",
-    description="Enriches tracks with user preferences (hmm/nah/yah/star) from internal database",
+    description="Enriches tracks with user preferences (star/yah/hmm/skip/nah) from internal database",
     input_type="tracklist",
     output_type="tracklist",
 )(

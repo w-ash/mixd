@@ -366,7 +366,7 @@ Until step 2 is right, the account keeps the old address.
 |------|----------|----------|--------|
 | Search the library | `GET /tracks?q=...` | `ListTracksUseCase` | ✅ Implemented |
 | Move | `PATCH /tracks/{id}/mappings/{mapping_id}` | `RelinkConnectorTrackUseCase` | ✅ Implemented |
-| This is right | `PATCH /tracks/{id}/mappings/{mapping_id}/confirm` | — | 🔜 v0.13.4 |
+| This is right | `PATCH /tracks/{id}/mappings/{mapping_id}/confirm` | `ConfirmMappingUseCase` | ✅ Implemented |
 | Unlink | `DELETE /tracks/{id}/mappings/{mapping_id}` | `UnlinkConnectorTrackUseCase` | ✅ Implemented |
 | Make primary | `PATCH /tracks/{id}/mappings/{mapping_id}/primary` | `SetPrimaryMappingUseCase` | ✅ Implemented |
 | Merge | `POST /tracks/{id}/merge` | `MergeTracksUseCase` | ✅ Implemented |

@@ -431,7 +431,7 @@ TRANSFORM_REGISTRY: dict[str, dict[str, TransformEntry]] = {
             lambda _ctx, cfg: sort_by_preference(
                 reverse=cfg_bool(cfg, "reverse"),
             ),
-            "Sorts tracks by preference strength (star > yah > hmm > nah > unrated)",
+            "Sorts tracks by preference strength (star > yah > hmm > skip > nah > unrated)",
             requires_enricher="enricher.preferences",
         ),
         "by_added_at": _tf(

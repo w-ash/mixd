@@ -411,7 +411,7 @@ class EnrichTracksUseCase:
         *,
         user_id: str,
     ) -> tuple[TrackList, dict[str, dict[UUID, MetricValue]]]:
-        """Enriches tracks with user preferences (hmm/nah/yah/star).
+        """Enriches tracks with user preferences (star/yah/hmm/skip/nah).
 
         Batch-loads preferences for every track onto tracklist.metadata["preferences"]
         so downstream filter.by_preference and sorter.by_preference nodes can operate

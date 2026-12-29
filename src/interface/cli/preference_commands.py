@@ -93,7 +93,9 @@ def clear_preference(
 def list_preferences(
     state: Annotated[
         str,
-        typer.Option("--state", "-s", help="Filter by state: hmm, nah, yah, star"),
+        typer.Option(
+            "--state", "-s", help="Filter by state: star, yah, hmm, skip, or nah"
+        ),
     ],
     limit: Annotated[int, typer.Option("--limit", "-l", help="Max results")] = 50,
 ) -> None:

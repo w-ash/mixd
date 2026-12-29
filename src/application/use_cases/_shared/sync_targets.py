@@ -3,8 +3,9 @@
 A target is named ``"<service>:<kind>"``. Nothing lists the targets: a connector
 that declares ``history_import_api``, ``likes_import``, ``likes_export`` or
 ``playlist_import`` has the target ``<service>:plays``, ``<service>:likes``,
-``<service>:likes_export`` or ``<service>:playlist_rules``. The schedules, the API, the assistant, the CLI and the activity groups all read them
-from here, so a new connector needs no edit outside its package.
+``<service>:likes_export`` or ``<service>:playlist_rules``. The schedules, the API,
+the assistant, the CLI and the activity groups all read them from here, so a new
+connector needs no edit outside its package.
 
 The direction is part of the name, because one service can do both, and the two
 directions keep their own checkpoint.
