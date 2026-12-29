@@ -27,7 +27,11 @@ from src.application.use_cases.workflow_runs import (
     serialize_output_tracks,
 )
 from src.domain.entities.workflow import WorkflowRun
-from src.domain.exceptions import NotFoundError, WorkflowAlreadyRunningError
+from src.domain.exceptions import (
+    NotFoundError,
+    OptimisticLockError,
+    WorkflowAlreadyRunningError,
+)
 from tests.fixtures import make_mock_uow, make_tracks, make_workflow, make_workflow_def
 
 
@@ -110,6 +114,29 @@ class TestRunWorkflowUseCase:
         assert created_run.status == "pending"
         assert created_run.workflow_id == 1
         assert len(created_run.nodes) == len(workflow.definition.tasks)
+
+    @pytest.mark.parametrize(("shown", "runs"), [(7, True), (6, False)])
+    async def test_runs_only_the_version_that_was_asked_for(
+        self, shown: int, runs: bool
+    ) -> None:
+        run_repo = AsyncMock()
+        run_repo.create_run.side_effect = lambda r: r
+        wf_repo = AsyncMock()
+        wf_repo.get_workflow_by_id.return_value = make_workflow(
+            id=1, definition_version=7
+        )
+        uow = make_mock_uow(workflow_repo=wf_repo, workflow_run_repo=run_repo)
+        command = RunWorkflowCommand(
+            user_id="test-user", workflow_id=1, definition_version=shown
+        )
+
+        if runs:
+            await RunWorkflowUseCase().execute(command, uow)
+        else:
+            with pytest.raises(OptimisticLockError):
+                await RunWorkflowUseCase().execute(command, uow)
+
+        assert run_repo.create_run.await_count == runs
 
     async def test_copies_definition_version_to_run(self) -> None:
         """Run record captures the workflow's current definition_version."""

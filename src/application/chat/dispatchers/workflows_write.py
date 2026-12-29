@@ -38,6 +38,8 @@ from src.application.chat.dispatchers._common import (
 from src.application.chat.dispatchers._targets import (
     likes_to_send,
     load_workflow,
+    load_workflow_version,
+    public_playlist_warning,
     quoted,
     require_schedule,
 )
@@ -165,16 +167,18 @@ async def handle_manage_workflow(
             "operation": operation,
             "workflow_def": workflow_def_to_dict(wf_def),
             "changes": [f"It has {task_count} step{plural(task_count)}"],
+            **public_playlist_warning(wf_def),
         }
     elif operation == "duplicate":
         workflow_id = require_uuid(tool_input, "workflow_id")
-        name = quoted((await load_workflow(ctx, workflow_id)).definition.name)
-        description = f"Duplicate workflow {name}"
+        original = (await load_workflow(ctx, workflow_id)).definition
+        description = f"Duplicate workflow {quoted(original.name)}"
         label = "Duplicate workflow"
         details = {
             "operation": operation,
             "workflow_id": str(workflow_id),
             "changes": ["The copy has no link to the original"],
+            **public_playlist_warning(original),
         }
     elif operation == "delete":
         workflow_id = require_uuid(tool_input, "workflow_id")
@@ -199,7 +203,7 @@ async def handle_manage_workflow(
         version = opt_int(
             tool_input, "version", default=1, minimum=1, maximum=1_000_000
         )
-        workflow = await load_workflow(ctx, workflow_id, version=version)
+        workflow, saved = await load_workflow_version(ctx, workflow_id, version)
         name = quoted(workflow.definition.name)
         description = f"Restore workflow {name} to version {version}"
         label = "Restore version"
@@ -208,6 +212,7 @@ async def handle_manage_workflow(
             "workflow_id": str(workflow_id),
             "version": version,
             "changes": [f"It is now at version {workflow.definition_version}"],
+            **public_playlist_warning(saved.definition),
         }
 
     return await propose_action(
@@ -371,14 +376,6 @@ def _project_schedule(schedule: Schedule) -> JsonDict:
     }
 
 
-async def _target_name(
-    ctx: ToolContext, workflow_id: UUID | None, sync_target: str | None
-) -> str:
-    if workflow_id is not None:
-        return quoted((await load_workflow(ctx, workflow_id)).definition.name)
-    return sync_target_label(str(sync_target))
-
-
 async def _what_it_does(ctx: ToolContext, sync_target: str | None) -> list[str]:
     """What the user should know before a sync runs by itself."""
     spec = sync_targets().get(sync_target or "")
@@ -394,7 +391,11 @@ async def handle_manage_schedule(
     operation = require_choice(tool_input, "operation", _SCHEDULE_OPERATIONS)
     workflow_id, sync_target = _resolve_target(tool_input)
     target_id = str(workflow_id) if workflow_id is not None else None
-    target = await _target_name(ctx, workflow_id, sync_target)
+    if workflow_id is not None:
+        scheduled = (await load_workflow(ctx, workflow_id)).definition
+        target, warning = quoted(scheduled.name), public_playlist_warning(scheduled)
+    else:
+        target, warning = sync_target_label(str(sync_target)), {}
     if operation != "upsert":
         await require_schedule(ctx, workflow_id, sync_target)
 
@@ -435,6 +436,7 @@ async def handle_manage_schedule(
                 f"It runs {cadence} at {hour:02d}:{minute:02d}, {timezone}",
                 *await _what_it_does(ctx, sync_target),
             ],
+            **warning,
         }
     elif operation == "toggle":
         enabled = require_bool(tool_input, "enabled")
@@ -452,6 +454,7 @@ async def handle_manage_schedule(
             ]
             if enabled
             else ["It keeps its times, and does not run"],
+            **(warning if enabled else {}),
         }
     else:  # delete
         description = f"Delete the schedule of {target}"

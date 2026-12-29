@@ -11,7 +11,7 @@ this module stores, calls the matching interface launcher, and returns the
 
 The ``details`` contract each propose stores (consumed by the interface launcher):
 
-- ``run_workflow`` — ``{operation, workflow_id}``
+- ``run_workflow`` — ``{operation, workflow_id, definition_version}``
 - ``import_connector_playlists`` — ``{operation, connector_name, identifiers, sync_direction, force}``
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``run_sync`` — ``{operation, target, limit?, force?}``
@@ -43,6 +43,7 @@ from src.application.chat.dispatchers._targets import (
     load_link,
     load_workflow,
     name_lines,
+    public_playlist_warning,
     quoted,
 )
 from src.application.chat.protocols import ToolContext
@@ -75,7 +76,9 @@ async def handle_run_workflow(
     details: JsonDict = {
         "operation": "run_workflow",
         "workflow_id": str(workflow_id),
-        "changes": ["It runs the version that is saved when you confirm"],
+        "definition_version": workflow.definition_version,
+        "changes": ["If the workflow changes before you confirm, it does not run"],
+        **public_playlist_warning(workflow.definition),
     }
     return await propose_action(
         ctx,

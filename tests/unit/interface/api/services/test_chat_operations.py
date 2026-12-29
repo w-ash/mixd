@@ -19,7 +19,7 @@ from src.application.use_cases._shared.sync_targets import SyncOptions
 from src.domain.entities import OperationResult
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import JsonDict
-from src.domain.exceptions import ToolExecutionError
+from src.domain.exceptions import OptimisticLockError, ToolExecutionError
 from src.interface.api.schemas.imports import OperationStartedResponse
 from src.interface.api.schemas.workflows import WorkflowRunStartedResponse
 from src.interface.api.services import chat_operations
@@ -82,18 +82,35 @@ class TestRunWorkflow:
         fake = AsyncMock(
             return_value=WorkflowRunStartedResponse(operation_id="op-9", run_id=run_id)
         )
-        action = _action("run_workflow", {"workflow_id": str(workflow_id)})
+        action = _action(
+            "run_workflow", {"workflow_id": str(workflow_id), "definition_version": 4}
+        )
 
         with patch.object(chat_operations, "launch_workflow_run", fake):
             envelope = await chat_operations.launch_chat_operation(action, _USER)
 
-        fake.assert_awaited_once_with(workflow_id, _USER)
+        fake.assert_awaited_once_with(workflow_id, _USER, definition_version=4)
         assert envelope == {
             "status": "operation_started",
             "operation_id": "op-9",
             "run_id": str(run_id),
             "description": "Do the thing",
         }
+
+    @pytest.mark.parametrize("version", [{}, {"definition_version": 4}])
+    async def test_a_workflow_that_changed_since_is_not_run(
+        self, version: dict[str, object]
+    ) -> None:
+        """Nor one whose proposal doesn't say which version it showed."""
+        workflow_id = uuid4()
+        fake = AsyncMock(side_effect=OptimisticLockError(workflow_id, 4))
+        action = _action("run_workflow", {"workflow_id": str(workflow_id), **version})
+
+        with (
+            patch.object(chat_operations, "launch_workflow_run", fake),
+            pytest.raises(ToolExecutionError, match="changed since"),
+        ):
+            await chat_operations.launch_chat_operation(action, _USER)
 
 
 class TestSyncPlaylistLink:

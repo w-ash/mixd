@@ -9,7 +9,6 @@ from uuid import UUID
 
 import pytest
 
-from src.application.chat.dispatchers import _common
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import strip_user_data
 from src.application.tools.registry import TOOLS, execute_tool
@@ -382,13 +381,6 @@ ABSENT_TARGETS: list[tuple[str, dict[str, object]]] = [
     ("run_workflow", {"workflow_id": GONE}),
     ("sync_playlist_link", {"link_id": GONE}),
 ]
-
-
-@pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> InMemoryPendingActionStore:
-    store = InMemoryPendingActionStore()
-    monkeypatch.setattr(_common, "pending_action_store", store)
-    return store
 
 
 def _ids(case: tuple[str, dict[str, object], *tuple[str, ...]]) -> str:

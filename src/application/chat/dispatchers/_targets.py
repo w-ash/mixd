@@ -19,17 +19,23 @@ from src.application.chat.user_data import wrap
 from src.application.runner import execute_use_case
 from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
+    descriptors_with,
 )
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
 from src.application.use_cases._shared.playlist_resolver import require_playlist_link
 from src.application.use_cases._shared.sync_targets import SyncTargetSpec
 from src.application.use_cases.export_likes import count_likes_to_send
+from src.application.workflows.nodes.config_accessors import (
+    cfg_bool,
+    cfg_str_or_none,
+)
 from src.domain.entities.playlist import ConnectorPlaylistLabel, Playlist
 from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.playlist_link import PlaylistLink
+from src.domain.entities.shared import JsonDict
 from src.domain.entities.tag import normalize_tag
 from src.domain.entities.track import ConnectorTrack, Track
-from src.domain.entities.workflow import Workflow
+from src.domain.entities.workflow import Workflow, WorkflowDef, WorkflowVersion
 from src.domain.exceptions import (
     NotFoundError,
     PlaylistNotEditableError,
@@ -152,22 +158,53 @@ async def load_artist_name(ctx: ToolContext, artist_id: UUID) -> str:
     return await _read(ctx, _fetch)
 
 
-async def load_workflow(
-    ctx: ToolContext, workflow_id: UUID, *, version: int | None = None
-) -> Workflow:
-    """The user's workflow. With ``version``, also check that it has that one."""
+async def load_workflow(ctx: ToolContext, workflow_id: UUID) -> Workflow:
+    """The user's workflow."""
 
     async def _fetch(uow: UnitOfWorkProtocol) -> Workflow:
+        return await uow.get_workflow_repository().get_workflow_by_id(
+            workflow_id, user_id=ctx.user_id
+        )
+
+    return await _read(ctx, _fetch)
+
+
+async def load_workflow_version(
+    ctx: ToolContext, workflow_id: UUID, version: int
+) -> tuple[Workflow, WorkflowVersion]:
+    """The user's workflow, and one of its saved versions."""
+
+    async def _fetch(uow: UnitOfWorkProtocol) -> tuple[Workflow, WorkflowVersion]:
         workflow = await uow.get_workflow_repository().get_workflow_by_id(
             workflow_id, user_id=ctx.user_id
         )
-        if version is not None:
-            await uow.get_workflow_version_repository().get_version(
-                workflow_id, version
-            )
-        return workflow
+        saved = await uow.get_workflow_version_repository().get_version(
+            workflow_id, version
+        )
+        return workflow, saved
 
     return await _read(ctx, _fetch)
+
+
+def public_playlist_warning(definition: WorkflowDef) -> JsonDict:
+    """The ``warning`` of a card for a workflow that makes a public playlist, or nothing.
+
+    Such a playlist shows the user's name to others, and it can be for good. The
+    steps are read as the run reads them.
+    """
+    asked = {
+        cfg_str_or_none(task.config, "connector")
+        for task in definition.tasks
+        if task.type == "destination.create_playlist"
+        and cfg_bool(task.config, "public")
+    }
+    lines = [
+        f"This workflow makes a public playlist on {service.display_name}."
+        f" {service.public_playlist_note}"
+        for service in descriptors_with("playlist_export")
+        if service.name in asked and service.public_playlist_note is not None
+    ]
+    return {"warning": " ".join(lines)} if lines else {}
 
 
 async def require_schedule(

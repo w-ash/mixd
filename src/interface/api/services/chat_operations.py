@@ -17,6 +17,7 @@ the frontend ``ToolResultCard`` can dispatch a progress card on
 """
 
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Final
 from uuid import UUID
 
 from src.application.chat.pending_actions import PendingAction
@@ -29,13 +30,18 @@ from src.application.use_cases.import_connector_playlist_as_canonical import (
 from src.application.use_cases.rebuild_play_history import run_rebuild
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonDict
-from src.domain.exceptions import ToolExecutionError
+from src.domain.exceptions import OptimisticLockError, ToolExecutionError
 from src.interface.api.services.artist_minting import launch_artist_minting
 from src.interface.api.services.playlist_sync import launch_playlist_link_sync
 from src.interface.api.services.progress import OperationBoundEmitter
 from src.interface.api.services.sse_operations import launch_sse_operation
 from src.interface.api.services.sync_runs import launch_sync
 from src.interface.api.services.workflow_execution import launch_workflow_run
+
+_WORKFLOW_CHANGED: Final = (
+    "The workflow has changed since this run was proposed, so nothing ran. Read it "
+    "again and propose the run anew."
+)
 
 # One launcher: reads the confirmed action's details, kicks off the background
 # operation, and returns the ``(operation_id, run_id)`` handle for the envelope.
@@ -85,10 +91,18 @@ def _flag(details: JsonDict, key: str) -> bool:
 async def _launch_run_workflow(
     details: JsonDict, user_id: str
 ) -> tuple[str, str | None]:
-    """Mirror ``POST /workflows/{id}/run`` (``launch_workflow_run``)."""
+    """Run the workflow, if it is still the one that the proposal showed."""
 
     workflow_id = UUID(_require_str(details, "workflow_id"))
-    resp = await launch_workflow_run(workflow_id, user_id)
+    version = _opt_int(details, "definition_version")
+    try:
+        if version is None:
+            raise ToolExecutionError(_WORKFLOW_CHANGED)
+        resp = await launch_workflow_run(
+            workflow_id, user_id, definition_version=version
+        )
+    except OptimisticLockError as error:
+        raise ToolExecutionError(_WORKFLOW_CHANGED) from error
     return resp.operation_id, str(resp.run_id)
 
 
