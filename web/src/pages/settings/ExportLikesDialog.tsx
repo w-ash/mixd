@@ -75,10 +75,8 @@ export function ExportLikesDialog({
   const value = typed ?? String(Math.min(FIRST_EXPORT, toSend));
   const limit = value === "" ? Number.NaN : Number(value);
   const least = toTakeBack > 0 ? 0 : 1;
-  const isValid =
-    toSend === 0 ||
-    (Number.isInteger(limit) && limit >= least && limit <= toSend);
-  const sends = toSend > 0 && limit !== 0;
+  const isValid = Number.isInteger(limit) && limit >= least && limit <= toSend;
+  const sends = limit !== 0;
 
   const close = (next: boolean) => {
     onOpenChange(next);
@@ -104,7 +102,7 @@ export function ExportLikesDialog({
       confirmLabel={actions.charAt(0).toUpperCase() + actions.slice(1)}
       disabled={!isValid}
       onConfirm={() => {
-        onSend(sends ? limit : 0);
+        onSend(limit);
         close(false);
       }}
     >
