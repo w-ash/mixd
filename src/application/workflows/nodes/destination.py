@@ -68,7 +68,8 @@ def _with_changes(
     place: PlaylistPlace | None = None,
 ) -> NodeResult:
     """The node's result, with what the run's history shows of the write."""
-    if changes == PlaylistChanges():
+    # A step that changed nothing at a service still says where the playlist is.
+    if connector is None and changes == PlaylistChanges():
         return {"tracklist": tracklist}
     return {
         "tracklist": tracklist,
