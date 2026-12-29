@@ -4,7 +4,11 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "#/components/ui/sonner";
-import { makePlaylistDetail, makePlaylistSummary } from "#/test/factories";
+import {
+  makeConnectorMetadata,
+  makePlaylistDetail,
+  makePlaylistSummary,
+} from "#/test/factories";
 import { preferenceWrites } from "#/test/preference-writes";
 import { server } from "#/test/setup";
 import {
@@ -12,6 +16,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "#/test/test-utils";
 
 import { TrackDetail } from "./TrackDetail";
@@ -48,10 +53,6 @@ const mockTrack = {
       connector_track_artists: ["Radiohead"],
     },
   ],
-  like_status: {
-    spotify: { is_liked: true, liked_at: "2025-03-15T10:30:00Z" },
-    lastfm: { is_liked: false, liked_at: null },
-  },
   play_summary: {
     total_plays: 127,
     first_played: "2024-01-10T14:00:00Z",
@@ -111,15 +112,6 @@ describe("TrackDetail", () => {
     );
   });
 
-  it("shows the release day that the API gives, west of UTC", async () => {
-    vi.stubEnv("TZ", "America/Los_Angeles");
-    overrideTrackDetail({ ...mockTrack, release_date: "1997-01-01T00:00:00Z" });
-
-    renderTrackDetail();
-
-    expect(await screen.findByText("Jan 1, 1997")).toBeInTheDocument();
-  });
-
   it("links the album to its page, and an album with no page is plain text", async () => {
     overrideTrackDetail({ ...mockTrack, album_id: "ok" });
     const { unmount } = renderTrackDetail();
@@ -142,109 +134,6 @@ describe("TrackDetail", () => {
     expect(skeletons.length).toBeGreaterThan(0);
   });
 
-  it("displays track metadata when loaded", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getAllByText("Radiohead").length).toBeGreaterThan(0);
-    expect(screen.getByText("OK Computer")).toBeInTheDocument();
-    expect(screen.getByText("6:26")).toBeInTheDocument();
-    expect(screen.getByText(/1997/)).toBeInTheDocument();
-    expect(screen.getByText("GBAYE9700100")).toBeInTheDocument();
-  });
-
-  it("displays connector mappings with provenance badges", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    // Match method badges
-    expect(screen.getByText("Direct")).toBeInTheDocument();
-    expect(screen.getByText("Artist/Title")).toBeInTheDocument();
-
-    // Confidence badges
-    expect(screen.getByText("100%")).toBeInTheDocument();
-    expect(screen.getByText("85%")).toBeInTheDocument();
-
-    // Manual override badge
-    expect(screen.getByText("Manual")).toBeInTheDocument();
-  });
-
-  it("shows title mismatch warning when connector title differs", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    // The title mismatch warning text
-    expect(screen.getByText(/Service title differs/)).toBeInTheDocument();
-  });
-
-  it("displays like status per service", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("spotify")).toBeInTheDocument();
-    expect(screen.getByText("lastfm")).toBeInTheDocument();
-    expect(screen.getByText("Liked")).toBeInTheDocument();
-    expect(screen.getByText("Not liked")).toBeInTheDocument();
-  });
-
-  it("displays play summary", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("127")).toBeInTheDocument();
-  });
-
-  it("displays playlists containing the track", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("Chill Vibes")).toBeInTheDocument();
-    expect(screen.getByText("Rock Classics")).toBeInTheDocument();
-    expect(screen.getByText("Relaxing tracks")).toBeInTheDocument();
-  });
-
   it("links a resolved artist credit and leaves an unresolved one as text", async () => {
     overrideTrackDetail({
       ...mockTrack,
@@ -262,82 +151,6 @@ describe("TrackDetail", () => {
     expect(
       screen.queryByRole("link", { name: "Unresolved Guest" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("shows back link to library", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    const backLink = screen.getByRole("link", { name: /Library/ });
-    expect(backLink).toBeInTheDocument();
-    expect(backLink).toHaveAttribute("href", "/library");
-  });
-
-  it("shows merge button", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("Merge with...")).toBeInTheDocument();
-  });
-
-  it("shows empty play history when no plays", async () => {
-    overrideTrackDetail({
-      ...mockTrack,
-      play_summary: { total_plays: 0, first_played: null, last_played: null },
-    });
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("No play history recorded.")).toBeInTheDocument();
-  });
-
-  it("shows empty playlists state", async () => {
-    overrideTrackDetail({ ...mockTrack, playlists: [] });
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getByText("Not in any playlists.")).toBeInTheDocument();
-  });
-
-  it("shows text labels on mapping action buttons", async () => {
-    overrideTrackDetail(mockTrack);
-
-    renderTrackDetail();
-
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-        "Paranoid Android",
-      );
-    });
-
-    expect(screen.getAllByText("Relink").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Unlink").length).toBeGreaterThan(0);
   });
 
   it("sets the preference, and undoes it", async () => {
@@ -396,6 +209,173 @@ describe("TrackDetail", () => {
 
     expect(
       await screen.findByRole("link", { name: "Low Tide" }),
+    ).toBeInTheDocument();
+  });
+
+  it("gives the album, the release year and the length, west of UTC too", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    overrideTrackDetail({ ...mockTrack, release_date: "1997-01-01T00:00:00Z" });
+    renderTrackDetail();
+
+    const album = await screen.findByText("OK Computer");
+    expect(album.parentElement).toHaveTextContent("OK Computer · 1997 · 6:26");
+  });
+
+  it("reads well with no plays, cover, album, playlists or services", async () => {
+    overrideTrackDetail({
+      ...mockTrack,
+      album: null,
+      release_date: null,
+      duration_ms: null,
+      isrc: null,
+      connector_mappings: [],
+      playlists: [],
+      play_summary: { total_plays: 0, first_played: null, last_played: null },
+    });
+    renderTrackDetail();
+
+    expect(
+      await screen.findByText(
+        "No plays yet. They show here after the next import.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not in a playlist yet.")).toBeInTheDocument();
+    expect(screen.getByText("No service has this song")).toBeInTheDocument();
+    expect(screen.getByText("Not rated yet")).toBeInTheDocument();
+    expect(screen.queryByText("Listen on")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("—");
+  });
+
+  it("says in words what the rating means", async () => {
+    overrideTrackDetail({ ...mockTrack, preference: "hmm" });
+    renderTrackDetail();
+
+    expect(await screen.findByText("Hmm")).toBeInTheDocument();
+    expect(screen.getByText(/need to listen/)).toBeInTheDocument();
+  });
+
+  it("offers the song only where music plays, at the primary record", async () => {
+    const [spotify, lastfm] = mockTrack.connector_mappings;
+    server.use(
+      http.get("*/api/v1/connectors", () =>
+        HttpResponse.json([
+          makeConnectorMetadata({ name: "spotify" }),
+          makeConnectorMetadata({ name: "lastfm" }),
+          makeConnectorMetadata({ name: "tidal" }),
+        ]),
+      ),
+    );
+    overrideTrackDetail({
+      ...mockTrack,
+      connector_mappings: [
+        { ...spotify, external_url: "https://spotify.test/main" },
+        {
+          ...spotify,
+          mapping_id: 11,
+          is_primary: false,
+          external_url: "https://spotify.test/spare",
+        },
+        { ...lastfm, external_url: "https://lastfm.test/song" },
+      ],
+    });
+    renderTrackDetail();
+
+    const label = await screen.findByText("Listen on");
+    const links = within(label.parentElement as HTMLElement).getAllByRole(
+      "link",
+    );
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://spotify.test/main",
+    ]);
+  });
+
+  describe("matching details", () => {
+    const details = () => screen.getByRole("group");
+    const withSpotify = (mapping: Record<string, unknown>) =>
+      overrideTrackDetail({
+        ...mockTrack,
+        connector_mappings: [
+          { ...mockTrack.connector_mappings[0], ...mapping },
+        ],
+      });
+
+    it("stay closed for sure matches, and hold what repairs them", async () => {
+      overrideTrackDetail(mockTrack);
+      renderTrackDetail();
+
+      const summary = await screen.findByText("Matching details");
+      expect(details()).not.toHaveAttribute("open");
+      expect(screen.queryByText(/Check the match/)).not.toBeInTheDocument();
+
+      await userEvent.click(summary);
+
+      expect(details()).toHaveAttribute("open");
+      expect(within(details()).getByText("GBAYE9700100")).toBeInTheDocument();
+      expect(
+        within(details()).getByRole("button", { name: "Merge with…" }),
+      ).toBeInTheDocument();
+    });
+
+    it("open for another version, and a line under the header leads there", async () => {
+      Element.prototype.scrollIntoView = vi.fn();
+      withSpotify({ connector_track_title: "Paranoid Android (Live)" });
+      renderTrackDetail();
+
+      expect(
+        await screen.findByText(
+          /Spotify has this as “Paranoid Android \(Live\)”\./,
+        ),
+      ).toBeInTheDocument();
+      expect(details()).toHaveAttribute("open");
+      expect(details()).toHaveTextContent("1 service record · 1 to check");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Check the match" }),
+      );
+      expect(details().querySelector("summary")).toHaveFocus();
+    });
+
+    it("open for a match below 80 percent, and say how sure mixd is", async () => {
+      withSpotify({ confidence: 62 });
+      renderTrackDetail();
+
+      expect(
+        await screen.findByText(
+          /only 62% sure that this is the song on Spotify/,
+        ),
+      ).toBeInTheDocument();
+      expect(details()).toHaveAttribute("open");
+    });
+  });
+
+  it("shows eight playlists, then all of them", async () => {
+    overrideTrackDetail({
+      ...mockTrack,
+      playlists: Array.from({ length: 10 }, (_, i) => ({
+        id: i,
+        name: `List ${i}`,
+      })),
+    });
+    renderTrackDetail();
+
+    await screen.findByText("Playlists · 10");
+    expect(screen.getAllByRole("link", { name: /^List/ })).toHaveLength(8);
+    await userEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(screen.getAllByRole("link", { name: /^List/ })).toHaveLength(10);
+  });
+
+  it("shows eight tags, and the rest in the dialog that adds one", async () => {
+    overrideTrackDetail({
+      ...mockTrack,
+      tags: Array.from({ length: 10 }, (_, i) => `tag${i}`),
+    });
+    renderTrackDetail();
+
+    const more = await screen.findByRole("button", { name: "+2 more" });
+    expect(screen.queryByText("tag9")).not.toBeInTheDocument();
+    await userEvent.click(more);
+    expect(
+      within(await screen.findByRole("dialog")).getByText("tag9"),
     ).toBeInTheDocument();
   });
 });

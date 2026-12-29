@@ -17,13 +17,19 @@ const ICON = "size-3.5 text-current";
 interface PreferenceToggleProps {
   value: NullablePreferenceState;
   onChange: (state: NullablePreferenceState) => void;
+  /** Say beside the buttons what the rating means. A touch screen has no tooltip. */
+  showMeaning?: boolean;
 }
 
-export function PreferenceToggle({ value, onChange }: PreferenceToggleProps) {
+export function PreferenceToggle({
+  value,
+  onChange,
+  showMeaning = false,
+}: PreferenceToggleProps) {
   // Side by side, a tap area wider than its button would cover the next one.
   const buttonClass = "size-7 after:min-w-full pointer-coarse:size-11";
 
-  return (
+  const buttons = (
     <div className="inline-flex items-center gap-1 rounded-lg border border-border-muted bg-surface-sunken p-1">
       {PREFERENCES.map((state) => {
         const isActive = value === state.value;
@@ -58,6 +64,26 @@ export function PreferenceToggle({ value, onChange }: PreferenceToggleProps) {
           <X />
         </IconButton>
       )}
+    </div>
+  );
+  if (!showMeaning) return buttons;
+
+  const chosen = PREFERENCES.find((state) => state.value === value);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {buttons}
+      <p className="text-sm text-text-muted">
+        {chosen ? (
+          <>
+            <span className="font-display font-medium text-text">
+              {chosen.name}
+            </span>{" "}
+            · {chosen.meaning}
+          </>
+        ) : (
+          "Not rated yet"
+        )}
+      </p>
     </div>
   );
 }

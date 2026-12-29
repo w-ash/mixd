@@ -3,6 +3,7 @@
  * Track Detail and tag payloads derived from them.
  */
 import type {
+  ConnectorMappingSchema,
   LibraryTrackSchema,
   TagSummarySchema,
   TrackDetailSchema,
@@ -12,6 +13,7 @@ import type {
 import type { BatchPreferenceResponse } from "../../src/api/generated/model/batchPreferenceResponse";
 import { PREFERENCES } from "../../src/lib/preferences";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
+import { TIDES } from "./covers";
 import { PLAYLISTS } from "./playlists";
 import { type ApiMocks, json, type MockRequest, paged } from "./route-mock";
 
@@ -248,55 +250,57 @@ export function catalogTrack(index: number): TrackSummarySchema {
 
 // ─── Track detail ────────────────────────────────────────────────────────────
 
-/** Track Detail for the first library row, matched on two services by unlike methods. */
+/** One service's record of the first library row. */
+const record = (
+  n: number,
+  connector_name: string,
+  overrides: Partial<ConnectorMappingSchema> = {},
+): ConnectorMappingSchema => ({
+  mapping_id: fixtureId("mapping", n),
+  connector_name,
+  connector_track_id: `${connector_name}-glass-harbour-${n}`,
+  match_method: "direct",
+  confidence: 100,
+  origin: "automatic",
+  is_primary: true,
+  connector_track_title: LIBRARY[0].title,
+  connector_track_artists: LIBRARY[0].artists.map(({ name }) => name),
+  external_url: `https://example.test/${connector_name}/${n}`,
+  ...overrides,
+});
+
+/** Track Detail for the first library row, matched surely on every service. */
 export function makeTrackDetail(
   overrides: Partial<TrackDetailSchema> = {},
 ): TrackDetailSchema {
   const [track] = LIBRARY;
-  const artists = track.artists.map((artist) => artist.name);
   return {
     id: track.id,
     title: track.title,
     artists: track.artists,
     album: track.album,
     album_id: track.album_id,
+    cover_url: TIDES,
     duration_ms: track.duration_ms,
     release_date: "2021-10-08",
     isrc: "QZFXT2100417",
     connector_mappings: [
-      {
-        mapping_id: fixtureId("mapping", 1),
-        connector_name: "spotify",
-        connector_track_id: "5FxGlassHarbour0000001",
-        match_method: "direct",
-        confidence: 100,
-        origin: "automatic",
-        is_primary: true,
-        connector_track_title: track.title,
-        connector_track_artists: artists,
-      },
-      {
-        mapping_id: fixtureId("mapping", 2),
-        connector_name: "spotify",
-        connector_track_id: "5FxGlassHarbour0000002",
+      record(1, "spotify"),
+      record(2, "spotify", {
         match_method: "search_fallback",
-        confidence: 78,
-        origin: "automatic",
+        confidence: 91,
         is_primary: false,
         connector_track_title: `${track.title} - 2024 Remaster`,
-        connector_track_artists: artists,
-      },
-      {
-        mapping_id: fixtureId("mapping", 3),
-        connector_name: "lastfm",
-        connector_track_id: "mira solene::glass harbour",
+      }),
+      record(3, "apple"),
+      record(4, "lastfm", {
         match_method: "artist_title",
-        confidence: 91,
+        confidence: 62,
         origin: "manual_override",
-        is_primary: true,
         connector_track_title: "Glass Harbor",
-        connector_track_artists: artists,
-      },
+        external_url: null,
+      }),
+      record(5, "musicbrainz", { match_method: "mbid" }),
     ],
     play_summary: {
       total_plays: track.total_plays ?? 0,
@@ -312,6 +316,82 @@ export function makeTrackDetail(
     ...overrides,
   };
 }
+
+const trackPage = (overrides: Partial<TrackDetailSchema>): ApiMocks => ({
+  "GET /tracks/{track_id}": json(makeTrackDetail(overrides)),
+});
+
+const NO_PLAYS = { total_plays: 0, first_played: null, last_played: null };
+const LONG_ROW = LIBRARY[1];
+
+/** The states of a track's page, by what is known of the track. */
+export const trackStates = {
+  "never-played": trackPage({
+    play_summary: NO_PLAYS,
+    playlists: [],
+    tags: [],
+    preference: null,
+    connector_mappings: [record(1, "spotify")],
+  }),
+  "one-play": trackPage({
+    play_summary: {
+      total_plays: 1,
+      first_played: daysAgo(3),
+      last_played: daysAgo(3),
+    },
+    playlists: [],
+    tags: [],
+    preference: "hmm",
+  }),
+  "few-plays": trackPage({
+    play_summary: {
+      total_plays: 3,
+      first_played: daysAgo(40),
+      last_played: hoursAgo(3),
+    },
+  }),
+  "doubtful-match": trackPage({
+    connector_mappings: [
+      record(1, "spotify"),
+      record(3, "apple", {
+        match_method: "search_fallback",
+        confidence: 86,
+        connector_track_title: "Glass Harbour (Live at Vega)",
+      }),
+    ],
+  }),
+  "outside-library": trackPage({
+    ...OUTSIDE_LIBRARY[0],
+    cover_url: null,
+    release_date: null,
+    isrc: null,
+    connector_mappings: [],
+    play_summary: NO_PLAYS,
+    playlists: [],
+  }),
+  long: trackPage({
+    title: LONG_ROW.title,
+    artists: LONG_ROW.artists,
+    album: LONG_ROW.album,
+    album_id: LONG_ROW.album_id,
+    duration_ms: LONG_ROW.duration_ms,
+    preference: "skip",
+    connector_mappings: [
+      record(1, "spotify", { connector_track_title: LONG_ROW.title }),
+      record(3, "apple", { connector_track_title: LONG_ROW.title }),
+      record(6, "tidal", { connector_track_title: LONG_ROW.title }),
+    ],
+    tags: [
+      ...["mood:hypnotic", "mood:melancholy", "energy:low", "autumn"],
+      ...["context:late night", "context:dinner", "instrumental", "live"],
+      ...["context:reading", "wedding shortlist", "strings"],
+    ],
+    playlists: Array.from({ length: 14 }, (_, i) => ({
+      ...PLAYLISTS[i % PLAYLISTS.length],
+      id: fixtureId("playlist", i + 1),
+    })),
+  }),
+} satisfies Record<string, ApiMocks>;
 
 // ─── Tags ────────────────────────────────────────────────────────────────────
 

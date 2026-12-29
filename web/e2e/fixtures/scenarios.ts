@@ -50,10 +50,9 @@ import {
 import {
   albumIdOf,
   LIBRARY,
-  makeTrackDetail,
-  OUTSIDE_LIBRARY,
   outsideLibraryMatches,
   trackMocks,
+  trackStates,
   writableLibrary,
 } from "./tracks";
 import {
@@ -323,8 +322,12 @@ const openBulkPreference = async (page: Page) => {
   await page.getByRole("menu").waitFor();
 };
 
-const searchForDuplicate = async (page: Page) => {
-  await openDialog(/^Merge with/)(page);
+const openMatching = (page: Page) => page.getByText("Matching details").click();
+
+/** Open one of the repairs, and look for the other song. */
+const searchFrom = (repair: RegExp) => async (page: Page) => {
+  await openMatching(page);
+  await openDialog(repair)(page);
   await page.keyboard.type("elevator");
   await page.getByRole("option").first().waitFor();
 };
@@ -590,33 +593,29 @@ export const SCENARIOS: Scenario[] = [
   },
 
   ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
+  ...eachState("track-detail/", trackStates, { path: TRACK }),
+  { name: "track-detail/matching-open", path: TRACK, act: openMatching },
   {
-    name: "track-detail/outside-library",
+    name: "track-detail/dialog-move",
     path: TRACK,
-    mocks: {
-      "GET /tracks/{track_id}": json(
-        makeTrackDetail({
-          ...OUTSIDE_LIBRARY[0],
-          play_summary: { total_plays: 0 },
-          playlists: [],
-        }),
-      ),
-    },
+    act: searchFrom(/^Move to another song/),
+    region: dialog,
   },
   {
-    name: "track-detail/few-plays",
+    name: "track-detail/dialog-tags",
     path: TRACK,
-    mocks: {
-      "GET /tracks/{track_id}": json(
-        makeTrackDetail({ play_summary: { total_plays: 3 } }),
-      ),
-    },
+    act: openDialog("Add tag"),
+    region: dialog,
   },
-
+  {
+    name: "track-detail/song-playing",
+    path: TRACK,
+    mocks: playingMocks(),
+  },
   {
     name: "track-detail/dialog-merge",
     path: TRACK,
-    act: searchForDuplicate,
+    act: searchFrom(/^Merge with/),
     region: dialog,
   },
   {
@@ -1079,14 +1078,19 @@ export const SCENARIOS: Scenario[] = [
     mocks: playingMocks(),
     widths: MOBILE_SHELL,
   },
-  { name: "now-playing/song", path: "/library", region: playerBar,
-    mocks: playingMocks() },
+  {
+    name: "now-playing/song",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(),
+  },
   {
     name: "now-playing/folded",
     path: "/library",
     region: playerBar,
     mocks: playingMocks(),
-    act: (page) => page.getByRole("button", { name: "Fold the player" }).click(),
+    act: (page) =>
+      page.getByRole("button", { name: "Fold the player" }).click(),
   },
   {
     name: "now-playing/podcast",

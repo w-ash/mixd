@@ -32,7 +32,7 @@ Dashboard and Stats are merged into a single page at `/`. The dashboard IS the s
 | `/` | Dashboard | Flow 7.1 | Stats, connector health, freshness alerts, recent activity |
 | `/library` | Track List | Flow 2.1 | Paginated, searchable, filterable; default sort = most recently played (v0.10.4). `?library=out` shows the songs outside the library |
 | `/library/plays` | Play History Feed | Flow 2.4 | Chart-as-date-navigator + virtualized play feed; `?track_id=` narrows to one track (v0.10.4) |
-| `/library/:id` | Track Detail | Flow 2.2, 2.3 | Metadata, mappings, likes, play history, actions. Opens for a song outside the library too |
+| `/library/:id` | Track Detail | Flow 2.2, 2.3 | Cover, rating, tags and links to the services; plays; playlists; matching details, closed. Opens for a song outside the library too |
 | `/artists` | Artist List | Flow 8.1 | Artists with a library song, and favorites. Searchable, sortable, favorites and same-name filters; default sort = most plays (v0.12.1) |
 | `/artists/:id` | Artist Detail | Flow 8.2 | Connector links, albums, tracks (v0.12.1) |
 | `/albums` | Album List | Flow 8.3 | Albums with a library song. Searchable, sortable; default sort = most plays; `?artist=` narrows to one artist (v0.12.2) |
@@ -68,8 +68,8 @@ Every page has an empty state. Text guides users to the canonical location for t
 | Workflows `/workflows` | "No workflows yet. Create your first workflow or start from a template." [Create Workflow] [Browse Templates] |
 | Activity `/settings/activity` | "No activity yet. Start an import from Settings → Sync, or run a workflow, and it shows here." |
 | Playlist Detail (no tracks) | "This playlist is empty. Add tracks by linking a connector playlist or using workflows." |
-| Track Detail (no mappings) | "Not mapped to any services. This track exists only in your Mixd library." |
-| Track Detail (no plays) | "No play data. Import listening history from the Import Center." |
+| Track Detail (no mappings) | "No service has this song" |
+| Track Detail (no plays) | "No plays yet. They show here after the next import." |
 
 ---
 
