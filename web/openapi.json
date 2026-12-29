@@ -2247,6 +2247,60 @@
         }
       }
     },
+    "/api/v1/tracks/{track_id}/mappings/{mapping_id}/confirm": {
+      "patch": {
+        "tags": [
+          "tracks"
+        ],
+        "summary": "Confirm Mapping",
+        "description": "Record that the user checked this match and that it is right.",
+        "operationId": "confirm_mapping_api_v1_tracks__track_id__mappings__mapping_id__confirm_patch",
+        "parameters": [
+          {
+            "name": "track_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Track Id"
+            }
+          },
+          {
+            "name": "mapping_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Mapping Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackDetailSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tracks/{track_id}/preference": {
       "put": {
         "tags": [
