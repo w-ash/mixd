@@ -158,7 +158,7 @@ describe("PlaylistRuleDialog", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("never lowers a rating");
     expect(dialog).toHaveTextContent(
-      "falls back to the rating of another rule, or to Yah if you like it on a service",
+      "falls back to the rating of another rule, to the one you gave it before, or to Yah if you like it on a service",
     );
 
     await userEvent.click(screen.getByRole("radio", { name: "A tag" }));

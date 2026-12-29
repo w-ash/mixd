@@ -135,7 +135,9 @@ describe("PlaylistRulesSection", () => {
         .map((r) => r.getAttribute("aria-label")),
     ).toEqual(["Star rule", "Hmm rule", "mood:chill rule"]);
     expect(
-      screen.getByText(/falls back to the rating of another rule, or to Yah/),
+      screen.getByText(
+        /falls back to the rating of another rule, to the one you gave it before, or to Yah/,
+      ),
     ).toHaveTextContent("To empty a playlist and keep what it gave");
   });
 

@@ -32,7 +32,7 @@ const GIVES = [
 
 /** What becomes of a rating that a rule gave, when its song leaves the playlist. */
 export const LEAVING_RATING =
-  "A song that leaves the playlist loses the rule's rating. It falls back to the rating of another rule, or to Yah if you like it on a service.";
+  "A song that leaves the playlist loses the rule's rating. It falls back to the rating of another rule, to the one you gave it before, or to Yah if you like it on a service.";
 
 interface PlaylistRuleDialogProps {
   open: boolean;

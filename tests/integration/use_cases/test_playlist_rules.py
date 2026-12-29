@@ -16,6 +16,7 @@ from src.application.runner import execute_use_case
 from src.application.use_cases.apply_playlist_assignments import (
     run_apply_playlist_assignments,
 )
+from src.application.use_cases.export_likes import count_exports
 from src.application.use_cases.set_track_preferences import (
     PreferenceChange,
     SetTrackPreferencesCommand,
@@ -568,3 +569,44 @@ async def test_the_run_is_on_record(new_fm):
     assert checkpoint.service == "newfm"
     assert rated.last_run_at == tagged.last_run_at == checkpoint.last_timestamp
     assert checkpoint.last_timestamp >= before
+
+
+async def _likes_to_change(service: str) -> tuple[int, int]:
+    """How many likes an export would send there, and take back."""
+    to_send, to_take_back = await _in_uow(
+        lambda uow: count_exports([service], uow, user_id=TEST_USER_ID)
+    )
+    return to_send[service], to_take_back[service]
+
+
+async def test_a_rule_that_rated_a_song_since_keeps_its_like(new_fm):
+    """Last.fm takes only Stars. The rule spoke after the user, also when it is gone."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p2", "add_tag", "known")
+    new_fm.remote.songs["p2"] = ["A"]
+    _ = await _run()
+    await _rate_by_hand("A", "star", datetime.now(UTC) - timedelta(days=1))
+    await _like("A", "lastfm", datetime.now(UTC) - timedelta(days=1))
+    await _rate_by_hand("A", "yah", datetime.now(UTC))
+    assert await _likes_to_change("lastfm") == (0, 1)
+
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    assert await _rating("A") == STAR
+    assert await _likes_to_change("lastfm") == (0, 0)
+
+    new_fm.remote.songs["p1"] = []
+    _ = await _run()
+    assert await _rating("A") == ("yah", "manual")
+    assert await _likes_to_change("lastfm") == (0, 0)
+
+
+async def test_a_star_of_a_rule_is_sent_only_while_the_rule_gives_it(new_fm):
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    assert await _likes_to_change("lastfm") == (1, 0)
+
+    new_fm.remote.songs["p1"] = []
+    _ = await _run()
+    assert await _likes_to_change("lastfm") == (0, 0)
