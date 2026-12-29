@@ -1,10 +1,7 @@
 import { ChevronDown, X } from "lucide-react";
 import type { ConnectorMetadataSchema } from "#/api/generated/model/connectorMetadataSchema";
 import type { TrackFacetsSchema } from "#/api/generated/model/trackFacetsSchema";
-import {
-  PREFERENCES,
-  PreferenceToggle,
-} from "#/components/shared/PreferenceToggle";
+import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
 import { TagFilter } from "#/components/shared/TagFilter";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -30,6 +27,7 @@ import {
   RECENCY_ANY,
   RECENCY_PRESETS,
 } from "#/lib/play-filters";
+import { PREFERENCES } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
 interface LibraryFilterPanelProps {

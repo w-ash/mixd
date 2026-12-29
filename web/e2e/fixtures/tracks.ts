@@ -10,7 +10,7 @@ import type {
   TrackSummarySchema,
 } from "../../src/api/generated/model";
 import type { BatchPreferenceResponse } from "../../src/api/generated/model/batchPreferenceResponse";
-import { PREFERENCE_STATES } from "../../src/lib/filters-to-workflow";
+import { PREFERENCES } from "../../src/lib/preferences";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
 import { PLAYLISTS } from "./playlists";
 import { type ApiMocks, json, type MockRequest, paged } from "./route-mock";
@@ -186,6 +186,7 @@ export const LIBRARY: LibraryTrackSchema[] = [
   }),
   row("Orchard Hymn", "Static Orchard", "Copper Wire", 312),
   row("Slow Dial", "Dial Tone Romance", "Please Stay on the Line", 205, {
+    preference: "skip",
     total_plays: 5,
     last_played: daysAgo(95),
   }),
@@ -228,9 +229,9 @@ const count = (matches: (track: LibraryTrackSchema) => boolean): number =>
 
 const FACETS: TrackFacetsSchema = {
   preference: Object.fromEntries(
-    PREFERENCE_STATES.map((state) => [
-      state,
-      count((t) => t.preference === state),
+    PREFERENCES.map(({ value }) => [
+      value,
+      count((t) => t.preference === value),
     ]),
   ),
   liked: {

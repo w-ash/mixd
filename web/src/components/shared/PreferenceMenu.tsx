@@ -9,12 +9,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import { PREFERENCES } from "#/lib/preferences";
 
-import {
-  PREFERENCES,
-  PreferenceBadge,
-  type PreferenceState,
-} from "./PreferenceToggle";
+import { PreferenceBadge, type PreferenceState } from "./PreferenceToggle";
 
 interface PreferenceMenuProps {
   /** The current preference. `undefined` when the tracks have different ones. */
@@ -27,7 +24,7 @@ interface PreferenceMenuProps {
   children: ReactNode;
 }
 
-/** The four preferences and Clear, for places too small for `PreferenceToggle`. */
+/** Every rating and Clear, for places too small for `PreferenceToggle`. */
 export function PreferenceMenu({
   value,
   onChange,

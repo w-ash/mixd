@@ -2,13 +2,10 @@ import { CircleDashed } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { IconButton } from "#/components/ui/icon-button";
+import { preferenceName } from "#/lib/preferences";
 
 import { PreferenceMenu } from "./PreferenceMenu";
-import {
-  PreferenceBadge,
-  type PreferenceState,
-  preferenceName,
-} from "./PreferenceToggle";
+import { PreferenceBadge, type PreferenceState } from "./PreferenceToggle";
 
 interface PreferenceButtonProps
   extends Pick<

@@ -20,23 +20,6 @@ import type { PreferenceState } from "#/components/shared/PreferenceToggle";
 
 export type TagMatchMode = "and" | "or";
 
-/** Runtime list of valid preference states — used for URL param validation. */
-export const PREFERENCE_STATES: readonly PreferenceState[] = [
-  "hmm",
-  "nah",
-  "yah",
-  "star",
-] as const;
-
-/** Narrow an unknown string to PreferenceState; returns null for invalid/null. */
-export function parsePreferenceParam(
-  raw: string | null,
-): PreferenceState | null {
-  return raw !== null && (PREFERENCE_STATES as readonly string[]).includes(raw)
-    ? (raw as PreferenceState)
-    : null;
-}
-
 export interface LibraryFilterState {
   /** Single preference state filter (multi-select is deferred; API is single-value). */
   preference?: PreferenceState | null;

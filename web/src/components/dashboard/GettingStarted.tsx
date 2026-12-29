@@ -29,7 +29,7 @@ function StepCard({ step, title, description, to, done, icon }: StepCardProps) {
         className={cn(
           "flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
           done
-            ? "bg-status-liked/15 text-status-liked"
+            ? "bg-status-success/15 text-status-success"
             : "bg-primary/10 text-primary",
         )}
       >

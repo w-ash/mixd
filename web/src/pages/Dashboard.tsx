@@ -29,6 +29,7 @@ import { useConnectors } from "#/hooks/useConnectors";
 import { isConnectable } from "#/lib/connectors";
 import { formatCount } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
+import { PREFERENCES } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
 /* ── Stat card ───────────────────────────────────────────── */
@@ -103,8 +104,6 @@ function StatCard({
 
 /* ── Preference stat card ────────────────────────────────── */
 
-const PREFERENCE_ORDER = ["star", "yah", "hmm", "nah"] as const;
-
 function PreferenceStatCard({
   counts,
   delay,
@@ -132,7 +131,7 @@ function PreferenceStatCard({
 
       {hasAny && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 border-t border-border-muted mt-3">
-          {PREFERENCE_ORDER.map((state) => {
+          {PREFERENCES.map(({ value: state }) => {
             const count = counts[state] ?? 0;
             if (count === 0) return null;
             return (

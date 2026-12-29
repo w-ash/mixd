@@ -26,8 +26,8 @@ import { type SortState, toSortParam } from "#/hooks/sort-param";
 import { applyFilters } from "#/hooks/useFilterState";
 import { SEARCH_PARAM, useListFilters } from "#/hooks/useListFilters";
 import type { TagMatchMode } from "#/lib/filters-to-workflow";
-import { parsePreferenceParam } from "#/lib/filters-to-workflow";
 import { countPlayFilters } from "#/lib/play-filters";
+import { parsePreference } from "#/lib/preferences";
 
 // No artist sort until artists are first-class (v0.12.1) — `artists_text` is a
 // joined display string, so ordering by it sorts by "Bowie, Eno", not by artist.
@@ -260,7 +260,7 @@ export function useLibraryFilters({
     const liked = searchParams.get(PARAM.liked);
     return {
       search,
-      preference: parsePreferenceParam(searchParams.get(PARAM.preference)),
+      preference: parsePreference(searchParams.get(PARAM.preference)),
       liked: liked === "true" || liked === "false" ? liked : null,
       connector: searchParams.get(PARAM.connector),
       tags,

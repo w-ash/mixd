@@ -1,5 +1,4 @@
 import { DismissibleChip } from "#/components/shared/DismissibleChip";
-import { preferenceName } from "#/components/shared/PreferenceToggle";
 import { TagChip } from "#/components/shared/TagChip";
 import type {
   LibraryFilters,
@@ -7,6 +6,7 @@ import type {
 } from "#/hooks/useLibraryFilters";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { recencyLabel } from "#/lib/play-filters";
+import { preferenceName } from "#/lib/preferences";
 
 interface ActiveFilterChipsProps {
   filters: LibraryFilters;
