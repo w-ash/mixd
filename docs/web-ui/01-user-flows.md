@@ -842,7 +842,7 @@ With one operation running, the badge leads straight to that run.
 
 ### 4.7 The Same Likes on Every Service (v0.13.1)
 
-> ✅ Works with Spotify (likes in), Last.fm (likes out, Flow 4.4) and Apple Music (both, v0.13.1). 🔜 Planned for Tidal (v0.13.6). Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
+> ✅ Works with Spotify (likes in), Last.fm (likes out, Flow 4.4) and Apple Music (both, v0.13.1). 🔜 Planned for Tidal (v0.13.7). Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
 
 **Trigger**: User opens Settings → Sync with a service connected that can take or give likes.
 
@@ -1575,7 +1575,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 1. `/albums/:id` shows the album header (cover art when a connector mapping provides one, title, artist), its type, release year and MusicBrainz link, how many of its tracks are in the library and how long they last, those tracks in disc and track order, and each service's edition with its own title.
 2. Track rows are the Library's: preference, tags, add to playlist, bulk selection and Undo work the same way.
-3. After v0.13.4: "Log a listen" button (flow 9.3) and "Recent listens". After v0.13.5: "You own this" with the pressing's details.
+3. After v0.13.5: "You own this" with the pressing's details. After v0.13.6: "Log a listen" button (flow 9.3) and "Recent listens".
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -1596,7 +1596,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 
 ## 9. Collection & Physical Listens
 
-> Connecting Discogs is implemented (v0.11.1). The rest is 🔜 Planned: manual listens in [v0.13.4](../backlog/v0.13.x.md#v0134-manual-listens), the collection in [v0.13.5](../backlog/v0.13.x.md#v0135-the-record-collection).
+> Connecting Discogs is implemented (v0.11.1). The rest is 🔜 Planned: the collection in [v0.13.5](../backlog/v0.13.x.md#v0135-the-record-collection), manual listens in [v0.13.6](../backlog/v0.13.x.md#v0136-manual-listens).
 
 ### 9.1 Importing a Discogs Collection
 
@@ -1655,9 +1655,9 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
 |--------|----------|----------|--------|
-| Preview | `POST /api/v1/albums/{id}/listens/preview` | Same calculation, no write | 🔜 Planned (v0.13.4) |
-| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.4) |
-| Take back | `DELETE /api/v1/albums/{id}/listens/{listen_id}` | Marks the plays as withdrawn | 🔜 Planned (v0.13.4) |
+| Preview | `POST /api/v1/albums/{id}/listens/preview` | Same calculation, no write | 🔜 Planned (v0.13.6) |
+| Log listen | `POST /api/v1/albums/{id}/listens` | `RecordAlbumListenUseCase` | 🔜 Planned (v0.13.6) |
+| Take back | `DELETE /api/v1/albums/{id}/listens/{listen_id}` | Marks the plays as withdrawn | 🔜 Planned (v0.13.6) |
 
 **Edge cases**:
 - A song without a known length counts as a play and isn't sent to Last.fm; the preview says so.

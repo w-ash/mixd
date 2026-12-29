@@ -2,7 +2,7 @@
 
 **Current Version**: 0.13.3.1
 
-**Next**: **[v0.13.4 — Manual Listens](v0.13.x.md#v0134-manual-listens)**. Log a record you played, in three clicks. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **[v0.13.4 — Apple Music Links and Odds and Ends](v0.13.x.md#v0134-apple-music-links-and-odds-and-ends)**. Open a workflow's playlist in Apple Music with one tap, and small things that the owner names. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
@@ -209,9 +209,10 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.13.1** | Apple Music likes — hearts both ways; plays that found no song retried; Apple plays polled while you listen | 🚀 Shipped | [details](v0.13.x.md#v0131-apple-music-likes) |
 | **v0.13.2** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🚀 Shipped | [details](v0.13.x.md#v0132-apple-music-playlists-and-albums) |
 | **v0.13.3** | Now Playing — see, steer, tag and rate what Spotify plays | 🚀 Shipped | [details](v0.13.x.md#v0133-now-playing) |
-| **v0.13.4** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0134-manual-listens) |
+| **v0.13.4** | Apple Music links and odds and ends — open a workflow's playlist with one tap | 🔜 Not Started | [details](v0.13.x.md#v0134-apple-music-links-and-odds-and-ends) |
 | **v0.13.5** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0135-the-record-collection) |
-| **v0.13.6** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0136-tidal-likes-and-playlists) |
+| **v0.13.6** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0136-manual-listens) |
+| **v0.13.7** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0137-tidal-likes-and-playlists) |
 | **v0.14.0** | Data quality tools | 🔜 Not Started | [details](v0.14.x.md#v0140-data-quality) |
 | **v0.14.1** | Rekordbox connector + audio quality enrichment | 🔜 Not Started | [details](v0.14.x.md#v0141-rekordbox-connector) |
 | **v0.15.0** | Data sovereignty — continuous archive & exit rights (direction-neutral under PDR-001) | 🔜 Not Started | [details](v0.15.x.md#v0150-data-sovereignty--archive--exit-rights) |

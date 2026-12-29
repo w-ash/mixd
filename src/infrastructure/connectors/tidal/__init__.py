@@ -16,7 +16,7 @@ Tidal: ``TidalConnector`` is a minimal facade holding the JSON:API client
 - ``TidalInwardResolver``: track id → canonical minting with the
   ``replacement`` successor consult (the first ``SuccessorHook``
   implementor). No play channel exists for Tidal — the resolver's consumers
-  are the v0.12.0 spike and the v0.13.4 library sync, not the play-import
+  are the v0.12.0 spike and the v0.13.7 library sync, not the play-import
   registry.
 """
 

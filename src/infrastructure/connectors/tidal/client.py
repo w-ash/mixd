@@ -75,14 +75,14 @@ TIDAL_SERVICE: Final = "tidal"
 # ``collection.read`` — there is no live source this cycle. A wrong country
 # makes region-gated tracks read as absent (and puts them on the no-match
 # backoff clock), so mirror Apple's storefront-style resolution when the
-# scope set expands (v0.13.4 library sync at the latest).
+# scope set expands (v0.13.7 library sync at the latest).
 TIDAL_COUNTRY_CODE: Final = "US"
 
 # Runaway guard on cursor walks: Tidal controls the page size, so a
 # legitimate ISRC lookup is a handful of pages at most. Hitting this cap
 # means the cursor chain is broken (or a collection walk grew beyond what
 # one aggregate call should carry) — the walk stops with a warning.
-# Revisit when the v0.13.4 library sync needs full-collection walks.
+# Revisit when the v0.13.7 library sync needs full-collection walks.
 MAX_CURSOR_PAGES: Final = 50
 
 # Spec path (tidal-api-oas.json): /userCollectionTracks/{id}/relationships/

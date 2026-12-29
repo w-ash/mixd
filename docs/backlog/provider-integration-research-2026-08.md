@@ -4,7 +4,7 @@
 of the Spotify, Apple Music, Discogs, and Tidal APIs). Drains into: the v0.11.0/.1/.2/.3 and
 v0.13.0/.1/.4 epics, PDR-002/PDR-003 ledger rows, and the
 [identity-resolution-design-space.md](identity-resolution-design-space.md) §6 cell refresh.
-Delete when v0.11.3 and v0.13.4 ship and no unshipped epic cites a section here.
+Delete when v0.11.3 and v0.13.7 ship and no unshipped epic cites a section here.
 
 Scope: engineering facts the connector epics cite — capabilities, auth, rate behavior, endpoint
 constraints, open probes. Per-epic design lives in the version files. ⚠︎ marks a low-confidence
