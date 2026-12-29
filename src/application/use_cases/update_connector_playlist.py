@@ -15,6 +15,10 @@ from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_reader,
 )
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_links import (
+    PlaylistPlace,
+    find_playlists,
+)
 from src.config import get_logger
 from src.config.constants import PlaylistConstants
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
@@ -48,6 +52,7 @@ class UpdateConnectorPlaylistResult:
     connector_playlist_identifier: ConnectorPlaylistIdentifier
     connector: str
     changes: PlaylistChanges
+    place: PlaylistPlace
 
 
 @define(slots=True)
@@ -78,6 +83,9 @@ class UpdateConnectorPlaylistUseCase:
                 description=command.playlist_description,
                 max_new_songs=command.max_new_songs,
             )
+            places = await find_playlists(
+                command.connector, [identifier], uow, user_id=command.user_id
+            )
 
         logger.info(
             "Connector playlist update completed",
@@ -94,4 +102,5 @@ class UpdateConnectorPlaylistUseCase:
             connector_playlist_identifier=identifier,
             connector=command.connector,
             changes=push.changes,
+            place=places[identifier],
         )

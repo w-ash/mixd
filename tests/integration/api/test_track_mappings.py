@@ -7,7 +7,12 @@ Each test gets a fresh database via the client fixture.
 from uuid import UUID
 
 import httpx2
+import pytest
 
+from src.infrastructure.connectors._shared.token_storage import (
+    StoredToken,
+    get_token_storage,
+)
 from tests.fixtures import TEST_USER_ID
 from tests.fixtures.factories import nonexistent_id
 
@@ -321,6 +326,32 @@ class TestMappingExternalUrl:
             mapping["external_url"]
             == "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
         )
+
+    @pytest.mark.parametrize(
+        ("token", "url"),
+        [
+            (
+                StoredToken(access_token="mut", extra_data={"storefront": "nz"}),
+                "https://music.apple.com/nz/song/1440806768",
+            ),
+            (None, "https://music.apple.com/song/1440806768"),
+        ],
+        ids=["country known", "not signed in"],
+    )
+    async def test_an_apple_song_opens_in_the_users_country(
+        self, client: httpx2.AsyncClient, token: StoredToken | None, url: str
+    ) -> None:
+        """An id of one country's catalog can lead nowhere in another."""
+        if token is not None:
+            await get_token_storage().save_token("apple", TEST_USER_ID, token)
+        track_id, _ = await _create_track_with_mapping(
+            client, connector="apple", external_id="1440806768"
+        )
+
+        body = (await client.get(f"/api/v1/tracks/{track_id}")).json()
+
+        [mapping] = body["connector_mappings"]
+        assert mapping["external_url"] == url
 
     async def test_connector_without_a_url_hook_is_null(
         self, client: httpx2.AsyncClient

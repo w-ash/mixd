@@ -101,9 +101,8 @@ class TestReading:
         """It answers 404 too, and there mixd knows why."""
         connector = _apple(RemotePlaylists())
 
-        playlist = await connector.get_playlist(
-            await connector.create_playlist("Mix", "")
-        )
+        made = await connector.create_playlist("Mix", "")
+        playlist = await connector.get_playlist(made.connector_playlist_identifier)
 
         assert (playlist.tracks_known, playlist.track_count) == (True, 0)
 
@@ -225,8 +224,15 @@ class TestWriting:
             bodies.append(json.loads(request.content))
             return httpx2.Response(201, json={"data": [{"id": "p.1"}]})
 
-        assert await _answering(answer).create_playlist("Mix", "of May") == "p.1"
-        assert bodies == [{"attributes": {"name": "Mix", "description": "of May"}}]
+        connector = _answering(answer)
+        made = await connector.create_playlist("Mix", "of May")
+        await connector.create_playlist("Mix", "", public=True)
+
+        assert made.connector_playlist_identifier == "p.1"
+        assert bodies == [
+            {"attributes": {"name": "Mix", "description": "of May"}},
+            {"attributes": {"name": "Mix", "isPublic": True}},
+        ]
 
     async def test_a_refusal_without_a_reason_keeps_the_count(self):
         """A 403, while Apple doesn't say whether the sign-in still works."""

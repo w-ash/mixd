@@ -183,6 +183,9 @@ def config_field_to_schema(field_def: ConfigFieldDef) -> ConfigFieldSchema:
             )
             for opt in field_def.options
         ],
+        visible_when=None
+        if field_def.visible_when is None
+        else {key: list(values) for key, values in field_def.visible_when.items()},
     )
 
 

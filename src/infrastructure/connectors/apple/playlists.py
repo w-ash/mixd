@@ -32,6 +32,7 @@ from src.infrastructure.connectors.apple.conversions import (
     apple_connector_playlist,
     apple_connector_track,
     apple_song_payload,
+    playlist_metadata,
 )
 from src.infrastructure.connectors.apple.library_songs import (
     LibraryEntry,
@@ -175,14 +176,25 @@ class ApplePlaylists:
         """
         return total == 0 or playlist_id in self._new
 
-    async def create(self, name: str, description: str) -> str:
-        """Create an empty playlist and give its id."""
+    async def create(
+        self, name: str, description: str, *, public: bool
+    ) -> ConnectorPlaylist:
+        """Create an empty playlist."""
         self.client.forget_sign_in()
-        playlist_id = await create_once(
-            APPLE_SERVICE, self.client.create_library_playlist(name, description)
+        made = await create_once(
+            APPLE_SERVICE,
+            self.client.create_library_playlist(name, description, public=public),
         )
-        self._new.add(playlist_id)
-        return playlist_id
+        self._new.add(made.id)
+        return ConnectorPlaylist(
+            connector_name=APPLE_SERVICE,
+            connector_playlist_identifier=made.id,
+            name=name,
+            description=description or None,
+            is_public=public,
+            raw_metadata=playlist_metadata(made.attributes.play_params),
+            tracks_known=False,
+        )
 
     async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
         """Whether the catalog has each song. One without an answer is left out."""

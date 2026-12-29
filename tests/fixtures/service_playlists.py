@@ -85,6 +85,8 @@ class RemotePlaylists:
     late: int = 0
     # It keeps one of two equal songs.
     keeps_one: bool = False
+    # The playlists that were made public.
+    public: set[str] = field(factory=set)
     # The songs that an entry shows without a name.
     nameless: frozenset[str] = frozenset()
     # Answers a request in place of the service, or lets it through with None.
@@ -177,6 +179,8 @@ def _spotify(remote: RemotePlaylists) -> SpotifyConnector:
         if path[-2:] == ["me", "playlists"]:
             remote.writes.append("create")
             playlist_id = remote.create(body["name"])
+            if body["public"]:
+                remote.public.add(playlist_id)
             return httpx2.Response(
                 201, json=playlist(playlist_id, page(playlist_id, 0))
             )
@@ -278,6 +282,9 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
         }
 
     def playlist(playlist_id: str) -> dict[str, object]:
+        play = {"id": playlist_id, "isLibrary": True, "kind": "playlist"}
+        if playlist_id in remote.public:
+            play["globalId"] = f"pl.u-{playlist_id.removeprefix('p.')}"
         return {
             "id": playlist_id,
             "type": "library-playlists",
@@ -285,7 +292,8 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
                 "name": remote.names.get(playlist_id, playlist_id),
                 "canEdit": playlist_id not in remote.closed,
                 "hasCatalog": False,
-                "isPublic": False,
+                "isPublic": playlist_id in remote.public,
+                "playParams": play,
             },
         }
 
@@ -316,8 +324,10 @@ def _apple(remote: RemotePlaylists) -> AppleMusicConnector:
         body = json.loads(request.content)
         if request.url.path == library:
             remote.writes.append("create")
-            made = playlist(remote.create(body["attributes"]["name"], "p."))
-            return httpx2.Response(201, json={"data": [made]})
+            playlist_id = remote.create(body["attributes"]["name"], "p.")
+            if body["attributes"].get("isPublic"):
+                remote.public.add(playlist_id)
+            return httpx2.Response(201, json={"data": [playlist(playlist_id)]})
         playlist_id = path[-2]
         remote.writes.append("add")
         assert playlist_id not in remote.closed
@@ -454,10 +464,12 @@ class FakePlaylistService:
             return "it answered with an error (400)"
         return "it gave no answer" if number in self.remote.unanswered else None
 
-    async def create_playlist(self, name: str, description: str) -> str:
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist:
         if self._write("create"):
             raise PlaylistMayExistError("New FM")
-        return self.remote.create(name)
+        return self._playlist(self.remote.create(name), tracks_known=False)
 
     async def add_songs(
         self,

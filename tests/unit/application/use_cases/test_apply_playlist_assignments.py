@@ -106,7 +106,7 @@ async def test_the_rating_has_the_date_when_the_song_was_added(
 
 @pytest.mark.parametrize(
     "answer",
-    [{"tracks_known": False}, {"maybe_empty": True}],
+    [{"tracks_known": False}, {"tracks_known": False, "maybe_empty": True}],
     ids=["withheld", "maybe empty"],
 )
 async def test_no_songs_is_not_an_empty_playlist(answer: dict[str, bool]) -> None:
@@ -126,7 +126,7 @@ async def test_no_songs_is_not_an_empty_playlist(answer: dict[str, bool]) -> Non
 
 
 async def test_a_rule_on_a_playlist_that_never_had_songs_can_wait_for_them() -> None:
-    uow, _ = _with_rule(evolve(_playlist([]), maybe_empty=True))
+    uow, _ = _with_rule(evolve(_playlist([]), tracks_known=False, maybe_empty=True))
 
     result = await ApplyPlaylistAssignmentsUseCase().execute(_CMD, uow)
 

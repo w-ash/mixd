@@ -112,4 +112,6 @@ def describe_connector(name: str) -> ConnectorDescriptor:
         scrobbles_for_others=config.get("scrobbles_for_others", False),
         needs_isrc=config.get("needs_isrc", False),
         capability_notes=config.get("capability_notes", {}),
+        public_playlist_note=config.get("public_playlist_note"),
+        playlist_without_link=config.get("playlist_without_link"),
     )

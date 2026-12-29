@@ -19,8 +19,8 @@ from src.application.services.connector_playlist_processing_service import (
 )
 from src.application.services.connector_playlist_sync_service import (
     RefreshFailure,
+    fetch_connector_playlist,
     refuse_what_shows_late,
-    sync_connector_playlist,
 )
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
@@ -309,15 +309,18 @@ class ApplyPlaylistAssignmentsUseCase:
         """
         service, user_id = command.service, command.user_id
         # A write of mixd's own takes several steps, and is half done in between.
-        await uow.get_connector_playlist_repository().lock_for_read(
-            service, listed.identifier, user_id=user_id
-        )
-        playlist = await sync_connector_playlist(
+        playlists = uow.get_connector_playlist_repository()
+        await playlists.lock_for_read(service, listed.identifier, user_id=user_id)
+        playlist = await fetch_connector_playlist(
             service, listed.identifier, uow, user_id=user_id
         )
-        if playlist.maybe_empty and listed.had_songs:
-            raise PlaylistTracksUnavailableError(service, playlist.name)
+        if not playlist.tracks_known:
+            if playlist.maybe_empty and not listed.had_songs:
+                return {}
+            label = default_connector_catalog().describe(service).display_name
+            raise PlaylistTracksUnavailableError(label, playlist.name)
         await refuse_what_shows_late(playlist, uow, user_id=user_id)
+        _ = await playlists.upsert_model(playlist, user_id=user_id)
         tracks = await self.processing.resolve_songs(playlist, uow, user_id=user_id)
         await commit_batch(uow)
 

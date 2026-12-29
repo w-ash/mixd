@@ -728,6 +728,12 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """
         ...
 
+    def get_raw_metadata(
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
+    ) -> Awaitable[dict[str, JsonDict]]:
+        """What the adapter stored of each playlist that the user has seen."""
+        ...
+
     def find_seen_names(
         self, connector: str, identifiers: Sequence[str], *, user_id: str
     ) -> Awaitable[dict[str, str]]:

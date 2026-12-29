@@ -7,7 +7,7 @@ knows.
 
 from datetime import UTC, datetime
 
-from attrs import define, field
+from attrs import define, evolve, field
 
 from src.application.services.connector_push import (
     add_in_order,
@@ -22,11 +22,18 @@ from src.application.use_cases._shared.command_validators import (
     non_empty_string,
     validate_tracklist_has_tracks,
 )
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_writer,
 )
 from src.application.use_cases._shared.playlist_links import pull_where_mixd_cant_push
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_links import (
+    PlaylistPlace,
+    find_playlists,
+)
 from src.config import get_logger
 from src.config.constants import PlaylistConstants
 from src.domain.entities.playlist import ConnectorPlaylist, Playlist
@@ -45,6 +52,8 @@ class CreateConnectorPlaylistCommand:
     playlist_name: str = field(validator=non_empty_string)
     connector: str = field(validator=non_empty_string)
     playlist_description: str = "Created by Mixd"
+    # Counts only for a service that offers the choice. Elsewhere it is private.
+    public: bool = False
     # Counts only for a service that can't remove songs.
     max_new_songs: int = PlaylistConstants.MAX_NEW_SONGS
 
@@ -57,6 +66,7 @@ class CreateConnectorPlaylistResult:
     connector: str
     external_playlist_id: str
     changes: PlaylistChanges
+    place: PlaylistPlace
 
 
 @define(slots=True)
@@ -88,6 +98,10 @@ class CreateConnectorPlaylistUseCase:
             refuse_incomplete(target, service, so="no playlist was created")
             refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
+            offers_public = (
+                default_connector_catalog().describe(service).public_playlist_note
+                is not None
+            )
             async with tell_what_is_there(
                 PlaylistWrite(
                     service, command.playlist_name, "create", total=len(target.slots)
@@ -95,14 +109,17 @@ class CreateConnectorPlaylistUseCase:
                 uow,
                 user_id=command.user_id,
             ) as write:
-                identifier = await writer.create_playlist(
-                    command.playlist_name, command.playlist_description
+                made = await writer.create_playlist(
+                    command.playlist_name,
+                    command.playlist_description,
+                    public=command.public and offers_public,
                 )
-                write.playlist = ConnectorPlaylist(
-                    connector_name=service,
-                    connector_playlist_identifier=identifier,
+                identifier = made.connector_playlist_identifier
+                write.playlist = evolve(
+                    made,
                     name=command.playlist_name,
                     description=command.playlist_description,
+                    items=[],
                     tracks_known=False,
                 )
                 playlist = await self._store(command, write.playlist, uow)
@@ -111,6 +128,9 @@ class CreateConnectorPlaylistUseCase:
                     service, identifier, user_id=command.user_id
                 )
                 await add_in_order(write, identifier, target.slots, uow)
+            places = await find_playlists(
+                service, [identifier], uow, user_id=command.user_id
+            )
 
         logger.info(
             "Connector playlist created",
@@ -128,6 +148,7 @@ class CreateConnectorPlaylistUseCase:
                 added=[target.songs[slot.song] for slot in target.slots],
                 missing=target.missing,
             ),
+            place=places[identifier],
         )
 
     @staticmethod

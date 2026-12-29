@@ -262,10 +262,13 @@ class PlaylistReader(Protocol):
 class PlaylistWriter(Protocol):
     """Connector that can create a playlist and add songs at the end of one."""
 
-    async def create_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist, private to the user, and give its id.
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist:
+        """Create an empty playlist and give what the service says of it.
 
-        It asks once: a request without an answer can have worked.
+        It is private to the user, unless ``public`` asks otherwise. Only a connector
+        with a ``public_playlist_note`` is asked that. It asks once: a request without an answer can have worked.
 
         Raises:
             PlaylistMayExistError: If the service gave no answer.

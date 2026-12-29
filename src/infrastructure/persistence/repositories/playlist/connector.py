@@ -30,6 +30,7 @@ from src.domain.entities.playlist import (
     ConnectorPlaylistLabel,
     ConnectorPlaylistSummary,
 )
+from src.domain.entities.shared import JsonDict
 from src.domain.exceptions import PlaylistBusyError
 from src.domain.repositories.errors import LOCK_NOT_AVAILABLE, postgres_sqlstate
 from src.infrastructure.persistence.database.models import (
@@ -462,6 +463,22 @@ class ConnectorPlaylistRepository(
             cp_id: ConnectorPlaylistLabel(connector, identifier, name)
             for cp_id, connector, identifier, name in rows
         }
+
+    @db_operation("get_raw_metadata")
+    async def get_raw_metadata(
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
+    ) -> dict[str, JsonDict]:
+        """What the adapter stored of each playlist that the user has seen."""
+        stmt = select(
+            DBConnectorPlaylist.connector_playlist_identifier,
+            DBConnectorPlaylist.raw_metadata,
+        ).where(
+            DBConnectorPlaylist.connector_name == connector,
+            DBConnectorPlaylist.connector_playlist_identifier.in_(identifiers),
+            seen_by(user_id),
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return dict(rows)
 
     @db_operation("find_seen_names")
     async def find_seen_names(

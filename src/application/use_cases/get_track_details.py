@@ -10,6 +10,10 @@ from uuid import UUID
 
 from attrs import Factory, define, field
 
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
+from src.application.use_cases._shared.service_links import in_users_country
 from src.application.use_cases._shared.track_annotations import read_track_annotations
 from src.domain.entities import Playlist, Track
 from src.domain.entities.preference import PreferenceState
@@ -37,6 +41,8 @@ class ConnectorMappingInfo:
     is_primary: bool = False
     connector_track_title: str = ""
     connector_track_artists: list[str] = Factory(list[str])
+    # The song's own page at the service. None where it has none.
+    external_url: str | None = None
 
 
 @define(frozen=True, slots=True)
@@ -73,10 +79,26 @@ class TrackDetailsResult:
     tags: list[str] = field(factory=list)
 
 
-def _build_connector_mappings(
-    full_mappings: list[FullMappingInfo],
+async def _build_connector_mappings(
+    full_mappings: list[FullMappingInfo], uow: UnitOfWorkProtocol, *, user_id: str
 ) -> list[ConnectorMappingInfo]:
     """Build connector mapping info from full repository data."""
+    catalog = default_connector_catalog()
+    urls: dict[tuple[str, str], str | None] = {}
+    for service in sorted({m["connector_name"] for m in full_mappings}):
+        found = await in_users_country(
+            {
+                m["connector_track_id"]: catalog.track_url(
+                    service, m["connector_track_id"]
+                )
+                for m in full_mappings
+                if m["connector_name"] == service
+            },
+            service,
+            uow,
+            user_id=user_id,
+        )
+        urls |= {(service, track_id): url for track_id, url in found.items()}
     return [
         ConnectorMappingInfo(
             mapping_id=m["mapping_id"],
@@ -88,6 +110,7 @@ def _build_connector_mappings(
             is_primary=m["is_primary"],
             connector_track_title=m["connector_track_title"],
             connector_track_artists=m["connector_track_artists"],
+            external_url=urls[m["connector_name"], m["connector_track_id"]],
         )
         for m in full_mappings
     ]
@@ -166,7 +189,9 @@ class GetTrackDetailsUseCase:
 
             return TrackDetailsResult(
                 track=track,
-                connector_mappings=_build_connector_mappings(full_mappings),
+                connector_mappings=await _build_connector_mappings(
+                    full_mappings, uow, user_id=command.user_id
+                ),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
                 cover_url=covers.get(track.album_id) if track.album_id else None,

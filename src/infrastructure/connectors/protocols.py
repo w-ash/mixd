@@ -21,6 +21,7 @@ from src.domain.entities.connector import (
     PlayPolling,
     StoredSignIn,
 )
+from src.domain.entities.shared import JsonValue
 from src.domain.matching.protocols import CrossDiscoveryProvider, MatchProvider
 from src.domain.repositories.play import (
     PlayImporterProtocol,
@@ -61,6 +62,8 @@ type ExternalUrlFn = Callable[[str], str | None]
 # The album twin takes the record: a MusicBrainz id alone does not say whether
 # it names a release or a release group, and each has its own page.
 type AlbumUrlFn = Callable[[ConnectorAlbum], str | None]
+# So does the playlist's: its id, and what its adapter stored in ``raw_metadata``.
+type PlaylistUrlFn = Callable[[str, Mapping[str, JsonValue]], str | None]
 
 
 @define(frozen=True, slots=True)
@@ -91,6 +94,8 @@ class SignInRules:
     from_settings: Callable[[str], StoredSignIn | None] | None = None
     # Brings the stored sign-in up to date before its card is shown.
     refresh: Callable[[str, TokenStorage], Awaitable[None]] | None = None
+    # The ``extra_data`` key of the country whose catalog the account uses.
+    country_key: str | None = None
     # The ``extra_data`` key and the noun of the count that the card shows.
     cached_count: tuple[str, str] | None = None
 
@@ -133,7 +138,11 @@ class ConnectorConfig(TypedDict):
     declaration instead of a switch of its own. ``artist_address`` is the address
     under which MusicBrainz lists an artist of the service, which can be another one
     than its page. A ``*`` in it stands for a part that the id doesn't tell, such as a
-    country. ``validate_token`` is the live validator for a BYO credential: it
+    country. In ``track_url`` and ``playlist_url`` it is the country of the user's
+    account. ``playlist_url`` opens a playlist, for others too; ``playlist_without_link``
+    says where the user finds one that has no address. ``public_playlist_note`` says
+    what a public playlist means there, and offers the user the choice to make one.
+    ``validate_token`` is the live validator for a BYO credential: it
     proves the secret before it is stored, and declaring it is what makes a
     ``token`` connector reachable from ``PUT /connectors/{service}/token``.
     """
@@ -161,4 +170,7 @@ class ConnectorConfig(TypedDict):
     artist_url: NotRequired[ExternalUrlFn]
     artist_address: NotRequired[ExternalUrlFn]
     album_url: NotRequired[AlbumUrlFn]
+    playlist_url: NotRequired[PlaylistUrlFn]
+    playlist_without_link: NotRequired[str]
+    public_playlist_note: NotRequired[str]
     validate_token: NotRequired[Callable[[str], Awaitable[StoredToken]]]

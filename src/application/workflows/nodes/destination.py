@@ -8,6 +8,7 @@ use cases. Supports both local canonical playlists and external platform playlis
 from collections.abc import Mapping
 
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.application.use_cases.create_canonical_playlist import (
     CreateCanonicalPlaylistCommand,
 )
@@ -64,6 +65,7 @@ def _with_changes(
     changes: PlaylistChanges,
     playlist_id: str,
     connector: str | None = None,
+    place: PlaylistPlace | None = None,
 ) -> NodeResult:
     """The node's result, with what the run's history shows of the write."""
     if changes == PlaylistChanges():
@@ -71,7 +73,7 @@ def _with_changes(
     return {
         "tracklist": tracklist,
         "node_details": {
-            "playlist_changes": changes.to_node_details(playlist_id, connector)
+            "playlist_changes": changes.to_node_details(playlist_id, connector, place)
         },
     }
 
@@ -128,6 +130,7 @@ async def create_playlist(
             playlist_name=playlist_name,
             connector=connector,
             playlist_description=cfg_str(config, "description"),
+            public=cfg_bool(config, "public"),
             max_new_songs=_max_new_songs(config),
         )
         result = await workflow_context.execute_use_case(
@@ -150,7 +153,11 @@ async def create_playlist(
             tracks_missing=[song.title for song in result.changes.missing],
         )
         return _with_changes(
-            tracklist, result.changes, result.external_playlist_id, connector
+            tracklist,
+            result.changes,
+            result.external_playlist_id,
+            connector,
+            result.place,
         )
 
     # Canonical-only path — no connector roundtrip, just a DB insert.
@@ -258,7 +265,11 @@ async def update_playlist(
             tracks_unanswered=[song.title for song in result.changes.unanswered],
         )
         return _with_changes(
-            tracklist, result.changes, result.connector_playlist_identifier, connector
+            tracklist,
+            result.changes,
+            result.connector_playlist_identifier,
+            connector,
+            result.place,
         )
     playlist_id = require_canonical_playlist_uuid(
         config, node="destination.update_playlist"

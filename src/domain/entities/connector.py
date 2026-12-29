@@ -129,6 +129,8 @@ class StoredSignIn:
     renewable: bool = False
     # The service refused the sign-in, so its tokens are gone.
     rejected: bool = False
+    # The country of the account's catalog, as the service's addresses write it.
+    country: str | None = None
     # When the user has to sign in again, as a Unix timestamp. None: not known,
     # or never.
     ends_at: int | None = None
@@ -145,6 +147,8 @@ class Connection:
     # As ``StoredSignIn.ends_at``, while the sign-in still works.
     ends_at: int | None = None
     missing_scopes: frozenset[str] = frozenset()
+    # As in ``StoredSignIn``.
+    country: str | None = None
 
     @property
     def usable(self) -> bool:
@@ -162,7 +166,11 @@ def judge_connection(
         return Connection(state="not_connected")
     ended = sign_in.ends_at is not None and sign_in.ends_at <= now
     if sign_in.rejected or (ended and not sign_in.renewable):
-        return Connection(state="reconnect", account_name=sign_in.account_name)
+        return Connection(
+            state="reconnect",
+            account_name=sign_in.account_name,
+            country=sign_in.country,
+        )
     missing = frozenset(needs) - sign_in.scopes
     return Connection(
         state="scope_missing" if missing else "usable",
@@ -170,6 +178,7 @@ def judge_connection(
         account_id=sign_in.account_id,
         ends_at=sign_in.ends_at,
         missing_scopes=missing,
+        country=sign_in.country,
     )
 
 
@@ -229,3 +238,8 @@ class ConnectorDescriptor:
     needs_isrc: bool = False
     # What a user should know before they use a capability, in one or two sentences.
     capability_notes: Mapping[Capability, str] = field(factory=dict[Capability, str])
+    # What a public playlist means there, for a user who can choose to make one. None:
+    # mixd makes only private ones.
+    public_playlist_note: str | None = None
+    # Where the user finds a playlist that has no link.
+    playlist_without_link: str | None = None

@@ -96,6 +96,8 @@ def _field_to_dict(f: ConfigFieldDef) -> JsonDict:
         out["max"] = f.max
     if f.options:
         out["options"] = [{"value": o.value, "label": o.label} for o in f.options]
+    if f.visible_when is not None:
+        out["only_when"] = {key: list(v) for key, v in f.visible_when.items()}
     return out
 
 

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.domain.entities.playlist import Playlist, PlaylistEntry
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection
 from src.domain.entities.track import ArtistCredit, Track
@@ -285,13 +286,15 @@ def to_link_brief(link: PlaylistLink) -> ConnectorLinkBriefSchema:
     )
 
 
-def to_link_schema(link: PlaylistLink) -> PlaylistLinkSchema:
+def to_link_schema(link: PlaylistLink, place: PlaylistPlace) -> PlaylistLinkSchema:
     """Convert domain PlaylistLink to full schema for detail views."""
     return PlaylistLinkSchema(
         id=link.id,
         connector_name=link.connector_name,
         connector_playlist_identifier=link.connector_playlist_identifier,
         connector_playlist_name=link.connector_playlist_name,
+        open_url=place.open_url,
+        open_hint=place.open_hint,
         sync_direction=link.sync_direction.value,
         direction_label=direction_label(link.sync_direction.value, link.connector_name),
         sync_status=link.sync_status.value,
