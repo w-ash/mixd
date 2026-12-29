@@ -16,16 +16,21 @@ from src.domain.repositories.connector import ConnectorMappingSpec
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import make_track, make_workflow
+from tests.fixtures import make_track, make_track_preference, make_workflow
 from tests.fixtures.tenants import TEST_USER_ID
 
-# What the editor stored for a user before v0.13.
+# What the editor stored for a user.
 _SAVED = {
     "id": "loud-and-clean",
     "name": "Loud and clean",
     "version": "1.0",
     "tasks": [
-        {"id": "likes", "type": "source.liked_tracks", "config": {}, "upstream": []},
+        {
+            "id": "likes",
+            "type": "source.preferred_tracks",
+            "config": {"states": ["yah", "star"]},
+            "upstream": [],
+        },
         {
             "id": "explicit",
             "type": "enricher.spotify",
@@ -110,8 +115,8 @@ async def test_a_workflow_with_the_enrichers_of_two_services_runs_unchanged(
             )
             for service in knows
         ])
-        await uow.get_like_repository().save_track_likes_batch(
-            [(song.id, "mixd", None)], user_id=TEST_USER_ID
+        await uow.get_preference_repository().set_preferences(
+            [make_track_preference(track_id=song.id)], user_id=TEST_USER_ID
         )
     saved = await uow.get_workflow_repository().save_workflow(
         make_workflow(definition=parse_workflow_def(_SAVED))

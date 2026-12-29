@@ -684,6 +684,31 @@ class AppleMusicAPIClient(BaseAPIClient):
             "like_apple_song", self._like_song_impl, song_id, suppress=()
         )
 
+    async def unlike_song(self, song_id: str) -> None:
+        """Delete the user's rating of a catalog song, a like or a dislike.
+
+        The song stays in the user's library.
+
+        Raises:
+            httpx2.HTTPError: If Apple refused it or gave no answer.
+            ServiceUnavailableError: If Apple refused it and didn't say why.
+        """
+        _ = await self._api_call(
+            "unlike_apple_song",
+            self._unlike_song_impl,
+            song_id,
+            suppress=(),
+            repeat=False,
+        )
+
+    async def _unlike_song_impl(self, song_id: str) -> None:
+        """Pure implementation without retry logic."""
+        response = await self._client.delete(
+            f"/v1/me/ratings/songs/{song_id}", headers=await self._music_user_headers()
+        )
+        await self._raise_if_auth_rejected(response)
+        _ = response.raise_for_status()
+
     async def _like_song_impl(self, song_id: str) -> None:
         """Pure implementation without retry logic."""
         response = await self._client.put(

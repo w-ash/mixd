@@ -132,13 +132,31 @@ class TestLikeIsolation:
         result = await like_repo.get_track_likes(track_a.id, user_id=USER_B)
         assert result == []
 
-    async def test_count_liked_tracks_scoped(self, db_session):
+    async def test_a_request_to_take_likes_back_is_the_users_own(self, db_session):
         uow = get_unit_of_work(db_session)
-        await self._create_liked_track(uow, USER_A)
+        track = await self._create_liked_track(uow, USER_A)
+        likes, liked = uow.get_like_repository(), ("yah", "star")
 
-        like_repo = uow.get_like_repository()
-        assert await like_repo.count_liked_tracks("spotify", user_id=USER_A) == 1
-        assert await like_repo.count_liked_tracks("spotify", user_id=USER_B) == 0
+        await likes.ask_removals(
+            [(track.id, "spotify", datetime.now(UTC))], user_id=USER_B
+        )
+        assert (
+            await likes.get_likes_to_take_back(
+                "spotify", liked, by_id=False, user_id=USER_A
+            )
+            == []
+        )
+
+        await likes.ask_removals(
+            [(track.id, "spotify", datetime.now(UTC))], user_id=USER_A
+        )
+        await likes.cancel_removals([(track.id, "spotify")], user_id=USER_B)
+        assert await likes.get_likes_to_take_back(
+            "spotify", liked, by_id=False, user_id=USER_A
+        ) == [track.id]
+        assert await likes.count_likes_to_take_back(
+            {"spotify": liked}, by_id=(), user_id=USER_B
+        ) == {"spotify": 0}
 
     async def test_get_liked_status_batch_scoped(self, db_session):
         uow = get_unit_of_work(db_session)

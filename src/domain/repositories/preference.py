@@ -1,11 +1,10 @@
-"""Track-preference repository protocol.
+"""Track-preference repository protocol."""
 
-Split from the former monolithic ``interfaces.py``.
-"""
-
-from collections.abc import Awaitable, Sequence
-from typing import Protocol
+from collections.abc import Awaitable, Collection, Sequence
+from typing import Final, Literal, Protocol
 from uuid import UUID
+
+from attrs import define
 
 from src.domain.entities.preference import (
     PreferenceEvent,
@@ -13,6 +12,24 @@ from src.domain.entities.preference import (
     TrackPreference,
 )
 from src.domain.entities.sourced_metadata import MetadataSource
+
+type RatedSortBy = Literal["rated_at_desc", "rated_at_asc", "title_asc", "random"]
+RATED_SORTS: Final[tuple[RatedSortBy, ...]] = (
+    "rated_at_desc",
+    "rated_at_asc",
+    "title_asc",
+    "random",
+)
+DEFAULT_RATED_SORT: Final[RatedSortBy] = "rated_at_desc"
+
+
+@define(frozen=True, slots=True)
+class RatedTracks:
+    """The tracks that have one of some ratings, in the order asked for."""
+
+    track_ids: list[UUID]
+    # How many there are without the limit.
+    total: int
 
 
 class PreferenceRepositoryProtocol(Protocol):
@@ -67,6 +84,17 @@ class PreferenceRepositoryProtocol(Protocol):
         limit: int = 50,
     ) -> Awaitable[list[TrackPreference]]:
         """List preferences filtered by state, ordered by preferred_at desc."""
+        ...
+
+    def list_rated(
+        self,
+        states: Collection[PreferenceState],
+        *,
+        user_id: str,
+        sort_by: RatedSortBy,
+        limit: int,
+    ) -> Awaitable[RatedTracks]:
+        """List the tracks that have one of these ratings, up to the limit."""
         ...
 
     def count_by_state(self, *, user_id: str) -> Awaitable[dict[PreferenceState, int]]:

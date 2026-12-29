@@ -332,8 +332,9 @@ class DBTrackLike(BaseEntity):
     track_id: Mapped[UuidType] = mapped_column(
         PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
-    service: Mapped[str] = mapped_column(String(32))  # 'spotify', 'lastfm', 'mixd'
+    service: Mapped[str] = mapped_column(String(32))
     liked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removal_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relationships
     track: Mapped[DBTrack] = relationship(
@@ -344,7 +345,7 @@ class DBTrackLike(BaseEntity):
 
 
 class DBTrackPreference(BaseEntity):
-    """User preference state for a track (hmm, nah, yah, star).
+    """User preference state for a track (hmm, nah, skip, yah, star).
 
     One preference per user+track pair. Source tracks where the opinion came from
     (manual, service_import, playlist_assignment). preferred_at preserves the original
@@ -362,7 +363,7 @@ class DBTrackPreference(BaseEntity):
     track_id: Mapped[UuidType] = mapped_column(
         PgUuidCol(as_uuid=True), ForeignKey("tracks.id", ondelete="RESTRICT")
     )
-    state: Mapped[str] = mapped_column(String(16))  # hmm, nah, yah, star
+    state: Mapped[str] = mapped_column(String(16))  # hmm, nah, skip, yah, star
     source: Mapped[str] = mapped_column(
         String(32)
     )  # manual, service_import, playlist_assignment

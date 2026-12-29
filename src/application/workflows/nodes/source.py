@@ -2,7 +2,7 @@
 
 Functions for retrieving playlists and tracks from multiple sources:
 - playlist_source: Import playlists from Spotify/LastFM or read saved playlists
-- source_liked_tracks: Get user's favorited tracks with filtering and sorting
+- source_preferred_tracks: Get the tracks that have one of the chosen ratings
 - source_played_tracks: Get listening history with time windows and sorting
 
 All functions return standardized track data for playlist creation and analysis.
@@ -22,7 +22,6 @@ from src.application.use_cases._shared.connector_resolver import (
 from src.application.use_cases.create_canonical_playlist import (
     CreateCanonicalPlaylistResult,
 )
-from src.application.use_cases.get_liked_tracks import GetLikedTracksCommand
 from src.application.use_cases.get_played_tracks import GetPlayedTracksCommand
 from src.application.use_cases.get_preferred_tracks import GetPreferredTracksCommand
 from src.application.use_cases.read_canonical_playlist import (
@@ -38,11 +37,13 @@ from src.domain.entities.shared import ConnectorPlaylistIdentifier, JsonValue
 from src.domain.entities.track import Track, TrackList
 from src.domain.exceptions import NotFoundError, SongsNotShownYetError
 from src.domain.repositories.play import PlaySortBy
+from src.domain.repositories.preference import RatedSortBy
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 from .config_accessors import (
     cfg_int,
     cfg_str,
+    cfg_str_list,
     cfg_str_or_none,
     require_canonical_playlist_uuid,
     require_connector_playlist_identifier,
@@ -55,7 +56,7 @@ logger = get_logger(__name__)
 def _extract_library_config(
     config: Mapping[str, JsonValue],
 ) -> tuple[int, str | None, str]:
-    """Extract shared config for library source nodes (liked/played).
+    """Extract the config of the source of played tracks.
 
     An omitted ``limit`` means "everything", capped at
     DEFAULT_LIBRARY_QUERY_LIMIT — not a declared field default, so it lives
@@ -274,63 +275,6 @@ async def playlist_source(
 # === User Music Library Access ===
 
 
-async def source_liked_tracks(
-    context: dict[str, object], config: Mapping[str, JsonValue]
-) -> NodeResult:
-    """Get user's favorited tracks with filtering and sorting options.
-
-    Retrieves tracks the user has liked/favorited across music services.
-    Useful for creating personal best-of playlists and analyzing music taste.
-
-    Args:
-        context: Workflow execution context.
-        config: Optional parameters:
-            - limit (int): Max tracks to return (default: DEFAULT_LIBRARY_QUERY_LIMIT).
-            - connector_filter (str): Filter by service ("spotify", "lastfm", etc.).
-            - sort_by (str): Sort method ("liked_at_desc", "liked_at_asc",
-                "title_asc", "random").
-
-    Returns:
-        Dict with 'tracklist' containing favorited tracks and metadata.
-    """
-    limit, connector_filter, sort_by = _extract_library_config(config)
-
-    # Get workflow context and execute use case
-    ctx = NodeContext(context)
-    workflow_context = ctx.extract_workflow_context()
-
-    # Create command for use case
-    command = GetLikedTracksCommand(
-        user_id=workflow_context.user_id,
-        limit=limit,
-        connector_filter=connector_filter,
-        sort_by=sort_by,
-    )
-
-    await ctx.emit_phase_progress("query", "source", "Querying liked tracks")
-
-    # Execute business logic in use case
-    result = await workflow_context.execute_use_case(
-        workflow_context.use_cases.get_liked_tracks_use_case, command
-    )
-
-    if result.total_available > len(result.tracklist.tracks):
-        logger.warning(
-            "Source limit applied — increase 'limit' config to include all tracks",
-            returned=len(result.tracklist.tracks),
-            total_available=result.total_available,
-        )
-
-    logger.info(
-        "source_liked_tracks complete",
-        track_count=len(result.tracklist.tracks),
-        connector_filter=connector_filter,
-        sort_by=sort_by,
-        execution_time_ms=result.execution_time_ms,
-    )
-    return {"tracklist": result.tracklist}
-
-
 async def source_played_tracks(
     context: dict[str, object], config: Mapping[str, JsonValue]
 ) -> NodeResult:
@@ -395,53 +339,52 @@ async def source_played_tracks(
 async def source_preferred_tracks(
     context: dict[str, object], config: Mapping[str, JsonValue]
 ) -> NodeResult:
-    """Get tracks the user has assigned a given preference state.
+    """Get the tracks that have one of the chosen ratings.
 
     Feeds workflows like "starred tracks unplayed 6 months" or "triage my hmms"
     directly from the database — no pre-load + filter roundtrip needed.
 
     Args:
         context: Workflow execution context.
-        config: Required `state` ("hmm" | "nah" | "yah" | "star") and optional
-            `limit` (int, default: DEFAULT_LIBRARY_QUERY_LIMIT).
+        config: Required ``states`` (a list of ratings) and optional ``limit`` (int,
+            default: DEFAULT_LIBRARY_QUERY_LIMIT) and ``sort_by``.
     """
-    state = cfg_str(config, "state")
+    states = cfg_str_list(config, "states")
     limit = cfg_int(config, "limit", BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT)
+    sort_by = cfg_str(config, "sort_by")
 
     ctx = NodeContext(context)
     workflow_context = ctx.extract_workflow_context()
 
-    # Command validator rejects invalid states (hmm/nah/yah/star) — raises a
-    # clear ValueError before we hit the DB.
+    # The command refuses an unknown rating or order before the database is asked.
     command = GetPreferredTracksCommand(
         user_id=workflow_context.user_id,
-        state=cast(PreferenceState, state),
+        states=cast("tuple[PreferenceState, ...]", tuple(states)),
         limit=limit,
+        sort_by=cast(RatedSortBy, sort_by),
     )
 
-    await ctx.emit_phase_progress("query", "source", f"Querying {state} tracks")
+    await ctx.emit_phase_progress(
+        "query", "source", f"Querying {', '.join(states)} tracks"
+    )
 
     result = await workflow_context.execute_use_case(
         workflow_context.use_cases.get_preferred_tracks_use_case, command
     )
 
     returned = len(result.tracklist.tracks)
-    # Proxy truncation signal: when we filled the limit, there may be more.
-    # Avoids a separate COUNT query on every execution.
-    if returned >= limit:
+    if result.total_available > returned:
         logger.warning(
-            "Source limit possibly applied — increase 'limit' config to be sure",
+            "Source limit applied — increase 'limit' config to include all tracks",
             returned=returned,
-            limit=limit,
+            total_available=result.total_available,
         )
 
     logger.info(
         "source_preferred_tracks complete",
         track_count=returned,
-        state=state,
+        states=states,
+        sort_by=sort_by,
         execution_time_ms=result.execution_time_ms,
     )
     return {"tracklist": result.tracklist}
-
-
-# Track format conversion and database operations handled by use cases

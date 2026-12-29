@@ -1,11 +1,18 @@
 """Read and update the acting user's settings.
 
-The user wants their interface preferences — theme today, more later — to
-follow them across devices rather than living in one browser's storage.
+The user wants their preferences, such as the theme and from which rating mixd likes a
+song on each service, to follow them across devices.
 """
 
 from attrs import define, field
 
+from src.application.use_cases._shared.likes_from import (
+    LIKES_FROM,
+    check_services,
+    likes_from_of,
+    with_likes_from,
+)
+from src.domain.entities.preference import states_from
 from src.domain.entities.shared import JsonDict, empty_json_map
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
@@ -40,19 +47,37 @@ class GetUserSettingsUseCase:
         self, command: GetUserSettingsCommand, uow: UnitOfWorkProtocol
     ) -> UserSettingsResult:
         settings = await uow.get_user_settings_repository().load(command.user_id)
-        return UserSettingsResult(settings=settings)
+        return UserSettingsResult(settings=with_likes_from(settings))
 
 
 @define(slots=True)
 class PatchUserSettingsUseCase:
-    """Merge a partial update into the acting user's settings."""
+    """Merge a partial update into the acting user's settings.
+
+    A new setting for likes takes none back. A song that counts as liked under it has
+    its earlier request to take the like back cleared, so that a later setting doesn't
+    bring the request to life again.
+    """
 
     async def execute(
         self, command: PatchUserSettingsCommand, uow: UnitOfWorkProtocol
     ) -> UserSettingsResult:
+        """Apply the update.
+
+        Raises:
+            ValueError: If it names a service that mixd sends no likes to.
+        """
+        changed = command.updates.get(LIKES_FROM)
+        services = list(changed) if isinstance(changed, dict) else []
+        check_services(services)
         async with uow:
             merged = await uow.get_user_settings_repository().patch(
                 command.updates, command.user_id
             )
+            levels = likes_from_of(merged)
+            for service in services:
+                await uow.get_like_repository().cancel_removals_of_rated(
+                    service, states_from(levels[service]), user_id=command.user_id
+                )
             await uow.commit()
-        return UserSettingsResult(settings=merged)
+        return UserSettingsResult(settings=with_likes_from(merged))

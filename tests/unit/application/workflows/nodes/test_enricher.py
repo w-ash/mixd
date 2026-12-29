@@ -35,8 +35,8 @@ async def _check_likes(
 ) -> tuple[TrackList, MagicMock]:
     """Run the node of Spotify, which gives these answers. Gives the UoW too."""
     spotify = describe_connector("spotify")
-    if takes_likes:
-        spotify = evolve(spotify, capabilities=spotify.capabilities | {"likes_export"})
+    if not takes_likes:
+        spotify = evolve(spotify, capabilities=spotify.capabilities - {"likes_export"})
     uow = make_mock_uow()
     uow.get_like_repository().get_liked_status_batch = AsyncMock(
         side_effect=lambda ids, services, *, user_id: {

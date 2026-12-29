@@ -33,8 +33,16 @@ PREFERENCE_STATES: Final[tuple[PreferenceState, ...]] = tuple(
     sorted(PREFERENCE_ORDER, key=PREFERENCE_ORDER.__getitem__, reverse=True)
 )
 
+type LikesFrom = Literal["yah", "star"]
+"""The lowest rating that mixd sends to a service as a like."""
+
 # The user listened and turned the song down.
 _TURNED_DOWN: Final[frozenset[PreferenceState]] = frozenset({"nah", "skip"})
+
+
+def states_from(lowest: PreferenceState) -> tuple[PreferenceState, ...]:
+    """This rating and each stronger one, the strongest first."""
+    return PREFERENCE_STATES[: PREFERENCE_STATES.index(lowest) + 1]
 
 
 @define(frozen=True, slots=True)

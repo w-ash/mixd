@@ -235,7 +235,6 @@ class TestTracks:
         assert (first["total"], second["next_page_key"]) == (3, None)
         assert first["facets"] == {
             "preference": {"unrated": 3},
-            "liked": {"true": 1, "false": 2},
             "connector": {"spotify": 3},
         }
 

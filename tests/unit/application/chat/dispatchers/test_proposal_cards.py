@@ -27,7 +27,7 @@ DEFINITION = {
     "description": "",
     "version": "1.0",
     "tasks": [
-        {"id": "src", "type": "source.liked_tracks", "config": {}, "upstream": []},
+        {"id": "src", "type": "source.played_tracks", "config": {}, "upstream": []},
         {
             "id": "dest",
             "type": "destination.create_playlist",
@@ -178,15 +178,9 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
     ),
     (
         "set_preferences",
-        {"operation": "set", "track_id": A, "state": "star"},
+        {"track_id": A, "state": "star"},
         "Set “Track …” to star",
         "Set to star",
-    ),
-    (
-        "set_preferences",
-        {"operation": "sync_from_likes"},
-        "Set preferences from your likes",
-        "Set preferences",
     ),
     (
         "favorite_artist",
@@ -501,7 +495,7 @@ async def test_a_sync_keeps_the_direction_that_its_card_shows(
     assert proposal["details"]["direction_override"] == "pull"
 
 
-async def test_an_export_of_likes_says_how_many_it_sends(
+async def test_an_export_of_likes_says_how_many_it_sends_and_takes_back(
     store: InMemoryPendingActionStore,
 ) -> None:
     """Likes on a thousand songs are hard to take back."""
@@ -513,6 +507,7 @@ async def test_an_export_of_likes_says_how_many_it_sends(
 
     assert proposal["details"]["changes"] == [
         "1,250 likes to send",
+        "3 likes to take back, because the song was rated lower",
         "It stops after 100",
     ]
 

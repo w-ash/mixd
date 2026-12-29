@@ -19,7 +19,13 @@ from tenacity import wait_none
 
 from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits
-from src.domain.entities.likes import LikedSong, LikeResult, LikesPage
+from src.domain.entities.likes import (
+    LikedSong,
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.matching.types import (
     MatchFailure,
     MatchFailureReason,
@@ -47,7 +53,7 @@ class RemoteLikes:
     """
 
     liked: dict[str, datetime] = field(factory=dict)
-    # Titles that the service takes no like for.
+    # Titles that the service takes no like for, nor a removal.
     refuses: frozenset[str] = frozenset()
     # Titles whose like gets no answer, though it may have arrived.
     loses: frozenset[str] = frozenset()
@@ -57,6 +63,16 @@ class RemoteLikes:
     disliked: set[str] = field(factory=set)
     # Every request fails.
     down: bool = False
+    # The titles that each write was about, also of one that failed.
+    writes: list[str] = field(factory=list)
+
+    def like(self, title: str) -> None:
+        """A like that is set again is the latest one."""
+        self.liked.pop(title, None)
+        self.liked = {title: datetime.now(UTC), **self.liked}
+
+    def unlike(self, title: str) -> None:
+        self.liked.pop(title, None)
 
 
 def _spotify(remote: RemoteLikes) -> SpotifyConnector:
@@ -84,13 +100,25 @@ def _spotify(remote: RemoteLikes) -> SpotifyConnector:
     def answer(request: httpx2.Request) -> httpx2.Response:
         if remote.down:
             return httpx2.Response(400, json={"error": {"message": "down"}})
+        uris = request.url.params.get("uris", "").split(",")
+        titles = [uri.removeprefix("spotify:track:") for uri in uris]
         if request.url.path.endswith("/me/library/contains"):
-            uris = request.url.params["uris"].split(",")
-            saved = [uri.removeprefix("spotify:track:") in remote.liked for uri in uris]
-            return httpx2.Response(200, json=saved)
+            return httpx2.Response(200, json=[t in remote.liked for t in titles])
+        if request.url.path.endswith("/me/library"):
+            remote.writes += titles
+            # One wrong song refuses the whole request.
+            if len(titles) > 40 or remote.refuses.intersection(titles):
+                return httpx2.Response(400, json={"error": {"message": "Invalid uri"}})
+            if remote.loses.intersection(titles):
+                raise httpx2.ReadTimeout("slow", request=request)
+            change = remote.like if request.method == "PUT" else remote.unlike
+            for title in titles:
+                change(title)
+            return httpx2.Response(200)
         return httpx2.Response(200, json=saved_tracks(request))
 
     connector = SpotifyConnector()
+    connector._client._retry_policy.wait = wait_none()
     connector._client._client = httpx2.AsyncClient(
         base_url="https://api.spotify.com/v1", transport=httpx2.MockTransport(answer)
     )
@@ -100,13 +128,15 @@ def _spotify(remote: RemoteLikes) -> SpotifyConnector:
 def _lastfm(remote: RemoteLikes) -> LastFMConnector:
     def answer(request: httpx2.Request) -> httpx2.Response:
         # Last.fm decodes every value twice.
-        [title] = parse_qs(request.content.decode())["track"]
-        title = unquote(title)
+        form = parse_qs(request.content.decode())
+        title = unquote(form["track"][0])
+        remote.writes.append(title)
         if title in remote.loses:
             raise httpx2.ReadTimeout("slow", request=request)
         if remote.down or title in remote.refuses:
             return httpx2.Response(200, json={"error": 6, "message": "No such track"})
-        remote.liked = {title: datetime.now(UTC), **remote.liked}
+        change = remote.like if form["method"] == ["track.love"] else remote.unlike
+        change(title)
         return httpx2.Response(200, json={})
 
     connector = LastFMConnector(api_key="key", api_secret="secret")
@@ -157,13 +187,21 @@ def _apple(remote: RemoteLikes) -> AppleMusicConnector:
         path = request.url.path
         asked = request.url.params.get("ids", "").split(",")
         title = path.rpartition("/")[2]
-        if request.method == "PUT" and title in remote.loses:
+        writes = request.method in {"PUT", "DELETE"}
+        if writes:
+            remote.writes.append(title)
+        if writes and title in remote.loses:
             raise httpx2.ReadTimeout("slow", request=request)
-        if remote.down or (request.method == "PUT" and title in remote.refuses):
+        if remote.down or (writes and title in remote.refuses):
             return httpx2.Response(400, json={"errors": [{"status": "400"}]})
         if request.method == "PUT":
-            remote.liked = {title: datetime.now(UTC), **remote.liked}
+            remote.like(title)
             return httpx2.Response(200, json={"data": [rating(title)]})
+        if request.method == "DELETE":
+            # Apple deletes the rating, whatever it says.
+            remote.unlike(title)
+            remote.disliked.discard(title)
+            return httpx2.Response(204)
         match path:
             case "/v1/me/storefront":
                 tags = {"supportedLanguageTags": ["en-US"]}
@@ -241,6 +279,11 @@ class FakeLikesService:
         self.asked: list[str] = []
         # The title of each song that was sent, in order.
         self.sent: list[str] = []
+        # Each id whose like was taken back, in order.
+        self.removed: list[str] = []
+        # What happens while the service takes likes, and while it takes them back.
+        self.on_send: Callable[[], Awaitable[None]] | None = None
+        self.on_remove: Callable[[], Awaitable[None]] | None = None
         self.refuses: frozenset[str] = frozenset()
         # How many of the next likes it refuses, whatever the song.
         self.refuses_next = 0
@@ -266,6 +309,8 @@ class FakeLikesService:
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         self.asked.append("likes_export")
+        if self.on_send is not None:
+            await self.on_send()
         results: list[LikeResult] = []
         for song in songs:
             if self.by_id and "newfm" not in song.connector_track_identifiers:
@@ -278,6 +323,25 @@ class FakeLikesService:
                 continue
             self.like(song.title, datetime.now(UTC))
             results.append(LikeResult("liked"))
+        return results
+
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        self.asked.append("likes_removal")
+        if self.on_remove is not None:
+            await self.on_remove()
+        results: list[RemovalResult] = []
+        for like in likes:
+            if like.song.title in self.refuses:
+                results.append(RemovalResult("failed", "refused"))
+                continue
+            self.removed += like.service_ids
+            self.likes = [
+                there
+                for there in self.likes
+                if there.song.connector_track_identifier not in like.service_ids
+                and (self.by_id or there.song.title != like.song.title)
+            ]
+            results.append(RemovalResult("removed"))
         return results
 
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:

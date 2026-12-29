@@ -62,7 +62,12 @@ class TestSyncRun:
         )
 
     @pytest.mark.parametrize(
-        "arguments", [["bogus:plays"], ["lastfm:likes_export", "--force"]]
+        "arguments",
+        [
+            ["bogus:plays"],
+            ["lastfm:likes_export", "--force"],
+            ["spotify:likes", "--limit", "0"],
+        ],
     )
     def test_what_no_sync_can_do_is_refused(
         self, ran: AsyncMock, arguments: list[str]
@@ -73,13 +78,18 @@ class TestSyncRun:
         ran.assert_not_awaited()
 
     @pytest.fixture
-    def waiting(self) -> Iterator[None]:
+    def to_take_back(self) -> int:
+        return 0
+
+    @pytest.fixture
+    def waiting(self, to_take_back: int) -> Iterator[None]:
         status = SyncCheckpointStatus(
             target="apple:likes_export",
             service="apple",
             last_sync_timestamp=None,
             has_previous_sync=False,
             unsent_count=11570,
+            to_take_back_count=to_take_back,
         )
         with patch(
             "src.application.use_cases.sync_checkpoints.get_sync_checkpoint_statuses",
@@ -127,11 +137,36 @@ class TestSyncRun:
         assert "11,570" in said
         assert save.called is saves
 
-    def test_a_sync_without_such_a_note_asks_nothing(self, ran: AsyncMock) -> None:
+    @pytest.mark.usefixtures("waiting")
+    def test_an_export_that_only_sends_asks_nothing(self, ran: AsyncMock) -> None:
         result = runner.invoke(app, ["sync", "run", "lastfm:likes_export"])
 
         assert result.exit_code == 0, result.output
+        assert "11,570 likes to send" in plain(result.output)
         ran.assert_awaited_once()
+
+    @pytest.mark.usefixtures("waiting")
+    def test_a_limit_of_0_reaches_the_export(self, ran: AsyncMock) -> None:
+        result = runner.invoke(
+            app, ["sync", "run", "lastfm:likes_export", "--limit", "0"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert ran.await_args.args[2] == SyncOptions(limit=0)
+
+    @pytest.mark.usefixtures("waiting")
+    @pytest.mark.parametrize("to_take_back", [3])
+    @pytest.mark.parametrize("options", [[], ["--limit", "5"]])
+    def test_an_export_that_takes_likes_back_asks_first(
+        self, ran: AsyncMock, options: list[str]
+    ) -> None:
+        """A limit holds back only what is sent."""
+        result = runner.invoke(
+            app, ["sync", "run", "lastfm:likes_export", *options], input="n\n"
+        )
+
+        assert "3 likes to take back" in plain(result.output)
+        ran.assert_not_awaited()
 
     def test_a_sync_that_runs_already_exits_1_in_plain_words(
         self, ran: AsyncMock

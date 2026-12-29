@@ -1,13 +1,15 @@
 {
   "id": "decade_deep_cuts",
   "name": "Decade Deep Cuts",
-  "description": "The quieter corners of the 2010s — liked tracks released 2010–2019 that you've barely played, least-played first.",
+  "description": "The quieter corners of the 2010s — tracks you rated Yah or Star, released 2010–2019 that you've barely played, least-played first.",
   "version": "1.0",
   "tasks": [
     {
-      "id": "source_liked",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "source_rated",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_play_history",
@@ -15,7 +17,7 @@
       "config": {
         "metrics": ["total_plays"]
       },
-      "upstream": ["source_liked"]
+      "upstream": ["source_rated"]
     },
     {
       "id": "filter_2010s",
@@ -58,7 +60,7 @@
       "type": "destination.create_playlist",
       "config": {
         "name": "Decade Deep Cuts",
-        "description": "2010s tracks you liked but rarely played"
+        "description": "2010s tracks you rated Yah or Star but rarely played"
       },
       "upstream": ["limit_selection"]
     }

@@ -7,7 +7,7 @@ fixture with testcontainers PostgreSQL.
 
 from datetime import UTC, datetime
 from unittest.mock import ANY
-from uuid import uuid7
+from uuid import UUID, uuid7
 
 from attrs import evolve
 import pytest
@@ -367,3 +367,47 @@ class TestListByState:
         stars = await repo.list_by_state("star", user_id=TEST_USER_ID)
         assert len(stars) == 2
         assert all(p.state == "star" for p in stars)
+
+
+class TestListRated:
+    @pytest.fixture
+    async def rated(self, db_session: AsyncSession) -> dict[str, UUID]:
+        """Four songs, rated in the order D, C, B, A."""
+        repo = TrackPreferenceRepository(db_session)
+        ids: dict[str, UUID] = {}
+        for day, (title, state) in enumerate(
+            [("D", "star"), ("C", "yah"), ("B", "skip"), ("A", "star")], start=1
+        ):
+            track = await seed_db_track(db_session, title=title)
+            ids[title] = track.id
+            preference = make_track_preference(
+                track_id=track.id,
+                state=state,
+                preferred_at=datetime(2024, 1, day, tzinfo=UTC),
+            )
+            await repo.set_preferences([preference], user_id=TEST_USER_ID)
+        return ids
+
+    @pytest.mark.parametrize(
+        ("sort_by", "order"),
+        [("rated_at_desc", "ACD"), ("rated_at_asc", "DCA"), ("title_asc", "ACD")],
+    )
+    async def test_the_chosen_ratings_come_in_the_chosen_order(
+        self, db_session: AsyncSession, rated: dict[str, UUID], sort_by, order: str
+    ) -> None:
+        found = await TrackPreferenceRepository(db_session).list_rated(
+            ("yah", "star"), user_id=TEST_USER_ID, sort_by=sort_by, limit=10
+        )
+
+        assert found.track_ids == [rated[title] for title in order]
+        assert found.total == 3
+
+    async def test_the_total_counts_what_the_limit_leaves_out(
+        self, db_session: AsyncSession, rated: dict[str, UUID]
+    ) -> None:
+        found = await TrackPreferenceRepository(db_session).list_rated(
+            ("yah", "star"), user_id=TEST_USER_ID, sort_by="random", limit=1
+        )
+
+        assert len(found.track_ids) == 1
+        assert found.total == 3

@@ -26,7 +26,7 @@ def _two_task_definition() -> dict:
         "tasks": [
             {
                 "id": "source",
-                "type": "source.liked_tracks",
+                "type": "source.played_tracks",
                 "config": {"service": "spotify"},
                 "upstream": [],
             },

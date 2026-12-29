@@ -18,7 +18,7 @@ class TestValidateEnrichmentDependencies:
     def test_no_warnings_when_enricher_upstream(self):
         """Filter referencing lastfm_user_playcount with upstream enricher.lastfm — no warning."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.lastfm",
@@ -38,7 +38,7 @@ class TestValidateEnrichmentDependencies:
     def test_warns_when_no_enricher_upstream(self):
         """Filter referencing metric with no upstream enricher — should warn."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="filter",
                 type="filter.by_metric",
@@ -55,7 +55,7 @@ class TestValidateEnrichmentDependencies:
     def test_warns_when_wrong_enricher_upstream(self):
         """Spotify enricher upstream but filter references lastfm metric — should warn."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.spotify",
@@ -76,7 +76,7 @@ class TestValidateEnrichmentDependencies:
     def test_no_warning_for_play_history_metrics(self):
         """play_history enricher provides total_plays — no warning for filter using it."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -96,7 +96,7 @@ class TestValidateEnrichmentDependencies:
     def test_transitive_upstream_enricher_detected(self):
         """Enricher two levels up should still be detected."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.lastfm",
@@ -128,7 +128,7 @@ class TestPreferenceAndTagConsumerValidation:
 
     def test_warns_when_preference_filter_has_no_enricher(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="filter",
                 type="filter.by_preference",
@@ -143,7 +143,7 @@ class TestPreferenceAndTagConsumerValidation:
 
     def test_no_warning_when_preference_filter_has_matching_enricher(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.preferences",
@@ -163,7 +163,7 @@ class TestPreferenceAndTagConsumerValidation:
     def test_warns_when_tag_filter_has_wrong_enricher(self):
         """filter.by_tag with enricher.preferences upstream (wrong enricher) still warns."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.preferences",
@@ -184,7 +184,7 @@ class TestPreferenceAndTagConsumerValidation:
 
     def test_tag_namespace_filter_also_requires_tags_enricher(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="filter",
                 type="filter.by_tag_namespace",
@@ -198,7 +198,7 @@ class TestPreferenceAndTagConsumerValidation:
 
     def test_sorter_by_preference_requires_preferences_enricher(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="sort",
                 type="sorter.by_preference",
@@ -220,7 +220,7 @@ class TestFirstPlayedDateConsumerValidation:
 
     def test_warns_when_no_play_history_enricher(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="filter",
                 type="filter.by_first_played_date",
@@ -238,7 +238,7 @@ class TestFirstPlayedDateConsumerValidation:
         first_played_dates, so type-presence alone must not silence the warning.
         """
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -259,7 +259,7 @@ class TestFirstPlayedDateConsumerValidation:
 
     def test_no_warning_when_enricher_emits_first_played_metric(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -279,7 +279,7 @@ class TestFirstPlayedDateConsumerValidation:
     def test_release_year_filter_never_warns(self):
         """Intrinsic track data — no enricher dependency, no warning even bare."""
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="filter",
                 type="filter.by_release_year",
@@ -303,7 +303,7 @@ class TestMetricConsumerConfigAwareness:
         needs it must warn even though the enricher is *capable* of it.
         """
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -324,7 +324,7 @@ class TestMetricConsumerConfigAwareness:
 
     def test_no_warning_when_enricher_configured_for_the_metric(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -350,7 +350,7 @@ class TestPeriodDaysInertWarning:
 
     def test_warns_when_period_days_set_without_period_plays(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",
@@ -366,7 +366,7 @@ class TestPeriodDaysInertWarning:
 
     def test_no_warning_when_period_days_paired_with_period_plays(self):
         tasks = [
-            WorkflowTaskDef(id="src", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="src", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="enrich",
                 type="enricher.play_history",

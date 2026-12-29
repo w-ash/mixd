@@ -215,7 +215,7 @@ def show_track(
         console.print(table)
         if result.outside_library:
             console.print(
-                "[yellow]Not in your library: you haven't played, liked, rated, "
+                "[yellow]Not in your library: you haven't played, rated, "
                 "tagged or saved it.[/yellow]"
             )
 
@@ -227,18 +227,6 @@ def show_track(
             for m in result.connector_mappings:
                 mapping_table.add_row(m.connector_name, m.connector_track_id)
             console.print(mapping_table)
-
-        # Like status
-        if result.like_status:
-            like_table = Table(title="Liked On")
-            like_table.add_column("Service", style="cyan")
-            like_table.add_column("Liked At", style="dim")
-            for service, info in result.like_status.items():
-                like_table.add_row(
-                    service,
-                    str(info.liked_at) if info.liked_at else "—",
-                )
-            console.print(like_table)
 
         # Play summary
         play = result.play_summary
@@ -272,10 +260,6 @@ def list_tracks(
     query: Annotated[
         str | None,
         typer.Option("--query", "-q", help="Search tracks by title/artist"),
-    ] = None,
-    liked: Annotated[
-        bool | None,
-        typer.Option("--liked/--not-liked", help="Filter by liked status"),
     ] = None,
     connector: Annotated[
         str | None,
@@ -332,7 +316,6 @@ def list_tracks(
                 ListTracksCommand(
                     user_id=user_id,
                     query=query,
-                    liked=liked,
                     connector=connector,
                     library=library,
                     sort_by=sort_by,
@@ -355,7 +338,7 @@ def list_tracks(
                     "title": t.title,
                     "artists": [a.credited_name for a in t.artists],
                     "album": t.album,
-                    "liked": t.id in result.liked_track_ids if t.id else False,
+                    "preference": result.preference_map.get(t.id),
                     "outside_library": t.id in result.outside_library_ids,
                 }
                 for t in result.tracks
@@ -370,10 +353,9 @@ def list_tracks(
         table.add_column("Title", style="green")
         table.add_column("Artists")
         table.add_column("Album", style="dim")
-        table.add_column("Liked", justify="center")
+        table.add_column("Rating", justify="center")
 
         for t in result.tracks:
-            is_liked = t.id in result.liked_track_ids if t.id else False
             table.add_row(
                 str(t.id),
                 f"{t.title} [dim](not in your library)[/dim]"
@@ -381,7 +363,7 @@ def list_tracks(
                 else t.title,
                 t.artists_display,
                 t.album or "—",
-                "[green]Yes[/green]" if is_liked else "—",
+                result.preference_map.get(t.id, "—"),
             )
 
         console.print(table)

@@ -1,4 +1,4 @@
-"""CLI commands for managing track preferences (hmm, nah, yah, star)."""
+"""CLI commands for managing track preferences (star, yah, hmm, skip, nah)."""
 
 from typing import Annotated
 
@@ -30,7 +30,7 @@ def set_preference(
     ],
     state: Annotated[
         str,
-        typer.Option("--state", "-s", help="Preference: hmm, nah, yah, or star"),
+        typer.Option("--state", "-s", help="Preference: star, yah, hmm, skip, or nah"),
     ],
 ) -> None:
     """Set a preference on a track."""
@@ -175,19 +175,3 @@ def preference_stats() -> None:
     table.add_row("Total", str(total), style="bold")
 
     console.print(table)
-
-
-@app.command(name="sync-from-likes")
-def sync_from_likes() -> None:
-    """Create preferences from the likes that you imported."""
-    from src.application.use_cases.sync_preferences_from_likes import (
-        run_sync_preferences_from_likes,
-    )
-
-    with brand_status("Syncing preferences from likes..."):
-        result = run_async(run_sync_preferences_from_likes(user_id=get_cli_user_id()))
-
-    console.print(
-        f"[green]Synced:[/green] {result.created} created, "
-        f"{result.upgraded} upgraded, {result.skipped} skipped"
-    )

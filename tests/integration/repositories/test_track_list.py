@@ -5,7 +5,7 @@ Each test gets a fresh DB via the db_session fixture.
 """
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,11 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.domain.repositories.track import PlayFilters
 from src.infrastructure.persistence.database.models import (
     DBTrack,
-    DBTrackLike,
     DBTrackMapping,
 )
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
-from tests.fixtures import TEST_USER_ID, put_in_library
+from tests.fixtures import TEST_USER_ID, make_track_preference, put_in_library
 
 
 async def _insert_track(
@@ -51,20 +50,11 @@ async def _insert_track(
     return db_track.id
 
 
-async def _like_track(
-    session: AsyncSession, track_id: int, service: str = "spotify"
-) -> None:
-    """Create a liked status for a track."""
-    like = DBTrackLike(
-        track_id=track_id,
-        service=service,
-        liked_at=datetime.now(UTC),
-        created_at=datetime.now(UTC),
-        updated_at=datetime.now(UTC),
-        user_id=TEST_USER_ID,
+async def _star_track(session: AsyncSession, track_id: UUID) -> None:
+    repo = get_unit_of_work(session).get_preference_repository()
+    await repo.set_preferences(
+        [make_track_preference(track_id=track_id, state="star")], user_id=TEST_USER_ID
     )
-    session.add(like)
-    await session.flush()
 
 
 class TestListTracksBasic:
@@ -157,31 +147,7 @@ class TestListTracksSearch:
 
 
 class TestListTracksFilters:
-    """Liked and connector filters."""
-
-    async def test_filter_liked_true(self, db_session: AsyncSession) -> None:
-        id1 = await _insert_track(db_session, "Liked Song")
-        await _insert_track(db_session, "Not Liked")
-        await _like_track(db_session, id1)
-
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id=TEST_USER_ID, liked=True)
-
-        assert page["total"] == 1
-        assert page["tracks"][0].title == "Liked Song"
-
-    async def test_filter_liked_false(self, db_session: AsyncSession) -> None:
-        id1 = await _insert_track(db_session, "Liked Song")
-        await _insert_track(db_session, "Not Liked")
-        await _like_track(db_session, id1)
-
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id=TEST_USER_ID, liked=False)
-
-        assert page["total"] == 1
-        assert page["tracks"][0].title == "Not Liked"
+    """The connector filter."""
 
     async def test_filter_by_connector(self, db_session: AsyncSession) -> None:
         from src.infrastructure.persistence.database.models import (
@@ -285,53 +251,23 @@ class TestListTracksPaginationBoundary:
         assert page["tracks"] == []
 
 
-class TestListTracksLikedIds:
-    """Verify liked_track_ids from list_tracks."""
-
-    async def test_liked_ids_returned_for_liked_tracks(
-        self, db_session: AsyncSession
-    ) -> None:
-        """liked_track_ids should contain IDs of tracks with TrackLike records."""
-        id1 = await _insert_track(db_session, "Liked Song")
-        id2 = await _insert_track(db_session, "Also Liked")
-        await _insert_track(db_session, "Not Liked")
-        await _like_track(db_session, id1)
-        await _like_track(db_session, id2)
-
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id=TEST_USER_ID)
-
-        assert id1 in page["liked_track_ids"]
-        assert id2 in page["liked_track_ids"]
-        assert len(page["liked_track_ids"]) == 2
-
-    async def test_empty_liked_ids_when_no_likes(
-        self, db_session: AsyncSession
-    ) -> None:
-        await _insert_track(db_session, "Unloved Track")
-
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        page = await track_repo.list_tracks(user_id=TEST_USER_ID)
-
-        assert page["liked_track_ids"] == set()
-
-
 class TestListTracksCombinedFilters:
     """Test multiple filters applied simultaneously."""
 
-    async def test_query_and_liked_combined(self, db_session: AsyncSession) -> None:
-        """Search query + liked filter should intersect, not union."""
+    async def test_query_and_preference_combined(
+        self, db_session: AsyncSession
+    ) -> None:
+        """Search query and rating filter should intersect, not union."""
         id1 = await _insert_track(db_session, "Creep", artist="Radiohead")
         await _insert_track(db_session, "Karma Police", artist="Radiohead")
-        await _insert_track(db_session, "Yellow", artist="Coldplay")
-        await _like_track(db_session, id1)  # Creep is liked
+        other = await _insert_track(db_session, "Yellow", artist="Coldplay")
+        for song in (id1, other):
+            await _star_track(db_session, song)
 
         uow = get_unit_of_work(db_session)
         track_repo = uow.get_track_repository()
         page = await track_repo.list_tracks(
-            user_id=TEST_USER_ID, query="Radiohead", liked=True
+            user_id=TEST_USER_ID, query="Radiohead", preference="star"
         )
 
         assert page["total"] == 1
@@ -621,7 +557,7 @@ class TestListTracksPlaySortsAndFilters:
         )
         assert {t.title for t in forgotten["tracks"]} == {"Old"}
 
-    async def test_play_filter_composes_with_liked(
+    async def test_play_filter_composes_with_preference(
         self, db_session: AsyncSession
     ) -> None:
         await self._seed_played_library(db_session)
@@ -631,11 +567,13 @@ class TestListTracksPlaySortsAndFilters:
             .list_tracks(user_id=TEST_USER_ID)
         )
         middle_id = next(t.id for t in page["tracks"] if t.title == "Middle")
-        await _like_track(db_session, middle_id)
+        await _star_track(db_session, middle_id)
 
         repo = get_unit_of_work(db_session).get_track_repository()
         result = await repo.list_tracks(
-            user_id=TEST_USER_ID, play_filters=PlayFilters(min_plays=10), liked=True
+            user_id=TEST_USER_ID,
+            play_filters=PlayFilters(min_plays=10),
+            preference="star",
         )
         assert {t.title for t in result["tracks"]} == {"Middle"}
 

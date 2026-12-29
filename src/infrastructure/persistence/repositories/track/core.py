@@ -74,7 +74,6 @@ from src.infrastructure.persistence.database.live_rows import (
 from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackArtist,
-    DBTrackLike,
     DBTrackMapping,
     DBTrackPreference,
     DBTrackTag,
@@ -184,7 +183,7 @@ def build_title_artist_probe(
 
 def _empty_facets() -> TrackFacets:
     """Zero-valued facets for the total=0 early-exit path."""
-    return TrackFacets(preference={}, liked={"true": 0, "false": 0}, connector={})
+    return TrackFacets(preference={}, connector={})
 
 
 def _sql_case[K: str](values: Mapping[K, int], column: str) -> str:
@@ -258,13 +257,23 @@ moved_connector_plays AS (
 ),
 -- Likes are presence rows, so a conflict is simply both tracks liked on the
 -- same service by the same user: the winner keeps its row (and its earlier
--- liked_at), the loser's row goes.
+-- liked_at), the loser's row goes. The next export takes the like back only if the
+-- user asked that of both.
 like_conflicts AS (
-    SELECT loser.id AS loser_id
+    SELECT loser.id AS loser_id, winner.id AS winner_id,
+           loser.removal_asked_at AS loser_removal_asked_at
     FROM track_likes loser
     JOIN track_likes winner
       ON loser.service = winner.service AND loser.user_id = winner.user_id
     WHERE loser.track_id = :from_id AND winner.track_id = :to_id
+),
+kept_conflict_likes AS (
+    UPDATE track_likes
+    SET removal_asked_at = NULL
+    WHERE id IN (
+        SELECT winner_id FROM like_conflicts WHERE loser_removal_asked_at IS NULL
+    )
+    RETURNING id
 ),
 -- Delete all conflicting loser likes
 deleted_conflict_likes AS (
@@ -908,7 +917,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         *,
         user_id: str,
         query: str | None = None,
-        liked: bool | None = None,
         connector: str | None = None,
         artist_id: UUID | None = None,
         album_id: UUID | None = None,
@@ -938,7 +946,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         conditions = self._build_list_filters(
             user_id=user_id,
             query=query,
-            liked=liked,
             connector=connector,
             artist_id=artist_id,
             album_id=album_id,
@@ -963,7 +970,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                 return TrackListingPage(
                     tracks=[],
                     total=0,
-                    liked_track_ids=set(),
                     outside_library_ids=set(),
                     next_page_key=None,
                     facets=_empty_facets() if include_facets else None,
@@ -986,31 +992,14 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
         tracks = [await self.mapper.to_domain(db_track) for db_track in db_tracks]
 
-        # Get authoritative liked status from track_likes table for returned tracks
         track_ids = [t.id for t in tracks]
-        liked_ids: set[UUID] = set()
-        if track_ids:
-            liked_stmt = (
-                select(DBTrackLike.track_id)
-                .where(
-                    DBTrackLike.track_id.in_(track_ids),
-                    DBTrackLike.user_id == user_id,
-                )
-                .distinct()
-            )
-            liked_result = await self.session.execute(liked_stmt)
-            liked_ids = set(liked_result.scalars().all())
-
         facets = (
-            await self._compute_facets(conditions, user_id, total=total)
-            if include_facets
-            else None
+            await self._compute_facets(conditions, user_id) if include_facets else None
         )
 
         return TrackListingPage(
             tracks=tracks,
             total=total,
-            liked_track_ids=liked_ids,
             outside_library_ids=(
                 set()
                 if library == "in"
@@ -1025,7 +1014,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         *,
         user_id: str,
         query: str | None,
-        liked: bool | None,
         connector: str | None,
         artist_id: UUID | None,
         album_id: UUID | None,
@@ -1059,17 +1047,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
                     DBTrack.artists_text.ilike(pattern),
                 )
             )
-
-        if liked is not None:
-            liked_subq = (
-                select(DBTrackLike.track_id)
-                .where(DBTrackLike.user_id == user_id)
-                .distinct()
-            )
-            if liked:
-                conditions.append(DBTrack.id.in_(liked_subq))
-            else:
-                conditions.append(~DBTrack.id.in_(liked_subq))
 
         if connector:
             connector_subq = (
@@ -1168,8 +1145,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         self,
         conditions: list[ColumnElement[bool]],
         user_id: str,
-        *,
-        total: int | None,
     ) -> TrackFacets:
         """Aggregate per-facet counts against the current filter context.
 
@@ -1178,8 +1153,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         is "what the user is seeing right now per bucket." Chosen over the
         Algolia-style peel-away-self shape because it maps to a single
         GROUP BY per dimension — no per-facet query rewrite. Cheap at mixd
-        scale thanks to existing indexes on track_preferences(user_id, state),
-        track_likes(user_id, track_id, service), and track_mappings(user_id, connector_name).
+        scale thanks to existing indexes on track_preferences(user_id, state)
+        and track_mappings(user_id, connector_name).
         """
         # Preference facet — LEFT JOIN so unrated tracks count under "unrated".
         pref_stmt = (
@@ -1202,26 +1177,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         preference: dict[str, int] = {}
         for state, count in pref_rows:
             preference[state if state is not None else "unrated"] = count
-
-        # Liked facet — count distinct track_ids with a like row on any
-        # service. Everything else counts as "false".
-        liked_true_stmt = (
-            select(func.count(func.distinct(DBTrack.id)))
-            .select_from(DBTrack)
-            .join(DBTrackLike, DBTrackLike.track_id == DBTrack.id)
-            .where(
-                *conditions,
-                DBTrackLike.user_id == user_id,
-            )
-        )
-        liked_true_count = int(
-            (await self.session.execute(liked_true_stmt)).scalar_one()
-        )
-        filtered_total = total if total is not None else sum(preference.values())
-        liked: dict[str, int] = {
-            "true": liked_true_count,
-            "false": max(filtered_total - liked_true_count, 0),
-        }
 
         # Connector facet — one row per connector the user has in the filtered set.
         connector_stmt = (
@@ -1246,7 +1201,6 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
 
         return TrackFacets(
             preference=preference,
-            liked=liked,
             connector=connector,
         )
 

@@ -70,7 +70,7 @@ The schema consists of the following tables:
 - `connector_tracks` - Service-specific track representations
 - `track_mappings` - Cross-service track relationships
 - `track_metrics` - Time-series metrics
-- `track_likes` - Like/favorite status per service
+- `track_likes` - The likes on record for each service; `removal_asked_at` marks one that the next export takes back
 - `track_plays` - Immutable play events
 - `artists`, `track_artists` - Artist entities, one for each service id, and the credits that name them; `artists.lead_id` is the artist that another one is shown with
 - `artist_answers` - What the user said about two artists: the same act, or two acts

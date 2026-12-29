@@ -5,9 +5,11 @@
   "version": "1.0",
   "tasks": [
     {
-      "id": "source_liked_songs",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "source_rated",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_play_history",
@@ -15,7 +17,7 @@
       "config": {
         "metrics": ["total_plays", "last_played_dates"]
       },
-      "upstream": ["source_liked_songs"]
+      "upstream": ["source_rated"]
     },
     {
       "id": "filter_current_obsessions",

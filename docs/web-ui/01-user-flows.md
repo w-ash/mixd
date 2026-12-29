@@ -271,9 +271,8 @@ Until step 2 is right, the account keeps the old address.
 
 3. **Filtering**: Filter bar below search with dropdowns:
    - **Connector**: All / Spotify / Last.fm / Apple Music / MusicBrainz
-   - **Liked status**: All / Liked / Not Liked (with service sub-filter)
    - **Has mappings**: All / Mapped to all connectors / Missing mappings
-   - **Play count** (v0.10.4): Any / Never played / Not in library / 10+ / 50+ presets, plus a custom numeric minimum. "Never played" is liked, saved, rated or tagged, but not played. "Not in library" (`?library=out`) shows the songs that are not in the library, and clears every other play filter.
+   - **Play count** (v0.10.4): Any / Never played / Not in library / 10+ / 50+ presets, plus a custom numeric minimum. "Never played" is saved, rated or tagged, but not played. "Not in library" (`?library=out`) shows the songs that are not in the library, and clears every other play filter.
    - **Play recency** (v0.10.4): Any time / Played this week / Played this month / Not played in 2+ years (rediscovery bucket; excludes never-played tracks)
    - Filters are additive (AND logic). Changing a filter resets to page 1.
 
@@ -752,8 +751,8 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 **Steps**:
 
 1. The card says what it will do:
-   - "Like on Last.fm what you like in mixd."
-   - The count: "142 likes to send".
+   - From which rating mixd loves a song there: "Star only", or "Yah and Star".
+   - Both counts: "142 likes to send, 3 to take back". Only a rating that the user lowered by hand takes a like back.
 
 2. User clicks **Export**.
    - Calls `POST /sync/targets/lastfm:likes_export/run`.
@@ -761,12 +760,12 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 
 3. Progress: "Sending like 101 of 142..."
 
-4. Completion: "Exported 139 likes". The run in Activity says that 3 failed, and why. The next export sends those again.
+4. Completion: "Exported 139 likes, took back 3". The run in Activity says that 3 failed, and why. The next export sends those again.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 1 | `GET /imports/checkpoints` (`unsent_count`) | `GetSyncCheckpointStatusUseCase` | ✅ Implemented (v0.13.0) |
+| 1 | `GET /imports/checkpoints` (`unsent_count`, `to_take_back_count`) | `GetSyncCheckpointStatusUseCase` | ✅ Implemented (v0.13.0) |
 | 2 | `POST /sync/targets/lastfm:likes_export/run` | `ExportLikesUseCase` | ✅ Implemented (v0.13.0) |
 
 **Edge cases**:
@@ -827,7 +826,7 @@ With one operation running, the badge leads straight to that run.
 
 ### 4.7 The Same Likes on Every Service (v0.13.1)
 
-> ✅ Works with Spotify (likes in), Last.fm (likes out, Flow 4.4) and Apple Music (both, v0.13.1). 🔜 Planned for Tidal (v0.13.7). Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
+> ✅ Works with Spotify (in since v0.3.1, out since v0.13.4), Last.fm (likes out, Flow 4.4) and Apple Music (both, v0.13.1). 🔜 Planned for Tidal (v0.13.7). Backlog: [v0.13.1](../backlog/v0.13.x.md#v0131-apple-music-likes).
 
 **Trigger**: User opens Settings → Sync with a service connected that can take or give likes.
 
@@ -835,7 +834,7 @@ With one operation running, the badge leads straight to that run.
 
 1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
 2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. Export then asks how many to send now, with 100 filled in, and a schedule repeats the number and the note before it is saved. An export without such a side effect starts with one click.
-3. "Likes from Apple Music" brings hearts in. Each becomes a like in mixd, rated `yah`, and goes on to the other services that are turned on.
+3. "Likes from Apple Music" brings hearts in. Each rates its song at least `yah`, and goes on to the other services whose setting takes that rating.
 4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
 **Backend calls**:
@@ -847,7 +846,7 @@ With one operation running, the badge leads straight to that run.
 **Edge cases**:
 - A song saved in the Apple library without a heart isn't a like and isn't imported.
 - An Apple Music account without a favorites playlist has no hearts. If mixd can't tell which playlist holds them, the import stops and says so.
-- Taking a like back on one service doesn't take it back on the others.
+- Taking a like back on one service changes neither the rating nor the other services. Rating the song lower in mixd takes the like back on each.
 - A song the service doesn't have is looked for again later, less often each time.
 
 ---
@@ -1415,7 +1414,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 1. Dashboard shows **stat cards** at the top:
    - Total Tracks in the library (Flow 2.1), with breakdown by connector
    - Total Plays (all time)
-   - Liked Tracks (with per-service counts)
+   - Ratings (Star, Yah, Hmm, Skip, Nah)
    - Playlists (canonical count)
    - Workflows (count, last run status)
 

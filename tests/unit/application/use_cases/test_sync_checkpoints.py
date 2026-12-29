@@ -32,12 +32,15 @@ def mock_uow():
         return_value={"spotify": 42, "lastfm": 7}
     )
     uow.get_like_repository().count_likes_to_send = AsyncMock(
-        side_effect=lambda source, targets, **_: dict.fromkeys(targets, 312)
+        side_effect=lambda ratings, **_: dict.fromkeys(ratings, 312)
+    )
+    uow.get_like_repository().count_likes_to_take_back = AsyncMock(
+        side_effect=lambda ratings, **_: dict.fromkeys(ratings, 4)
     )
     return uow
 
 
-async def test_an_export_says_how_many_likes_it_will_send(mock_uow) -> None:
+async def test_an_export_says_how_many_likes_it_sends_and_takes_back(mock_uow) -> None:
     """The user reads it before they turn the export on, so also before a first run."""
     mock_uow.get_checkpoint_repository().list_for_user.return_value = []
 
@@ -48,10 +51,17 @@ async def test_an_export_says_how_many_likes_it_will_send(mock_uow) -> None:
     assert {s.target: s.unsent_count for s in statuses if s.unsent_count} == {
         "apple:likes_export": 312,
         "lastfm:likes_export": 312,
+        "spotify:likes_export": 312,
     }
+    assert {s.target for s in statuses if s.to_take_back_count == 4} == {
+        "apple:likes_export",
+        "lastfm:likes_export",
+        "spotify:likes_export",
+    }
+    assert {s.to_take_back_count for s in statuses} == {4, None}
 
 
-async def test_three_queries_cover_every_target(mock_uow) -> None:
+async def test_each_kind_of_count_is_one_query_for_all_targets(mock_uow) -> None:
     statuses = await GetSyncCheckpointStatusUseCase().execute(
         GetSyncCheckpointStatusCommand("u"), mock_uow
     )
@@ -62,6 +72,7 @@ async def test_three_queries_cover_every_target(mock_uow) -> None:
     likes = mock_uow.get_like_repository()
     likes.count_liked_tracks_by_service.assert_awaited_once()
     likes.count_likes_to_send.assert_awaited_once()
+    likes.count_likes_to_take_back.assert_awaited_once()
     assert [s.target for s in statuses] == list(sync_targets())
 
 

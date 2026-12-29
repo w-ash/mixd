@@ -13,7 +13,7 @@ Everything you can do in the web UI or CLI, the in-app AI assistant can do too �
 Import your music data into a unified PostgreSQL database that *you* host and control.
 
 - **Listening history** — Last.fm scrobbles (ongoing via API) and Spotify play history (GDPR export)
-- **Liked tracks** — import saves from Spotify, export as loves to Last.fm
+- **One rating per song** — a like on Spotify or Apple Music rates it, and your rating likes it on each service
 - **Playlists** — backup any Spotify playlist locally with full track metadata
 - **Track identity** — automatic cross-service matching via Spotify IDs, ISRCs, MusicBrainz, and fuzzy metadata. Manual review for gray-zone matches.
 
@@ -21,7 +21,7 @@ Import your music data into a unified PostgreSQL database that *you* host and co
 
 Push and pull data between Spotify, Last.fm, and MusicBrainz — operations no single platform offers.
 
-- **Likes sync** — import liked tracks from Spotify, export them as Last.fm loves (incremental with checkpoint tracking)
+- **Likes sync** — likes on Spotify and Apple Music rate your songs, and your ratings are likes on Spotify, Apple Music and Last.fm
 - **Playlist linking** — link a canonical playlist to Spotify and sync changes in either direction
 - **Enrichment** — pull play counts from Last.fm, explicit flags from Spotify, and recording IDs from MusicBrainz
 - **Play history dedup** — cross-service deduplication merges Spotify and Last.fm play records for the same listening event
@@ -32,7 +32,7 @@ Create declarative workflow pipelines from composable building blocks. Source tr
 
 | Category | Nodes |
 |----------|-------|
-| **Source** | Liked tracks, play history, any linked playlist (Spotify or canonical) |
+| **Source** | Rated tracks, play history, any linked playlist (Spotify or canonical) |
 | **Enrich** | Play counts (Last.fm), explicit flags (Spotify), play history from your database |
 | **Filter** | By play count, release date, liked status, duration, explicit content, play recency, artists — or exclude tracks in other playlists |
 | **Sort** | By any metric, release date, play frequency, date added, first/last played, or weighted shuffle |
@@ -90,7 +90,7 @@ mixd connectors              # Verify service connections
 
 ```bash
 # Import your data
-mixd sync run spotify:likes       # Backup liked tracks
+mixd sync run spotify:likes       # Liked songs become at least Yah
 mixd sync run lastfm:plays        # Import listening history
 
 # Run a workflow

@@ -7,6 +7,8 @@ that reads stay out of a write transaction, and that a patch commits.
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from src.application.use_cases.user_settings import (
     GetUserSettingsCommand,
     GetUserSettingsUseCase,
@@ -25,15 +27,27 @@ def _uow_with_settings(*, load=None, patch=None):
     return uow, repo
 
 
+_DEFAULTS = {"apple": "yah", "lastfm": "star", "spotify": "yah"}
+
+
 class TestGetUserSettings:
-    async def test_returns_stored_settings(self) -> None:
-        uow, repo = _uow_with_settings(load={"theme_mode": "light"})
+    async def test_every_service_that_takes_likes_has_its_level(self) -> None:
+        """What the user didn't choose, the connector says. A stray key is left out."""
+        uow, repo = _uow_with_settings(
+            load={
+                "theme_mode": "light",
+                "likes_from": {"spotify": "star", "napster": "yah"},
+            }
+        )
 
         result = await GetUserSettingsUseCase().execute(
             GetUserSettingsCommand(user_id="u1"), uow
         )
 
-        assert result.settings == {"theme_mode": "light"}
+        assert result.settings == {
+            "theme_mode": "light",
+            "likes_from": _DEFAULTS | {"spotify": "star"},
+        }
         repo.load.assert_awaited_once_with("u1")
 
     async def test_read_does_not_commit(self) -> None:
@@ -55,17 +69,16 @@ class TestPatchUserSettings:
             PatchUserSettingsCommand(user_id="u1", updates={"theme_mode": "light"}), uow
         )
 
-        assert result.settings == {"theme_mode": "light"}
+        assert result.settings == {"theme_mode": "light", "likes_from": _DEFAULTS}
         repo.patch.assert_awaited_once_with({"theme_mode": "light"}, "u1")
         uow.commit.assert_awaited_once()
 
-    async def test_empty_update_still_round_trips(self) -> None:
-        """An all-null PATCH body must return current settings, not an empty object."""
-        uow, repo = _uow_with_settings(patch={"theme_mode": "dark"})
+    async def test_a_service_that_takes_no_likes_is_refused(self) -> None:
+        uow, repo = _uow_with_settings()
 
-        result = await PatchUserSettingsUseCase().execute(
-            PatchUserSettingsCommand(user_id="u1"), uow
-        )
+        with pytest.raises(ValueError, match="no likes to napster"):
+            await PatchUserSettingsUseCase().execute(
+                PatchUserSettingsCommand("u1", {"likes_from": {"napster": "yah"}}), uow
+            )
 
-        assert result.settings == {"theme_mode": "dark"}
-        repo.patch.assert_awaited_once_with({}, "u1")
+        repo.patch.assert_not_awaited()

@@ -154,7 +154,7 @@ class TestInstantiateWorkflow:
         """A step that writes to a playlist of its own keeps its service."""
         wf_def = make_workflow_def(
             tasks=[
-                WorkflowTaskDef(id="src", type="source.liked_tracks"),
+                WorkflowTaskDef(id="src", type="source.played_tracks"),
                 WorkflowTaskDef(
                     id="new",
                     type="destination.create_playlist",
@@ -290,7 +290,7 @@ class TestUpdateWorkflow:
         existing = make_workflow(definition_version=3)
         new_tasks = [
             WorkflowTaskDef(
-                id="source", type="source.liked_tracks", config={"service": "spotify"}
+                id="source", type="source.played_tracks", config={"service": "spotify"}
             ),
             WorkflowTaskDef(
                 id="filter",
@@ -343,7 +343,7 @@ class TestGenerateChangeSummary:
 
         old_tasks = [
             WorkflowTaskDef(
-                id="a", type="source.liked_tracks", config={"service": "spotify"}
+                id="a", type="source.played_tracks", config={"service": "spotify"}
             ),
             WorkflowTaskDef(
                 id="b",

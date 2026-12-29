@@ -172,7 +172,7 @@ class TestValidateWorkflowDef:
             id="test",
             name="test",
             tasks=[
-                WorkflowTaskDef(id="src_1", type="source.liked_tracks"),
+                WorkflowTaskDef(id="src_1", type="source.played_tracks"),
                 WorkflowTaskDef(
                     id="filter_1",
                     type="filter.deduplicate",
@@ -220,7 +220,7 @@ class TestExtractRequiredConnectors:
             id="test",
             name="test",
             tasks=[
-                WorkflowTaskDef(id="src_1", type="source.liked_tracks"),
+                WorkflowTaskDef(id="src_1", type="source.played_tracks"),
                 WorkflowTaskDef(id="f1", type="filter.deduplicate", upstream=["src_1"]),
             ],
         )
@@ -335,8 +335,8 @@ class TestPrimaryInputValidation:
 
     def _multi_upstream(self, primary: str) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks"),
-            WorkflowTaskDef(id="b", type="source.liked_tracks"),
+            WorkflowTaskDef(id="a", type="source.played_tracks"),
+            WorkflowTaskDef(id="b", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="merge",
                 type="combiner.merge_playlists",
@@ -365,8 +365,8 @@ class TestTaskRefValidation:
 
     def _exclusion(self, exclusion_source: str) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="candidates", type="source.liked_tracks"),
-            WorkflowTaskDef(id="already_heard", type="source.liked_tracks"),
+            WorkflowTaskDef(id="candidates", type="source.played_tracks"),
+            WorkflowTaskDef(id="already_heard", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="exclude",
                 type="filter.by_tracks",
@@ -407,7 +407,7 @@ class TestAServiceThatOnlyTakesSongs:
             id="wf",
             name="wf",
             tasks=[
-                WorkflowTaskDef(id="src", type="source.liked_tracks"),
+                WorkflowTaskDef(id="src", type="source.played_tracks"),
                 WorkflowTaskDef(
                     id="write",
                     type="destination.update_playlist",
@@ -452,7 +452,7 @@ class TestConstraintWarnings:
 
     def _selector(self, node_type: str, config: dict[str, object]) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="src", type="source.liked_tracks"),
+            WorkflowTaskDef(id="src", type="source.played_tracks"),
             WorkflowTaskDef(id="sel", type=node_type, config=config, upstream=["src"]),
         ])
 
@@ -501,7 +501,7 @@ class TestConstraintWarnings:
     def test_boolean_config_values_are_not_flagged(self):
         """Seeds write JSON booleans for reverse/ascending/is_liked."""
         wf = _def([
-            WorkflowTaskDef(id="src", type="source.liked_tracks"),
+            WorkflowTaskDef(id="src", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="liked",
                 type="filter.by_liked_status",
@@ -529,7 +529,7 @@ class TestUnsetValues:
 
     def _chain(self, node_type: str, config: dict[str, object]) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="src", type="source.liked_tracks"),
+            WorkflowTaskDef(id="src", type="source.played_tracks"),
             WorkflowTaskDef(id="t", type=node_type, config=config, upstream=["src"]),
         ])
 
@@ -571,7 +571,7 @@ class TestOptionalTypeWarnings:
 
     def _chain(self, node_type: str, config: dict[str, object]) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="src", type="source.liked_tracks"),
+            WorkflowTaskDef(id="src", type="source.played_tracks"),
             WorkflowTaskDef(id="t", type=node_type, config=config, upstream=["src"]),
         ])
 
@@ -616,7 +616,7 @@ class TestOptionalTypeWarnings:
             WorkflowTaskDef(
                 id="src",
                 type="source.preferred_tracks",
-                config={"state": "star", "limit": 5_000_000},
+                config={"states": ["star"], "limit": 5_000_000},
             )
         ])
         hits = self._warnings_for("config.limit", wf)
@@ -631,7 +631,7 @@ class TestResultKeyValidation:
 
     def test_blocking_rejects_result_key_colliding_with_task_id(self):
         wf = _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks"),
+            WorkflowTaskDef(id="a", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="b",
                 type="filter.deduplicate",
@@ -644,15 +644,15 @@ class TestResultKeyValidation:
 
     def test_blocking_rejects_duplicate_result_keys(self):
         wf = _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks", result_key="shared"),
-            WorkflowTaskDef(id="b", type="source.liked_tracks", result_key="shared"),
+            WorkflowTaskDef(id="a", type="source.played_tracks", result_key="shared"),
+            WorkflowTaskDef(id="b", type="source.played_tracks", result_key="shared"),
         ])
         with pytest.raises(ValueError, match="duplicates the one on task 'a'"):
             validate_workflow_def(wf)
 
     def test_detailed_attributes_collision_to_offending_task(self):
         wf = _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks"),
+            WorkflowTaskDef(id="a", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="b", type="filter.deduplicate", upstream=["a"], result_key="a"
             ),
@@ -664,14 +664,14 @@ class TestResultKeyValidation:
     def test_result_key_matching_own_id_is_allowed(self):
         # Storing under one's own id is a harmless self-overwrite, not a collision.
         wf = _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks", result_key="a"),
+            WorkflowTaskDef(id="a", type="source.played_tracks", result_key="a"),
         ])
         assert validate_workflow_def_detailed(wf) == []
         validate_workflow_def(wf)
 
     def test_distinct_result_key_passes(self):
         wf = _def([
-            WorkflowTaskDef(id="a", type="source.liked_tracks", result_key="liked"),
+            WorkflowTaskDef(id="a", type="source.played_tracks", result_key="liked"),
         ])
         validate_workflow_def(wf)
         assert validate_workflow_def_detailed(wf) == []
@@ -694,7 +694,7 @@ class TestSourcePlacementValidation:
         assert any(h["task_id"] == "dedup" for h in hits)
 
     def test_source_without_upstream_passes(self):
-        wf = _def([WorkflowTaskDef(id="src", type="source.liked_tracks")])
+        wf = _def([WorkflowTaskDef(id="src", type="source.played_tracks")])
         validate_workflow_def(wf)
         assert validate_workflow_def_detailed(wf) == []
 
@@ -713,8 +713,8 @@ class TestValidatorParity:
 
     def _duplicate_ids(self) -> WorkflowDef:
         return _def([
-            WorkflowTaskDef(id="dup", type="source.liked_tracks"),
-            WorkflowTaskDef(id="dup", type="source.liked_tracks"),
+            WorkflowTaskDef(id="dup", type="source.played_tracks"),
+            WorkflowTaskDef(id="dup", type="source.played_tracks"),
         ])
 
     def test_blocking_rejects_cycle(self):

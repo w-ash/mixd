@@ -5870,6 +5870,7 @@
                 "lastfm:likes_export",
                 "lastfm:plays",
                 "spotify:likes",
+                "spotify:likes_export",
                 "spotify:playlist_rules",
                 "spotify:plays"
               ],
@@ -7357,6 +7358,7 @@
               "lastfm:likes_export",
               "lastfm:plays",
               "spotify:likes",
+              "spotify:likes_export",
               "spotify:playlist_rules",
               "spotify:plays"
             ],
@@ -12257,6 +12259,7 @@
               "lastfm:likes_export",
               "lastfm:plays",
               "spotify:likes",
+              "spotify:likes_export",
               "spotify:playlist_rules",
               "spotify:plays"
             ],

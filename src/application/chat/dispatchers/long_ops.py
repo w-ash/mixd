@@ -43,7 +43,7 @@ from src.application.chat.dispatchers._targets import (
     connector_label,
     connector_playlist_names,
     direction_text,
-    likes_to_send,
+    likes_to_change,
     load_assignments,
     load_link,
     load_workflow,
@@ -268,7 +268,9 @@ RUN_SYNC_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "What to sync: '<service>:plays' brings in listening history, "
                 "'<service>:likes' brings in liked songs, "
-                "'<service>:likes_export' likes the user's songs on that service."
+                "'<service>:likes_export' makes the likes on that service "
+                "follow the user's ratings: it sends the missing ones, and takes back "
+                "those of songs that they rated lower by hand."
             ),
         },
         "limit": {
@@ -297,7 +299,7 @@ async def handle_run_sync(
         spec.check(SyncOptions(limit=limit or None, force=force))
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
-    changes = await likes_to_send(ctx, spec) or [
+    changes = await likes_to_change(ctx, spec) or [
         "It starts from the beginning" if force else "It adds what is new"
     ]
     if limit:
@@ -468,8 +470,8 @@ SPECS: list[dict[str, object]] = [
         "name": "run_sync",
         "description": (
             "Call this to sync plays or likes with one of the user's services "
-            "now, for example to bring in today's listening or to like their "
-            "songs elsewhere. Pass the target. It runs in the background with "
+            "now, for example to bring in today's listening or to like the "
+            "songs they rated on that service. Pass the target. It runs in the background with "
             "progress."
         ),
         "input_schema": RUN_SYNC_INPUT_SCHEMA,

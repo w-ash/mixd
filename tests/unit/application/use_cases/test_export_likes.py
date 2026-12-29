@@ -15,8 +15,9 @@ from src.application.use_cases.export_likes import (
     ExportLikesCommand,
     ExportLikesUseCase,
 )
-from src.domain.entities import SyncCheckpoint, Track, TrackLike
-from src.domain.entities.likes import LikeResult
+from src.domain.entities import SyncCheckpoint, Track
+from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
+from src.domain.entities.preference import TrackPreference
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.exceptions import ConnectorAuthRequiredError
 from tests.fixtures import (
@@ -36,16 +37,23 @@ class _Writer:
     def __init__(self, answer) -> None:
         self.answer = answer
         self.batches: list[Sequence[Track]] = []
+        self.removals: list[Sequence[LikeToRemove]] = []
+        self.answer_removal = lambda likes: [RemovalResult("removed")] * len(likes)
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         self.batches.append(songs)
         return self.answer(songs)
+
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        self.removals.append(likes)
+        return self.answer_removal(likes)
 
 
 async def _export(
     writer: _Writer,
     *,
     likes: int,
+    to_take_back: Sequence[Track] = (),
     limit: int | None = None,
     time_limit: timedelta | None = None,
     clock: Callable[[], float] = time.monotonic,
@@ -59,13 +67,22 @@ async def _export(
     uow = make_mock_uow(connector_provider=provider)
     songs = {song.id: song for song in make_tracks(likes)}
     like_repo = uow.get_like_repository()
-    like_repo.get_unsynced_likes.return_value = [
-        TrackLike(
-            track_id=song, service="mixd", user_id=TEST_USER_ID, liked_at=LONG_AGO
-        )
+    like_repo.get_unsynced_likes.return_value = dict.fromkeys(songs, LONG_AGO)
+    rated = {
+        song: TrackPreference(TEST_USER_ID, song, "star", "manual", LONG_AGO)
         for song in songs
-    ]
-    like_repo.count_liked_tracks.return_value = likes + 30
+    }
+    if to_take_back:
+        songs |= {song.id: song for song in to_take_back}
+        like_repo.get_likes_to_take_back.side_effect = lambda *_, track_ids=None, **__: (
+            [song.id for song in to_take_back] if track_ids is None else [*track_ids]
+        )
+    preferences = uow.get_preference_repository()
+    preferences.count_by_state.return_value = {"star": likes + 30}
+    preferences.get_preferences.side_effect = lambda ids, **_: {
+        song: rated[song] for song in ids
+    }
+    uow.get_connector_repository().get_identifiers_on.return_value = {}
     uow.get_checkpoint_repository().get_or_create_sync_checkpoint.return_value = (
         SyncCheckpoint(TEST_USER_ID, "lastfm", "likes_export")
     )
@@ -218,7 +235,7 @@ async def test_a_batch_that_breaks_may_have_arrived():
     assert [len(batch) for batch in writer.batches] == [5]
 
 
-async def test_a_sent_like_has_the_date_of_the_like_in_mixd():
+async def test_a_sent_like_has_the_date_of_the_rating():
     """The user liked the song then, not when mixd passed it on."""
     _, uow = await _export(_Writer(lambda songs: [LIKED] * len(songs)), likes=1)
 
@@ -293,3 +310,41 @@ async def test_a_dead_sign_in_ends_the_export():
     with pytest.raises(ConnectorAuthRequiredError):
         await _export(writer, likes=120)
     assert len(writer.batches) == 1
+
+
+async def test_a_limit_holds_back_no_removal():
+    writer = _Writer(lambda songs: [LIKED] * len(songs))
+
+    result, _ = await _export(writer, likes=9, to_take_back=make_tracks(60), limit=5)
+
+    assert [len(batch) for batch in writer.removals] == [50, 10]
+    assert [len(batch) for batch in writer.batches] == [5]
+    assert result.summary_metrics.get("taken_back") == 60
+    assert result.summary_metrics.get("exported") == 5
+
+
+async def test_an_outage_ends_the_removals_and_keeps_every_mark():
+    def refuse(likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        return [RemovalResult("failed", "503")] * len(likes)
+
+    writer = _Writer(lambda _: [])
+    writer.answer_removal = refuse
+
+    result, uow = await _export(writer, likes=0, to_take_back=make_tracks(120))
+
+    assert len(writer.removals) == 1
+    [call] = uow.get_like_repository().delete_track_likes_batch.await_args_list
+    assert call.args[0] == []
+    assert result.failure_message == "50 of 50 likes could not be taken back (e.g. 503)"
+
+
+async def test_a_dead_sign_in_takes_nothing_back():
+    def refuse(_: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        raise ConnectorAuthRequiredError("lastfm")
+
+    writer = _Writer(lambda _: [])
+    writer.answer_removal = refuse
+
+    with pytest.raises(ConnectorAuthRequiredError):
+        await _export(writer, likes=5, to_take_back=make_tracks(2))
+    assert writer.batches == []

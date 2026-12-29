@@ -21,7 +21,6 @@ from tests.fixtures.mocks import make_mock_uow
 def _page(
     tracks=(),
     total=0,
-    liked_track_ids=frozenset(),
     outside_library_ids=frozenset(),
     next_page_key=None,
     facets=None,
@@ -30,7 +29,6 @@ def _page(
     return TrackListingPage(
         tracks=list(tracks),
         total=total,
-        liked_track_ids=set(liked_track_ids),
         outside_library_ids=set(outside_library_ids),
         next_page_key=next_page_key,
         facets=facets,
@@ -50,7 +48,6 @@ class TestListTracksUseCase:
         mock_uow.get_track_repository().list_tracks.return_value = _page(
             tracks=tracks,
             total=3,
-            liked_track_ids={1, 3},
             next_page_key=("Track 3", tracks[2].id),
         )
 
@@ -61,7 +58,6 @@ class TestListTracksUseCase:
         assert result.total == 3
         assert result.limit == 50
         assert result.offset == 0
-        assert result.liked_track_ids == {1, 3}
         # The page's last row becomes the seek point, under the active sort.
         assert result.next_cursor is not None
         decoded = decode_cursor(result.next_cursor)
@@ -76,7 +72,6 @@ class TestListTracksUseCase:
         command = ListTracksCommand(
             user_id="test-user",
             query="test",
-            liked=True,
             connector="spotify",
             artist_id=artist_id,
             album_id=album_id,
@@ -90,7 +85,6 @@ class TestListTracksUseCase:
         mock_uow.get_track_repository().list_tracks.assert_called_once_with(
             user_id="test-user",
             query="test",
-            liked=True,
             connector="spotify",
             preference=None,
             tags=None,

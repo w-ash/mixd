@@ -1,18 +1,31 @@
 """Track repository for like operations.
 
 A like is a presence row for ``(user_id, track_id, service)``. Liking is an upsert,
-unliking is a delete, and every read is a presence check.
+unliking is a delete, and every read is a presence check. What mixd sends to a
+service, and what it takes back there, follows from the ratings.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, String, delete, exists, func, select, true
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    and_,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
 from src.domain.entities import TrackLike
+from src.domain.entities.preference import PreferenceState
 from src.domain.entities.track import UNKNOWN_ARTIST
 from src.infrastructure.persistence.database.live_rows import live_only
 from src.infrastructure.persistence.database.models import (
@@ -20,8 +33,13 @@ from src.infrastructure.persistence.database.models import (
     DBTrack,
     DBTrackLike,
     DBTrackMapping,
+    DBTrackPreference,
+    DBTrackPreferenceEvent,
 )
-from src.infrastructure.persistence.repositories._shared.values import in_batch
+from src.infrastructure.persistence.repositories._shared.values import (
+    batch_table,
+    in_batch,
+)
 from src.infrastructure.persistence.repositories.base_repo import (
     BaseRepository,
     rows_affected,
@@ -41,28 +59,38 @@ TrackLikeMapper = SimpleMapperFactory.create(
 )
 
 
+type _Rows = type[DBTrackLike | DBTrackPreference]
+
+
+def _is_rated(states: Collection[PreferenceState]) -> ColumnElement[bool]:
+    return DBTrackPreference.state.in_(states)
+
+
 def _not_liked_on(service: str) -> ColumnElement[bool]:
-    """No like of the same user and track exists on ``service``."""
-    there = DBTrackLike.__table__.alias("there")
+    """No like of the rated song exists on ``service``."""
     return ~exists().where(
-        there.c.user_id == DBTrackLike.user_id,
-        there.c.track_id == DBTrackLike.track_id,
-        there.c.service == service,
+        DBTrackLike.user_id == DBTrackPreference.user_id,
+        DBTrackLike.track_id == DBTrackPreference.track_id,
+        DBTrackLike.service == service,
+    )
+
+
+def _has_an_id(song: _Rows, service: str) -> ColumnElement[bool]:
+    return exists().where(
+        DBTrackMapping.track_id == song.track_id,
+        DBTrackMapping.connector_name == service,
+        live_only(DBTrackMapping),
     )
 
 
 def _may_be_there(service: str, *, needs_isrc: bool) -> ColumnElement[bool]:
     """``service`` has an id for the song, or can be asked for it and was not yet."""
-    return exists().where(
-        DBTrackMapping.track_id == DBTrackLike.track_id,
-        DBTrackMapping.connector_name == service,
-        live_only(DBTrackMapping),
-    ) | exists().where(
-        DBTrack.id == DBTrackLike.track_id,
+    return _has_an_id(DBTrackPreference, service) | exists().where(
+        DBTrack.id == DBTrackPreference.track_id,
         DBTrack.isrc.is_not(None) if needs_isrc else true(),
         ~exists().where(
             DBResolutionNegative.kind == "not_on_service",
-            DBResolutionNegative.user_id == DBTrackLike.user_id,
+            DBResolutionNegative.user_id == DBTrackPreference.user_id,
             DBResolutionNegative.candidate_track_id == DBTrack.id,
             DBResolutionNegative.connector_name == service,
             DBResolutionNegative.content_digest == question_digest_column(),
@@ -70,10 +98,39 @@ def _may_be_there(service: str, *, needs_isrc: bool) -> ColumnElement[bool]:
     )
 
 
-def _has_an_artist() -> ColumnElement[bool]:
+def _has_an_artist(song: _Rows) -> ColumnElement[bool]:
     """A service finds the song by its names."""
     first = func.jsonb_extract_path_text(DBTrack.artists, "names", "0", type_=String())
-    return exists().where(DBTrack.id == DBTrackLike.track_id, first != UNKNOWN_ARTIST)
+    return exists().where(DBTrack.id == song.track_id, first != UNKNOWN_ARTIST)
+
+
+def _is_to_take_back(
+    service: str, states: Collection[PreferenceState], *, by_id: bool
+) -> ColumnElement[bool]:
+    """The user turned the song down by hand, and that is still the last word.
+
+    A like is deleted at the service for this, so every doubt says no. A rating that
+    came from a service or a playlist after the request ends it, also when that rating
+    is gone again.
+    """
+    rating = and_(
+        DBTrackPreference.user_id == DBTrackLike.user_id,
+        DBTrackPreference.track_id == DBTrackLike.track_id,
+    )
+    return and_(
+        DBTrackLike.service == service,
+        DBTrackLike.removal_asked_at.is_not(None),
+        ~exists().where(
+            rating, or_(_is_rated(states), DBTrackPreference.source != "manual")
+        ),
+        ~exists().where(
+            DBTrackPreferenceEvent.user_id == DBTrackLike.user_id,
+            DBTrackPreferenceEvent.track_id == DBTrackLike.track_id,
+            DBTrackPreferenceEvent.source != "manual",
+            DBTrackPreferenceEvent.created_at > DBTrackLike.removal_asked_at,
+        ),
+        _has_an_id(DBTrackLike, service) if by_id else _has_an_artist(DBTrackLike),
+    )
 
 
 class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
@@ -129,21 +186,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             result.setdefault(track_id, set()).add(service)
         return result
 
-    @db_operation("count_liked_tracks")
-    async def count_liked_tracks(
-        self,
-        service: str,
-        *,
-        user_id: str,
-    ) -> int:
-        """Count liked tracks for a service, scoped to user."""
-        stmt = self.count([
-            self.model_class.service == service,
-            self.model_class.user_id == user_id,
-        ])
-        result = await self.session.execute(stmt)
-        return result.scalar_one()
-
     @db_operation("count_liked_tracks_by_service")
     async def count_liked_tracks_by_service(
         self,
@@ -153,9 +195,8 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
     ) -> dict[str, int]:
         """Count likes per service in one grouped query, scoped to user.
 
-        Batch counterpart to ``count_liked_tracks``: N services cost one
-        round-trip instead of N. A service with no matching rows is absent
-        from the GROUP BY result, so it is filled in as 0.
+        A service with no matching rows is absent from the GROUP BY result, so it is
+        filled in as 0.
         """
         if not services:
             return {}
@@ -172,88 +213,172 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         counts = dict(result.all())
         return {service: counts.get(service, 0) for service in services}
 
-    @db_operation("get_all_liked_tracks")
-    async def get_all_liked_tracks(
-        self,
-        service: str,
-        *,
-        user_id: str,
-        sort_by: str | None = None,
-    ) -> list[TrackLike]:
-        """Get all tracks liked on a specific service, scoped to user."""
-        conditions = [
-            self.model_class.service == service,
-            self.model_class.user_id == user_id,
-        ]
-
-        # Handle special sorting cases that require custom queries
-        if sort_by in ["title_asc", "random"]:
-            stmt = select(self.model_class)
-            for condition in conditions:
-                stmt = stmt.where(condition)
-
-            if sort_by == "title_asc":
-                # Join with tracks table for title sorting
-                stmt = stmt.join(DBTrack, self.model_class.track_id == DBTrack.id)
-                stmt = stmt.order_by(DBTrack.title)
-            elif sort_by == "random":
-                stmt = stmt.order_by(func.random())
-
-            result = await self.session.execute(stmt)
-            db_models = result.scalars().all()
-            return [await self.mapper.to_domain(model) for model in db_models]
-
-        # Use base repository for simple field sorting
-        order_by = None
-        if sort_by == "liked_at_desc":
-            order_by = ("liked_at", False)  # DESC
-        elif sort_by == "liked_at_asc":
-            order_by = ("liked_at", True)  # ASC
-
-        return await self.find_by(conditions, order_by=order_by)
-
     @db_operation("get_unsynced_likes")
     async def get_unsynced_likes(
-        self,
-        source_service: str,
-        target_service: str,
-        *,
-        user_id: str,
-    ) -> list[TrackLike]:
-        """Get tracks liked in source_service with no like in target_service."""
-        return await self.find_by([
-            DBTrackLike.service == source_service,
-            DBTrackLike.user_id == user_id,
-            _not_liked_on(target_service),
-        ])
+        self, service: str, states: Collection[PreferenceState], *, user_id: str
+    ) -> dict[UUID, datetime]:
+        """The songs with one of these ratings and no like on the service."""
+        rows = await self.session.execute(
+            select(DBTrackPreference.track_id, DBTrackPreference.preferred_at).where(
+                DBTrackPreference.user_id == user_id,
+                _is_rated(states),
+                _not_liked_on(service),
+            )
+        )
+        return dict(rows.tuples().all())
 
     @db_operation("count_likes_to_send")
     async def count_likes_to_send(
         self,
-        source_service: str,
-        target_services: Sequence[str],
+        ratings: Mapping[str, Collection[PreferenceState]],
         *,
         by_id: Collection[str],
         needs_isrc: Collection[str],
         user_id: str,
     ) -> dict[str, int]:
-        """Count the likes that each target still lacks and can take, in one query."""
-        if not target_services:
+        """Count the likes that each service still lacks and can take, in one query."""
+        if not ratings:
             return {}
         row = await self.session.execute(
             select(*[
                 func.count().filter(
-                    _not_liked_on(target),
-                    _may_be_there(target, needs_isrc=target in needs_isrc)
-                    if target in by_id
-                    else _has_an_artist(),
+                    _is_rated(states),
+                    _not_liked_on(service),
+                    _may_be_there(service, needs_isrc=service in needs_isrc)
+                    if service in by_id
+                    else _has_an_artist(DBTrackPreference),
                 )
-                for target in target_services
-            ]).where(
-                DBTrackLike.service == source_service, DBTrackLike.user_id == user_id
+                for service, states in ratings.items()
+            ])
+            .select_from(DBTrackPreference)
+            .where(DBTrackPreference.user_id == user_id)
+        )
+        return dict(zip(ratings, row.one(), strict=True))
+
+    @db_operation("get_likes_to_take_back")
+    async def get_likes_to_take_back(
+        self,
+        service: str,
+        states: Collection[PreferenceState],
+        *,
+        by_id: bool,
+        user_id: str,
+        track_ids: Sequence[UUID] | None = None,
+    ) -> list[UUID]:
+        """The songs whose like the next export takes back at the service."""
+        stmt = select(DBTrackLike.track_id).where(
+            DBTrackLike.user_id == user_id,
+            _is_to_take_back(service, states, by_id=by_id),
+        )
+        if track_ids is not None:
+            stmt = stmt.where(DBTrackLike.track_id.in_(track_ids))
+        return list(await self.session.scalars(stmt))
+
+    @db_operation("count_likes_to_take_back")
+    async def count_likes_to_take_back(
+        self,
+        ratings: Mapping[str, Collection[PreferenceState]],
+        *,
+        by_id: Collection[str],
+        user_id: str,
+    ) -> dict[str, int]:
+        """Count what ``get_likes_to_take_back`` gives for each service, in one query."""
+        if not ratings:
+            return {}
+        row = await self.session.execute(
+            select(*[
+                func.count().filter(
+                    _is_to_take_back(service, states, by_id=service in by_id)
+                )
+                for service, states in ratings.items()
+            ])
+            .select_from(DBTrackLike)
+            .where(
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.removal_asked_at.is_not(None),
             )
         )
-        return dict(zip(target_services, row.one(), strict=True))
+        return dict(zip(ratings, row.one(), strict=True))
+
+    @db_operation("get_asked_removals")
+    async def get_asked_removals(
+        self, track_ids: Sequence[UUID], service: str, *, user_id: str
+    ) -> dict[UUID, datetime]:
+        """When the user turned each song down whose like is still on record."""
+        if not track_ids:
+            return {}
+        rows = await self.session.execute(
+            select(DBTrackLike.track_id, DBTrackLike.removal_asked_at).where(
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.service == service,
+                DBTrackLike.track_id.in_(track_ids),
+                DBTrackLike.removal_asked_at.is_not(None),
+            )
+        )
+        return {song: asked_at for song, asked_at in rows.tuples() if asked_at}
+
+    @db_operation("ask_removals")
+    async def ask_removals(
+        self, likes: Sequence[tuple[UUID, str, datetime]], *, user_id: str
+    ) -> None:
+        """Mark likes, for the next export to take back. Pairs with no row are ignored."""
+        if not likes:
+            return
+        asked = batch_table(
+            "asked",
+            [
+                DBTrackLike.track_id,
+                DBTrackLike.service,
+                DBTrackLike.removal_asked_at,
+            ],
+            likes,
+        )
+        await self.session.execute(
+            update(DBTrackLike)
+            .where(
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.track_id == asked.c.track_id,
+                DBTrackLike.service == asked.c.service,
+            )
+            .values(removal_asked_at=asked.c.removal_asked_at)
+        )
+
+    @db_operation("cancel_removals")
+    async def cancel_removals(
+        self, likes: Sequence[tuple[UUID, str]], *, user_id: str
+    ) -> None:
+        """Clear the marks of these likes."""
+        if not likes:
+            return
+        await self.session.execute(
+            update(DBTrackLike)
+            .where(
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.removal_asked_at.is_not(None),
+                in_batch([DBTrackLike.track_id, DBTrackLike.service], likes),
+            )
+            .values(removal_asked_at=None)
+        )
+
+    @db_operation("cancel_removals_of_rated")
+    async def cancel_removals_of_rated(
+        self, service: str, states: Collection[PreferenceState], *, user_id: str
+    ) -> None:
+        """Clear the marks of the songs that have one of these ratings."""
+        await self.session.execute(
+            update(DBTrackLike)
+            .where(
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.service == service,
+                DBTrackLike.removal_asked_at.is_not(None),
+                exists().where(
+                    DBTrackPreference.user_id == DBTrackLike.user_id,
+                    DBTrackPreference.track_id == DBTrackLike.track_id,
+                    _is_rated(states),
+                ),
+            )
+            .values(removal_asked_at=None)
+        )
 
     @db_operation("save_track_likes_batch")
     async def save_track_likes_batch(
@@ -262,7 +387,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         *,
         user_id: str,
     ) -> list[TrackLike]:
-        """Insert or refresh like rows in bulk.
+        """Insert or refresh like rows in bulk. A refreshed one is not to be removed.
 
         Args:
             likes: List of (track_id, service, liked_at) tuples. A ``None``
@@ -279,6 +404,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
                 "track_id": track_id,
                 "service": service,
                 "liked_at": liked_at or now,
+                "removal_asked_at": None,
             }
             for track_id, service, liked_at in likes
         ]

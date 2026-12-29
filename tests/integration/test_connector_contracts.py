@@ -44,7 +44,9 @@ from src.domain.entities.connector import (
     Capability,
     ConnectionState,
 )
+from src.domain.entities.likes import LikeToRemove
 from src.domain.entities.playback import PlaybackAction
+from src.domain.entities.preference import TrackPreference
 from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorSyncError,
@@ -246,8 +248,9 @@ class TestEverySync:
 async def _liked_song(session: AsyncSession) -> None:
     uow = get_unit_of_work(session)
     song = await uow.get_track_repository().save_track(make_track())
-    await uow.get_like_repository().save_track_likes_batch(
-        [(song.id, "mixd", None)], user_id=TEST_USER_ID
+    await uow.get_preference_repository().set_preferences(
+        [TrackPreference(TEST_USER_ID, song.id, "star", "manual", datetime.now(UTC))],
+        user_id=TEST_USER_ID,
     )
 
 
@@ -421,6 +424,91 @@ class TestLikes:
 
         assert (lost.outcome, lost.may_be_there) == ("failed", True)
         assert (refused.outcome, refused.may_be_there) == ("failed", False)
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_answers_for_each_song_in_order(self, name: str):
+        remote = RemoteLikes(
+            dict.fromkeys(["Airbag", "Creep", "Lucky", "Kept"], _LONG_AGO),
+            refuses=frozenset({"Creep"}),
+        )
+
+        results = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, tuple(song.connector_track_identifiers.values()))
+            for song in _songs(name, "Airbag", "Creep", "Lucky")
+        ])
+
+        assert [r.outcome for r in results] == ["removed", "failed", "removed"]
+        assert results[1].error
+        assert remote.liked == dict.fromkeys(["Creep", "Kept"], _LONG_AGO)
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_like_goes_from_every_id_of_the_song(self, name: str):
+        """One that is left would bring the like back with the next import."""
+        ids = ("Airbag", "Airbag (Live)")
+        remote = RemoteLikes(dict.fromkeys(ids, _LONG_AGO))
+        [song] = _songs(name, "Airbag")
+        # Last.fm names a song by its artist and title.
+        known = tuple(f"radiohead::{i}" for i in ids) if name == "lastfm" else ids
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, known)
+        ])
+
+        assert result.outcome == "removed"
+        assert remote.liked == {}
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_song_of_which_one_id_fails_has_failed(self, name: str):
+        """Its like stays marked, so that the next export takes the rest."""
+        ids = ("Airbag", "Creep")
+        remote = RemoteLikes(
+            dict.fromkeys(ids, _LONG_AGO), refuses=frozenset({"Creep"})
+        )
+        [song] = _songs(name, "Airbag")
+        known = tuple(f"radiohead::{i}" for i in ids) if name == "lastfm" else ids
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, known)
+        ])
+
+        assert result.outcome == "failed"
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_without_an_answer_has_failed(self, name: str):
+        remote = RemoteLikes({"Airbag": _LONG_AGO}, loses=frozenset({"Airbag"}))
+        [song] = _songs(name, "Airbag")
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, ("Airbag",))
+        ])
+
+        assert result.outcome == "failed"
+        # It can have worked, and by the second try the user can have liked it again.
+        assert remote.writes == ["Airbag"]
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_touches_nothing_but_a_like(self, name: str):
+        """Apple has one request that deletes a like and a dislike."""
+        remote = RemoteLikes({"Kept": _LONG_AGO}, disliked={"Airbag"})
+        [song] = _songs(name, "Airbag")
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, ("Airbag",))
+        ])
+
+        assert result.outcome == "removed"
+        assert remote.disliked == {"Airbag"}
+        assert remote.liked == {"Kept": _LONG_AGO}
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_song_that_cant_be_named_there_is_no_failure(self, name: str):
+        nameless = make_track(artist="Unknown", connector_track_identifiers={})
+
+        [result] = await SERVICE_LIKES[name](RemoteLikes()).remove_likes([
+            LikeToRemove(nameless)
+        ])
+
+        assert result.outcome == "unsendable"
 
     @pytest.mark.parametrize("name", _declaring("likes_check"))
     async def test_a_check_answers_for_the_songs_that_the_service_has(self, name: str):

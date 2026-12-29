@@ -275,6 +275,16 @@ class ConnectorRepositoryProtocol(Protocol):
         """
         ...
 
+    def get_identifiers_on(
+        self, connector: str, track_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, tuple[str, ...]]]:
+        """Every id that a service has for each track, the primary one first.
+
+        A track has several when several of the service's records are mapped to it. One
+        without an id is left out.
+        """
+        ...
+
     @overload
     def get_connector_metadata(
         self,
