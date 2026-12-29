@@ -202,6 +202,22 @@ function setupHandlers(
   );
 }
 
+/** The run, whose last step answers with this about its playlist. */
+function runWithPlaylist(place: { open_url?: string; open_hint?: string }) {
+  const [first, second, last] = mockRun.nodes;
+  const changes = last.node_details?.playlist_changes;
+  return {
+    nodes: [
+      first,
+      second,
+      {
+        ...last,
+        node_details: { playlist_changes: { ...changes, ...place } },
+      },
+    ],
+  } as Partial<typeof mockRun>;
+}
+
 describe("WorkflowRunDetail", () => {
   afterEach(() => mockMatchMedia(1280));
 
@@ -265,6 +281,29 @@ describe("WorkflowRunDetail", () => {
     // 90 000 ms of run time reads as 1:30; the header line, not a node row.
     expect(await screen.findByText("1:30")).toBeInTheDocument();
     expect(screen.getByText("15 tracks")).toBeInTheDocument();
+  });
+
+  it("opens the playlist that the run changed", async () => {
+    setupHandlers(
+      runWithPlaylist({ open_url: "https://open.example/playlist/1" }),
+    );
+    renderWithProviders(<WorkflowRunDetail />);
+
+    expect(
+      await screen.findByRole("link", { name: "Open in Spotify" }),
+    ).toHaveAttribute("href", "https://open.example/playlist/1");
+  });
+
+  it("says where the playlist is when it has no link", async () => {
+    setupHandlers(runWithPlaylist({ open_hint: "In your Spotify library" }));
+    renderWithProviders(<WorkflowRunDetail />);
+
+    expect(
+      await screen.findByText("In your Spotify library"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /^Open in/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("lists node executions in execution order, whatever order the API sends", async () => {

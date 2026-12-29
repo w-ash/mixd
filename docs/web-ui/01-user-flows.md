@@ -752,21 +752,22 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 **Steps**:
 
 1. The card says what it will do:
-   - "Like on Last.fm what you like in mixd."
-   - The count: "142 likes to send".
+   - "Keep your likes on Last.fm in step with your ratings."
+   - The choice "Yah and Star" or "Star only", with one line on what it does. Last.fm starts at "Star only".
+   - Both counts: "142 likes to send, 4 to take back". A like is taken back only after the user rates the song lower by hand.
 
-2. User clicks **Export**.
+2. User clicks **Update likes**.
    - Calls `POST /sync/targets/lastfm:likes_export/run`.
    - Returns `{ operation_id }`. Progress view shows.
 
 3. Progress: "Sending like 101 of 142..."
 
-4. Completion: "Exported 139 likes". The run in Activity says that 3 failed, and why. The next export sends those again.
+4. Completion: "Sent 139 likes, took back 4 likes". The run in Activity says that 3 failed, and why. The next export sends those again.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 1 | `GET /imports/checkpoints` (`unsent_count`) | `GetSyncCheckpointStatusUseCase` | ✅ Implemented (v0.13.0) |
+| 1 | `GET /imports/checkpoints` (`unsent_count`, `to_take_back_count`) | `GetSyncCheckpointStatusUseCase` | ✅ Implemented (v0.13.0) |
 | 2 | `POST /sync/targets/lastfm:likes_export/run` | `ExportLikesUseCase` | ✅ Implemented (v0.13.0) |
 
 **Edge cases**:
@@ -833,9 +834,9 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
-2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. Export then asks how many to send now, with 100 filled in, and a schedule repeats the number and the note before it is saved. An export without such a side effect starts with one click.
-3. "Likes from Apple Music" brings hearts in. Each becomes a like in mixd, rated `yah`, and goes on to the other services that are turned on.
+1. The page has one card for each thing a connected service can sync, in the order in which a song's rating comes about: listening history, "Likes Become Ratings", "Playlist Rules" (Flow 4.8), "Ratings Become Likes".
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, says how many it takes back, and a schedule repeats the number and the note before it is saved. With nothing to send, it only takes likes back. An export without such a side effect starts with one click.
+3. "Likes from Apple Music" brings hearts in. Each song becomes at least a Yah in mixd, and its like goes on to the other services that are turned on.
 4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
 **Backend calls**:
@@ -849,6 +850,32 @@ With one operation running, the badge leads straight to that run.
 - An Apple Music account without a favorites playlist has no hearts. If mixd can't tell which playlist holds them, the import stops and says so.
 - Taking a like back on one service doesn't take it back on the others.
 - A song the service doesn't have is looked for again later, less often each time.
+
+### 4.8 Playlist Rules (v0.13.4)
+
+**Trigger**: User keeps playlists on a service that mean something, such as "the best ones", and opens Settings → Sync.
+
+**Steps**:
+
+1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once.
+2. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
+3. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist.
+4. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got.
+
+The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule" too.
+
+**Backend calls**:
+| Action | Endpoint |
+|--------|----------|
+| List the rules | `GET /playlist-assignments` |
+| Make a rule for several playlists | `POST /playlist-assignments` |
+| Remove one | `DELETE /playlist-assignments/{id}` |
+| Run now | `POST /sync/targets/{service}:playlist_rules/run` |
+
+**Edge cases**:
+- A playlist has one rating rule, so a new one takes the place of the old, and the dialog says so.
+- A song that leaves a playlist loses what the playlist gave it. The section says to remove the rule before you empty a playlist.
+- A playlist that the account no longer shows stays in the list and says so. Its rule can only be removed.
 
 ---
 
@@ -1415,7 +1442,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 1. Dashboard shows **stat cards** at the top:
    - Total Tracks in the library (Flow 2.1), with breakdown by connector
    - Total Plays (all time)
-   - Liked Tracks (with per-service counts)
+   - Rated Tracks (with a count for each rating)
    - Playlists (canonical count)
    - Workflows (count, last run status)
 

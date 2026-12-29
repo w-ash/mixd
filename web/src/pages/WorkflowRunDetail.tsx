@@ -15,6 +15,7 @@ import { DetailFallback } from "#/components/shared/DetailFallback";
 import { DetailField } from "#/components/shared/detail";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { PipelineStrip } from "#/components/shared/PipelineStrip";
+import { PlaylistPlace } from "#/components/shared/PlaylistPlace";
 import { RunStatusBadge } from "#/components/shared/RunStatusBadge";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { DetailHeaderSkeleton } from "#/components/shared/skeletons";
@@ -37,6 +38,7 @@ import { formatDate, formatDuration } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
 import type { NodeStatus } from "#/lib/sse-types";
 import { cn } from "#/lib/utils";
+import type { PlaylistChanges } from "#/lib/workflow-config";
 import { afterRunStateChanged } from "#/lib/workflow-queries";
 
 /** Height of the pipeline: a strip below `lg`, and a graph above it. */
@@ -147,6 +149,16 @@ export function WorkflowRunDetail() {
     [nodes],
   );
 
+  /** The playlists at a service that the run made or changed. */
+  const playlists = sortedNodes.flatMap(({ node_id, node_details }) => {
+    const changes = node_details?.playlist_changes as
+      | PlaylistChanges
+      | undefined;
+    return changes?.connector && (changes.open_url || changes.open_hint)
+      ? [{ ...changes, node_id, connector: changes.connector }]
+      : [];
+  });
+
   const workflow = workflowData?.status === 200 ? workflowData.data : undefined;
   const workflowName = workflow?.name ?? "Workflow";
   const back = (
@@ -230,6 +242,15 @@ export function WorkflowRunDetail() {
             {pluralize(run.output_track_count, "track")}
           </DetailField>
         )}
+        {playlists.map(({ node_id, connector, open_url, open_hint }) => (
+          <DetailField key={node_id} label="Playlist">
+            <PlaylistPlace
+              service={connector}
+              url={open_url}
+              hint={open_hint}
+            />
+          </DetailField>
+        ))}
       </dl>
 
       {run.error_message && (

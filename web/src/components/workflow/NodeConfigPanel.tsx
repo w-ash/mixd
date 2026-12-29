@@ -29,7 +29,7 @@ import { useAnimatedPresence } from "#/hooks/useAnimatedPresence";
 import { useConnectors, useServicesWith } from "#/hooks/useConnectors";
 import { useFieldValidation } from "#/hooks/useFieldValidation";
 import { useNodeSchemas } from "#/hooks/useNodeSchemas";
-import { coerceFieldValue } from "#/lib/config-fields";
+import { coerceFieldValue, isFieldVisible } from "#/lib/config-fields";
 import { canPushTo } from "#/lib/connectors";
 import { formatNodeTypeName, resolveNodeCategory } from "#/lib/workflow-config";
 import {
@@ -271,9 +271,10 @@ export function NodeConfigPanel() {
       fullSchema.filter(
         (f) =>
           (f.key !== PRIMARY_INPUT_KEY || upstreams.length >= 2) &&
-          (f.key !== MAX_NEW_SONGS_KEY || hasSongLimit),
+          (f.key !== MAX_NEW_SONGS_KEY || hasSongLimit) &&
+          isFieldVisible(f, fullSchema, config),
       ),
-    [fullSchema, upstreams.length, hasSongLimit],
+    [fullSchema, upstreams.length, hasSongLimit, config],
   );
 
   const validation = useFieldValidation(
@@ -315,6 +316,10 @@ export function NodeConfigPanel() {
     }
     // The playlist belongs to the previous service.
     if (key === SERVICE_KEY && config[SERVICE_KEY]) delete next[PLAYLIST_KEY];
+    // A choice that this one hides must not take effect unseen.
+    for (const field of fullSchema) {
+      if (!isFieldVisible(field, fullSchema, next)) delete next[field.key];
+    }
     updateNodeConfig(node.id, next);
     validation.changeField(key, value);
   };

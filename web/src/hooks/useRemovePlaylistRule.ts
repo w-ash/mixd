@@ -1,5 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { invalidateTags } from "#/api/cache-tags";
 import type { AssignmentActionType } from "#/api/generated/model";
 import type { CreateAssignmentsRequest } from "#/api/generated/model/createAssignmentsRequest";
 import {
@@ -35,6 +36,7 @@ export function ruleValueName({
 
 /** Removes a rule from all of its playlists, and offers to take that back. */
 export function useRemovePlaylistRule() {
+  const queryClient = useQueryClient();
   const undoToast = useUndoToast();
   const write = {
     invalidates: ["playlist-assignments", "operation-runs"],
@@ -82,6 +84,8 @@ export function useRemovePlaylistRule() {
           }),
       });
     },
+    // Some of the playlists can be done when one fails.
+    onError: () => invalidateTags(queryClient, write.invalidates),
     // The toast names the rule, so the lists must be current first.
     meta: { ...write, errorLabel: "Couldn't remove the rule" },
   });

@@ -14,6 +14,7 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { IconButton } from "#/components/ui/icon-button";
 import { useRemovePlaylistRule } from "#/hooks/useRemovePlaylistRule";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { preferenceName } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
@@ -113,7 +114,23 @@ export function ConnectorPlaylistImportRow({
               <MoreHorizontal />
             </IconButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="max-w-72">
+            {playlist.open_url && (
+              <DropdownMenuItem asChild>
+                <a
+                  href={playlist.open_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open in {getConnectorLabel(connectorName)}
+                </a>
+              </DropdownMenuItem>
+            )}
+            {!playlist.open_url && playlist.open_hint && (
+              <p className="px-2 py-1.5 text-sm text-text-muted">
+                {playlist.open_hint}
+              </p>
+            )}
             {playlist.accessible && (
               <>
                 <DropdownMenuItem onSelect={() => onAddRule(playlist)}>

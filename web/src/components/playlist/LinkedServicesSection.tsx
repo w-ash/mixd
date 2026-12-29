@@ -10,6 +10,7 @@ import {
 } from "#/api/generated/playlists/playlists";
 import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
 import { OperationProgress } from "#/components/shared/OperationProgress";
+import { PlaylistPlace } from "#/components/shared/PlaylistPlace";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import {
   StatusIndicator,
@@ -225,6 +226,12 @@ export function LinkedServicesSection({ playlistId }: { playlistId: string }) {
                   )}
                   <UnmatchedBadge count={link.last_sync_tracks_unmatched} />
                 </div>
+                <PlaylistPlace
+                  service={link.connector_name}
+                  url={link.open_url}
+                  hint={link.open_hint}
+                  className="mt-1 text-xs"
+                />
               </ConnectorListItem>
             );
           })}

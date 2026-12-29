@@ -116,6 +116,9 @@ const IMPORTABLE: ConnectorPlaylistBrowseResponse = {
       description,
       track_count,
       import_status: i < 2 ? "imported" : "not_imported",
+      open_url: i === 0 ? "https://open.example/playlist/1" : null,
+      open_hint:
+        i === 1 ? "Private, so it has no link. It is in your library." : null,
     }),
   ),
   from_cache: true,

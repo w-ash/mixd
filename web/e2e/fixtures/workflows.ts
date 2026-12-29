@@ -279,6 +279,7 @@ const RUNS: WorkflowRunSummarySchema[] = (
 );
 
 const PLAYLIST_CHANGES: PlaylistChanges = {
+  open_url: "https://open.example/playlist/1",
   tracks_added: [
     {
       track_id: fixtureId("track", 1),
@@ -462,6 +463,63 @@ export const appleStep: ApiMocks = {
             "Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
           default: 100,
           min: 1,
+        }),
+      ],
+    },
+  ] satisfies NodeTypeInfoSchema[]),
+};
+
+/** The last step makes a playlist where the user can choose to have a link. */
+export const publicStep: ApiMocks = {
+  "GET /workflows/{workflow_id}": json({
+    ...workflowDetail(),
+    definition: {
+      ...workflowDetail().definition,
+      tasks: [
+        ...TASKS.slice(0, -1),
+        {
+          id: "save",
+          type: "destination.create_playlist",
+          config: { name: "Hidden Gems {date}", connector: "apple" },
+          upstream: ["top_25"],
+        },
+      ],
+    },
+  }),
+  "GET /workflows/nodes": json([
+    ...NODE_TYPES.filter(
+      ({ type }) => type !== "destination.create_playlist",
+    ),
+    {
+      type: "destination.create_playlist",
+      category: "destination",
+      description: "Make a new playlist",
+      input_type: "tracklist",
+      output_type: "playlist_id",
+      config_fields: [
+        field({
+          key: "name",
+          label: "Name",
+          field_type: "string",
+          required: true,
+        }),
+        field({
+          key: "connector",
+          label: "Service",
+          field_type: "select",
+          options: [
+            { value: "apple", label: "Apple Music" },
+            { value: "spotify", label: "Spotify" },
+          ],
+        }),
+        field({
+          key: "public",
+          label: "Public, with a link",
+          field_type: "boolean",
+          description:
+            "A public playlist shows on your Apple Music profile and in search, with your name. Only a public one has a link.",
+          default: false,
+          visible_when: { connector: ["apple"] },
         }),
       ],
     },

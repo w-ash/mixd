@@ -96,6 +96,32 @@ describe("ConnectorPlaylistImportRow", () => {
     expect(onAddRule).toHaveBeenCalledWith(CHILL);
   });
 
+  it("opens the playlist at the service, or says where it is", async () => {
+    setup(
+      makeConnectorPlaylistBrowse({
+        ...CHILL,
+        open_url: "https://open.example/playlist/1",
+        open_hint: "In Your Library",
+      }),
+    );
+    await openMenu();
+    expect(
+      screen.getByRole("menuitem", { name: "Open in Spotify" }),
+    ).toHaveAttribute("href", "https://open.example/playlist/1");
+    expect(screen.queryByText("In Your Library")).not.toBeInTheDocument();
+  });
+
+  it("says where a playlist without a link is", async () => {
+    setup(
+      makeConnectorPlaylistBrowse({ ...CHILL, open_hint: "In Your Library" }),
+    );
+    await openMenu();
+    expect(screen.getByText("In Your Library")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: /^Open in/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("offers to remove each rule", async () => {
     setup(
       makeConnectorPlaylistBrowse({

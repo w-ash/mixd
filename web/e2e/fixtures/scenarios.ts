@@ -56,7 +56,14 @@ import {
   trackMocks,
   writableLibrary,
 } from "./tracks";
-import { appleStep, manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
+import {
+  appleStep,
+  manyMetricsRun,
+  publicStep,
+  RUN_ID,
+  WF_A,
+  workflowMocks,
+} from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
 export const populatedApp: ApiMocks = {
@@ -189,6 +196,11 @@ const linkApple = async (page: Page) => {
 const openStep = async (page: Page) => {
   await page.locator('.react-flow__node[data-id="save"]').click();
   await page.getByLabel("Most new songs").waitFor();
+};
+
+const openPublicStep = async (page: Page) => {
+  await page.locator('.react-flow__node[data-id="save"]').click();
+  await page.getByLabel("Public, with a link").waitFor();
 };
 
 const browseForStep = async (page: Page) => {
@@ -834,6 +846,12 @@ export const SCENARIOS: Scenario[] = [
     region: dialog,
   },
   {
+    name: "playlists/import-picker-row-menu",
+    path: "/playlists",
+    mocks: taggedImport,
+    act: (page) => openImportRowMenu(page, /^More actions/),
+  },
+  {
     name: "playlists/undo-showing",
     path: "/playlists",
     mocks: taggedImport,
@@ -977,6 +995,13 @@ export const SCENARIOS: Scenario[] = [
     mocks: appleStep,
     act,
   })),
+  {
+    name: "workflow-editor/step-public",
+    path: `${WORKFLOW}/edit`,
+    widths: DESKTOP,
+    mocks: publicStep,
+    act: openPublicStep,
+  },
   ...readStates(
     "workflow-run",
     `${WORKFLOW}/runs/${RUN_ID}`,
