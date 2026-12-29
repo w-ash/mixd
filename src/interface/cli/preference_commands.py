@@ -5,7 +5,7 @@ from typing import Annotated
 from rich.table import Table
 import typer
 
-from src.domain.entities.preference import PREFERENCE_ORDER
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.interface.cli.async_runner import run_async
 from src.interface.cli.cli_helpers import (
     get_cli_user_id,
@@ -167,7 +167,7 @@ def preference_stats() -> None:
     table.add_column("State", style="bold")
     table.add_column("Count", justify="right", style="cyan")
 
-    for s in PREFERENCE_ORDER:
+    for s in PREFERENCE_STATES:
         table.add_row(s, str(counts.get(s, 0)))
 
     total = sum(counts.values())

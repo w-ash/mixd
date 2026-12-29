@@ -343,7 +343,7 @@ export const getGetTrackDetailApiV1TracksTrackIdGetUrl = (trackId: string,) => {
 }
 
 /**
- * Get full track details with metadata, likes, plays, and playlist memberships.
+ * Get full track details with metadata, plays, and playlist memberships.
  * @summary Get Track Detail
  */
 export const getTrackDetailApiV1TracksTrackIdGet = async (trackId: string, options?: Parameters<typeof customFetch>[1]): Promise<getTrackDetailApiV1TracksTrackIdGetResponse> => {
@@ -392,7 +392,7 @@ export type GetTrackDetailApiV1TracksTrackIdGetQueryError = HTTPValidationError
 
 
 /**
- * Get full track details with metadata, likes, plays, and playlist memberships.
+ * Get full track details with metadata, plays, and playlist memberships.
  * @summary Get Track Detail
  */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
@@ -406,7 +406,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
- * Get full track details with metadata, likes, plays, and playlist memberships.
+ * Get full track details with metadata, plays, and playlist memberships.
  * @summary Get Track Detail
  */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
@@ -420,7 +420,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
- * Get full track details with metadata, likes, plays, and playlist memberships.
+ * Get full track details with metadata, plays, and playlist memberships.
  * @summary Get Track Detail
  */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(
@@ -428,7 +428,7 @@ export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnTyp
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError> }
 /**
- * Get full track details with metadata, likes, plays, and playlist memberships.
+ * Get full track details with metadata, plays, and playlist memberships.
  * @summary Get Track Detail
  */
 export function useGetTrackDetailApiV1TracksTrackIdGet<TData = Awaited<ReturnType<typeof getTrackDetailApiV1TracksTrackIdGet>>, TError = HTTPValidationError>(

@@ -1,25 +1,30 @@
-"""Pydantic v2 schemas for playlist assignment endpoints."""
+"""Pydantic v2 schemas for playlist rules.
 
+A rule gives the songs that are added to a service's playlist a rating or a tag.
+The domain calls it a ``PlaylistAssignment``.
+"""
+
+from datetime import datetime
 from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
     validate_action_value,
 )
+from src.interface.api.schemas.imports import OperationStartedResponse
 
 
-class CreateAssignmentRequest(BaseModel):
-    """Body for POST /api/v1/playlist-assignments.
+class CreateAssignmentsRequest(BaseModel):
+    """Body for POST /playlist-assignments: the same rule for several playlists.
 
-    ``action_value`` is canonicalized server-side via the same domain
-    ``validate_action_value`` that the CLI helper uses — invalid input
-    fails fast with 422 before the use case touches the DB.
+    The playlists belong to one service. A playlist has one rating rule at most,
+    so a new one takes the place of the old.
     """
 
-    connector_playlist_id: UUID
+    connector_playlist_ids: list[UUID] = Field(min_length=1, max_length=200)
     action_type: AssignmentActionType
     action_value: str
 
@@ -30,36 +35,30 @@ class CreateAssignmentRequest(BaseModel):
 
 
 class AssignmentSchema(BaseModel):
-    """One PlaylistAssignment row, serialized for the wire."""
+    """One playlist rule, with what the list of rules shows of its playlist."""
 
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    connector_name: str
     connector_playlist_id: UUID
+    playlist_name: str
+    image_url: str | None = None
     action_type: AssignmentActionType
     action_value: str
+    # How many songs the rule has handled and still finds in the playlist.
+    song_count: int = 0
+    last_run_at: datetime | None = None
+    # False: the user's account no longer shows the playlist.
+    accessible: bool = True
 
 
-class ApplyResultSchema(BaseModel):
-    """Counts from one ApplyPlaylistAssignmentsUseCase run."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    preferences_applied: int
-    preferences_cleared: int
-    tags_applied: int
-    tags_cleared: int
-    conflicts_logged: int
-    assignments_processed: int
+class AssignmentListResponse(BaseModel):
+    data: list[AssignmentSchema]
 
 
-class CreateAssignmentResponse(BaseModel):
-    """Response for POST /api/v1/playlist-assignments.
+class CreateAssignmentsResponse(BaseModel):
+    """The new rules, and the sync that applies them to the songs already there."""
 
-    Bundles the newly-created assignment AND the engine result from the
-    immediate apply, so the Web UI can render the success toast with real
-    counts (``"412 tracks tagged mood:chill"``) without a follow-up call.
-    """
-
-    assignment: AssignmentSchema
-    result: ApplyResultSchema
+    assignments: list[AssignmentSchema]
+    operation: OperationStartedResponse

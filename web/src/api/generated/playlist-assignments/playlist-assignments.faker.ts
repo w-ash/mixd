@@ -9,26 +9,20 @@ import {
   faker
 } from '@faker-js/faker';
 
-import type {
-  ApplyResultSchema
-} from '../model/applyResultSchema.ts';
-
 import {
   AssignmentActionType
 } from '../model/assignmentActionType.ts';
 
 import type {
-  CreateAssignmentResponse
-} from '../model/createAssignmentResponse.ts';
+  AssignmentListResponse
+} from '../model/assignmentListResponse.ts';
 
 import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
+  CreateAssignmentsResponse
+} from '../model/createAssignmentsResponse.ts';
 
 
-export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock = (overrideResponse: Partial<Extract<CreateAssignmentResponse, object>> = {}): CreateAssignmentResponse => ({assignment: {id: faker.string.uuid(), connector_playlist_id: faker.string.uuid(), action_type: faker.helpers.arrayElement(Object.values(AssignmentActionType)), action_value: faker.string.alpha({length: {min: 10, max: 20}})}, result: {preferences_applied: faker.number.int(), preferences_cleared: faker.number.int(), tags_applied: faker.number.int(), tags_cleared: faker.number.int(), conflicts_logged: faker.number.int(), assignments_processed: faker.number.int()}, ...overrideResponse})
+export const getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock = (overrideResponse: Partial<Extract<AssignmentListResponse, object>> = {}): AssignmentListResponse => ({data: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.uuid(), connector_name: faker.string.alpha({length: {min: 10, max: 20}}), connector_playlist_id: faker.string.uuid(), playlist_name: faker.string.alpha({length: {min: 10, max: 20}}), image_url: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), action_type: faker.helpers.arrayElement(Object.values(AssignmentActionType)), action_value: faker.string.alpha({length: {min: 10, max: 20}}), song_count: faker.number.int(), last_run_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), accessible: faker.datatype.boolean()})), ...overrideResponse})
 
-export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock = (overrideResponse: Partial<Extract<ApplyResultSchema, object>> = {}): ApplyResultSchema => ({preferences_applied: faker.number.int(), preferences_cleared: faker.number.int(), tags_applied: faker.number.int(), tags_cleared: faker.number.int(), conflicts_logged: faker.number.int(), assignments_processed: faker.number.int(), ...overrideResponse})
-
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock = (overrideResponse: Partial<Extract<OperationStartedResponse, object>> = {}): OperationStartedResponse => ({operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), ...overrideResponse})
+export const getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock = (overrideResponse: Partial<Extract<CreateAssignmentsResponse, object>> = {}): CreateAssignmentsResponse => ({assignments: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.uuid(), connector_name: faker.string.alpha({length: {min: 10, max: 20}}), connector_playlist_id: faker.string.uuid(), playlist_name: faker.string.alpha({length: {min: 10, max: 20}}), image_url: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,]), action_type: faker.helpers.arrayElement(Object.values(AssignmentActionType)), action_value: faker.string.alpha({length: {min: 10, max: 20}}), song_count: faker.number.int(), last_run_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z',null,]), accessible: faker.datatype.boolean()})), operation: {operation_id: faker.string.alpha({length: {min: 10, max: 20}}), run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])}, ...overrideResponse})
 

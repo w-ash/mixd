@@ -141,7 +141,6 @@ def to_album_detail(
                 track_number=entry.track_number,
                 track=to_library_track(
                     entry.track,
-                    liked_track_ids=result.liked_track_ids,
                     outside_library_ids=result.outside_library_ids,
                     preference_map=result.annotations.preferences,
                     tag_map=result.annotations.tags,

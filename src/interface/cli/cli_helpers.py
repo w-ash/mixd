@@ -33,7 +33,7 @@ from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
     validate_action_value,
 )
-from src.domain.entities.preference import PREFERENCE_ORDER, PreferenceState
+from src.domain.entities.preference import PREFERENCE_STATES, PreferenceState
 from src.domain.entities.progress import NullProgressEmitter, ProgressEmitter
 from src.domain.entities.schedule import Schedule, validate_time_of_day
 from src.domain.entities.tag import normalize_tag
@@ -216,15 +216,12 @@ def run_import_with_progress(
 # single-line error and exits with code 2 (conventional for CLI usage errors).
 
 
-_VALID_PREFERENCE_STATES: tuple[PreferenceState, ...] = tuple(PREFERENCE_ORDER)
-
-
 def validate_preference_state(raw: str) -> PreferenceState:
     """Return a typed ``PreferenceState`` or raise ``typer.BadParameter``."""
-    if raw not in _VALID_PREFERENCE_STATES:
+    if raw not in PREFERENCE_STATES:
         raise typer.BadParameter(
             f"'{raw}' is not a valid state — expected one of: "
-            f"{', '.join(_VALID_PREFERENCE_STATES)}."
+            f"{', '.join(PREFERENCE_STATES)}."
         )
     return raw  # runtime-narrowed to PreferenceState
 

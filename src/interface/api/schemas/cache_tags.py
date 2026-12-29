@@ -88,6 +88,17 @@ SYNC_TOUCHES: Final[Mapping[SyncKind, tuple[CacheTag, ...]]] = {
     # Pushes local likes OUT. Nothing local changes but the export checkpoint,
     # and therefore the card's freshness line.
     "likes_export": (*_RUN_LOG, "checkpoints", "connectors", "schedules"),
+    # Rates and tags the songs that were added to a playlist with a rule.
+    "playlist_rules": (
+        *_RUN_LOG,
+        "playlist-assignments",
+        "connector-playlists",
+        "tracks",
+        "tags",
+        "checkpoints",
+        "stats",
+        "schedules",
+    ),
 }
 
 # Anything moving tracks between a canonical playlist and a connector one: the
@@ -104,9 +115,6 @@ OPERATION_TOUCHES: Final[Mapping[str, tuple[CacheTag, ...]]] = {
     # Creates a canonical Playlist + PlaylistLink per imported playlist; new
     # tracks land canonically too, and the library totals move.
     "import_connector_playlists": (*_PLAYLIST_WRITE, "tracks", "stats"),
-    # Writes tag-driven assignments through to the connector's playlists; the
-    # applied tags become visible on the tag list.
-    "apply_assignments_bulk": (*_PLAYLIST_WRITE, "tags", "playlist-assignments"),
     "sync_playlist_link": _PLAYLIST_WRITE,
     # Reprojects the play ledger, which restates every track's play counts —
     # and the library filters on those (``min_plays``, ``played_within_days``),

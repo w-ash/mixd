@@ -145,6 +145,9 @@ class ConfigFieldSchema(BaseModel):
     min: float | None = None
     max: float | None = None
     options: list[ConfigFieldOptionSchema] = []
+    # Show the field only while each of these fields has one of its values, such
+    # as ``{"connector": [...]}``. Null shows it always.
+    visible_when: dict[str, list[str]] | None = None
 
 
 class NodeTypeInfoSchema(BaseModel):

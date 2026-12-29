@@ -18,6 +18,7 @@ export interface CheckpointStatusSchema {
   local_count?: number | null;
   remote_total?: number | null;
   unsent_count?: number | null;
+  to_take_back_count?: number | null;
   last_polled_at?: string | null;
   effective_interval_seconds?: number | null;
   poll_health?: CheckpointStatusSchemaPollHealth;

@@ -160,7 +160,7 @@ Deferred from v0.7.6 to keep that sub-version focused on single-playlist prefere
 
 ## Playlist Link Enhancements
 
-- ~~**Open the playlist in Apple Music**~~ → Scheduled as [v0.13.4](v0.13.x.md#v0134-apple-music-links-and-odds-and-ends)
+- ~~**Open the playlist in Apple Music**~~ → Scheduled as [v0.13.4](v0.13.x.md#v0134-one-rating-playlist-rules-and-apple-music-links)
 - ~~**Browse/Search User's Playlists from Connector**~~ → Scheduled as [v0.8.10: Editor Polish — Sub-Flows & Playlist Browse](v0.8.9-0.8.10.md#v0810-editor-polish---sub-flows--playlist-browse)
 - **MIRROR Sync Direction** (L) - True bidirectional sync with conflict detection and resolution UI. Currently only push (canonical→external) and pull (external→canonical) are supported.
 - **Sync History Table** (M) - Full audit trail of all sync operations per link, beyond the current last-sync summary. Browsable in the UI.

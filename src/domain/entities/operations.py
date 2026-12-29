@@ -41,7 +41,7 @@ def checkpoint_time(stored: datetime | None, now: datetime) -> datetime | None:
     return stored if stored is not None and stored <= now else None
 
 
-type SyncKind = Literal["plays", "likes", "likes_export"]
+type SyncKind = Literal["plays", "likes", "likes_export", "playlist_rules"]
 """What a sync moves. With its service it is a target: ``<service>:<kind>``."""
 
 

@@ -17,10 +17,8 @@ class DashboardStatsSchema(BaseModel):
     total_tracks: int
     total_plays: int
     total_playlists: int
-    total_liked: int
     total_favorite_artists: int
     tracks_by_connector: dict[str, int]
-    liked_by_connector: dict[str, int]
     plays_by_connector: dict[str, int]
     playlists_by_connector: dict[str, int]
     preference_counts: dict[str, int]

@@ -14,6 +14,8 @@ export interface PlaylistLinkSchema {
   connector_name: string;
   connector_playlist_identifier: string;
   connector_playlist_name?: string | null;
+  open_url?: string | null;
+  open_hint?: string | null;
   sync_direction: string;
   direction_label: string;
   sync_status: string;

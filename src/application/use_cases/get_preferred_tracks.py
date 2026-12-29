@@ -12,14 +12,11 @@ from attrs.validators import and_, ge, in_, instance_of, le
 from src.application.utilities.timing import ExecutionTimer
 from src.config import get_logger
 from src.config.constants import BusinessLimits
-from src.domain.entities.preference import PreferenceState
+from src.domain.entities.preference import PREFERENCE_STATES, PreferenceState
 from src.domain.entities.track import TrackList
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-
-_PREFERENCE_STATE_VALUES: tuple[PreferenceState, ...] = ("hmm", "nah", "yah", "star")
 
 
 @define(frozen=True, slots=True)
@@ -27,7 +24,7 @@ class GetPreferredTracksCommand:
     """Configuration for retrieving tracks by preference state."""
 
     user_id: str
-    state: PreferenceState = field(validator=in_(_PREFERENCE_STATE_VALUES))
+    state: PreferenceState = field(validator=in_(PREFERENCE_STATES))
     limit: int = field(
         default=BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT,
         validator=and_(instance_of(int), ge(1), le(BusinessLimits.MAX_USER_LIMIT)),

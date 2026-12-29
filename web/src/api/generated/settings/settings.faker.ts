@@ -9,12 +9,20 @@ import {
   faker
 } from '@faker-js/faker';
 
+import {
+  LikesFrom
+} from '../model/likesFrom.ts';
+
 import type {
   UserSettingsResponse
 } from '../model/userSettingsResponse.ts';
 
 
-export const getGetSettingsApiV1SettingsGetResponseMock = (overrideResponse: Partial<Extract<UserSettingsResponse, object>> = {}): UserSettingsResponse => ({theme_mode: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
+export const getGetSettingsApiV1SettingsGetResponseMock = (overrideResponse: Partial<Extract<UserSettingsResponse, object>> = {}): UserSettingsResponse => ({theme_mode: faker.string.alpha({length: {min: 10, max: 20}}), likes_from: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement(Object.values(LikesFrom))
+      }, undefined]), ...overrideResponse})
 
-export const getPatchSettingsApiV1SettingsPatchResponseMock = (overrideResponse: Partial<Extract<UserSettingsResponse, object>> = {}): UserSettingsResponse => ({theme_mode: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
+export const getPatchSettingsApiV1SettingsPatchResponseMock = (overrideResponse: Partial<Extract<UserSettingsResponse, object>> = {}): UserSettingsResponse => ({theme_mode: faker.string.alpha({length: {min: 10, max: 20}}), likes_from: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement(Object.values(LikesFrom))
+      }, undefined]), ...overrideResponse})
 

@@ -23,7 +23,7 @@ from typing import NamedTuple, Protocol, TypedDict
 from uuid import UUID
 
 from src.config import get_logger
-from src.domain.entities.preference import PreferenceState
+from src.domain.entities.preference import PREFERENCE_STATES, PreferenceState
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import TrackList
 from src.domain.transforms import (
@@ -123,21 +123,13 @@ class CombinerEntry(NamedTuple):
     description: str
 
 
-# Runtime-valid states accepted by filter.by_preference's include/exclude lists.
-# Unknown strings are silently dropped so a stale workflow with e.g. "liked"
-# instead of "yah" can't break execution — it just produces an empty filter.
-# Validation at workflow-definition time should catch typos upstream.
-_VALID_PREFERENCE_STATES: frozenset[PreferenceState] = frozenset({
-    "hmm",
-    "nah",
-    "yah",
-    "star",
-})
-
-
 def _coerce_preference_states(values: Sequence[str]) -> list[PreferenceState]:
-    """Narrow a raw str list into the PreferenceState Literal, dropping unknowns."""
-    return [v for v in values if v in _VALID_PREFERENCE_STATES]
+    """Narrow a raw str list into the PreferenceState Literal, dropping unknowns.
+
+    So a stale workflow that names an unknown state still runs. Validation of the
+    definition catches a typo before.
+    """
+    return [v for v in values if v in PREFERENCE_STATES]
 
 
 class _PlayHistoryKwargs(TypedDict):

@@ -316,36 +316,21 @@ Until step 2 is right, the account keeps the old address.
 **Steps**:
 
 1. Track detail page (`/library/{id}`) loads with:
-   - **Header**: Title, Artist(s), Album, Duration, Release Date, ISRC
-   - **Connector Mappings** section: table of linked services
-     - Each row: Connector icon + name, External ID, Match Method, Confidence score (color-coded: green >80, yellow 50-80, red <50), Primary indicator
-   - **Like Status** section: per-service like state with dates
-     - "Liked on Spotify (Dec 15, 2024)" / "Not liked on Last.fm"
-   - **Play History** section (expanded v0.10.4):
-     - Summary stats: Total plays, First played, Last played
-     - Binned bar chart of plays over time (day/week/month bins chosen server-side; hidden below 5 total plays, where the stat line carries the story)
-     - Recent plays list: the last 10 events with relative timestamps (exact datetime in tooltip) and per-play source badges
-     - **View all plays** link → `/library/plays?track_id={id}` (the feed pre-filtered to this track, Flow 2.4)
-   - **Metrics** section: connector-specific metrics
-     - Last.fm: user play count, global play count, listener count
+   - **Header**: cover, title, artists, album, year, duration, then the rating (Star, Yah, Hmm, Skip, Nah) and the tags
+   - **Listening**: total plays, last and first played, a bar chart (hidden below 5 plays), the last 10 plays with their services, and **View all plays** → `/library/plays?track_id={id}`
+   - **Playlists** that hold the song, and **Listen on**, a link for each service
+   - **Matching details**, closed: ISRC, and for each service its title, match method, confidence, and Relink, Unlink and Make primary (Flow 2.3). It opens by itself when a service's title differs or a match is below 80 %.
 
-   > **⚠ Not yet built (2026-06-17):** the Metrics section is described aspirationally — verify against the live `GET /tracks/{id}` payload before relying on it.
-
-2. **Actions** available on this page:
-   - **Like/Unlike**: Toggle like status per service. Calls `POST /tracks/{id}/like` or `DELETE /tracks/{id}/like` with `{ connector: "spotify" }`.
-   - **Add to Playlist**: Opens a modal with playlist selector. Search + select one or more playlists. Calls `POST /playlists/{id}/tracks` for each.
-   - **View Playlists**: "Appears in 3 playlists" link. Expands to show playlist names with links.
-   - **Fix Mapping**: Per-connector "Edit" button on each mapping row (see Flow 2.3).
+2. **Actions**: change the rating, add or remove tags, **Add to playlist**, and in the "…" menu **Merge with…**.
 
 **Backend calls**:
-| Action | Endpoint | Use Case | Status |
-|--------|----------|----------|--------|
-| Load detail | `GET /tracks/{id}` | `GetTrackDetailsUseCase` | ✅ Implemented (v0.3.2) |
-| Recent plays | `GET /plays?track_id={id}&limit=10` | `ListPlaysUseCase` | ✅ Implemented (v0.10.4) |
-| Play chart | `GET /plays/histogram?track_id={id}&tz=...` | `GetPlaysHistogramUseCase` | ✅ Implemented (v0.10.4) |
-| Like track | `POST /tracks/{id}/like` | `SyncLikesUseCase` (single-track variant) | Needs implementation |
-| Unlike track | `DELETE /tracks/{id}/like` | `SyncLikesUseCase` (single-track variant) | Needs implementation |
-| Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.12.1.5) |
+| Action | Endpoint | Use Case |
+|--------|----------|----------|
+| Load detail | `GET /tracks/{id}` | `GetTrackDetailsUseCase` |
+| Recent plays | `GET /plays?track_id={id}&limit=10` | `ListPlaysUseCase` |
+| Play chart | `GET /plays/histogram?track_id={id}&tz=...` | `GetPlaysHistogramUseCase` |
+| Rate | `PUT /tracks/{id}/preference` | `SetTrackPreferencesUseCase` |
+| Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` |
 
 **Edge cases**:
 - Track is not in the library (Flow 2.1): The page opens as any other, with the line "Not in your library: you haven't played, liked, rated, tagged or saved it."

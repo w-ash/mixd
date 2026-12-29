@@ -84,7 +84,6 @@ async def list_tracks(
         min_length=BusinessLimits.MIN_SEARCH_LENGTH,
         description="Search title/artist/album",
     ),
-    liked: bool | None = Query(default=None, description="Filter by liked status"),
     connector: str | None = Query(default=None, description="Filter by connector"),
     preference: str | None = Query(
         default=None, description="Filter by preference state"
@@ -149,7 +148,7 @@ async def list_tracks(
     include_facets: bool = Query(
         default=False,
         description=(
-            "When true, return per-facet counts (preference, liked, connector) "
+            "When true, return per-facet counts (preference, connector) "
             "scoped to the current filter set."
         ),
     ),
@@ -167,7 +166,6 @@ async def list_tracks(
     command = ListTracksCommand(
         user_id=user_id,
         query=q,
-        liked=liked,
         connector=connector,
         preference=preference,
         tags=tag,
@@ -196,7 +194,6 @@ async def list_tracks(
         data=[
             to_library_track(
                 t,
-                liked_track_ids=result.liked_track_ids,
                 outside_library_ids=result.outside_library_ids,
                 preference_map=result.preference_map,
                 tag_map=result.tag_map,
@@ -220,7 +217,7 @@ async def get_track_detail(
     track_id: UUID,
     user_id: str = Depends(get_current_user_id),
 ) -> TrackDetailSchema:
-    """Get full track details with metadata, likes, plays, and playlist memberships."""
+    """Get full track details with metadata, plays, and playlist memberships."""
     command = GetTrackDetailsCommand(user_id=user_id, track_id=track_id)
     result = await execute_use_case(
         lambda uow: GetTrackDetailsUseCase().execute(command, uow),

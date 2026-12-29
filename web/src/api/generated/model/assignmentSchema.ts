@@ -8,11 +8,17 @@
 import type { AssignmentActionType } from './assignmentActionType.ts';
 
 /**
- * One PlaylistAssignment row, serialized for the wire.
+ * One playlist rule, with what the list of rules shows of its playlist.
  */
 export interface AssignmentSchema {
   id: string;
+  connector_name: string;
   connector_playlist_id: string;
+  playlist_name: string;
+  image_url?: string | null;
   action_type: AssignmentActionType;
   action_value: string;
+  song_count?: number;
+  last_run_at?: string | null;
+  accessible?: boolean;
 }

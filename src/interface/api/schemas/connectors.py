@@ -102,6 +102,10 @@ class ConnectorPlaylistBrowseSchema(BaseModel):
     snapshot_id: str | None
     collaborative: bool
     is_public: bool
+    # Opens the playlist at the service, for others too. Null where it has no link.
+    open_url: str | None = None
+    # Where the user finds a playlist without a link, in the service's own words.
+    open_hint: str | None = None
     import_status: Literal["not_imported", "imported"]
     current_assignments: list[ActiveAssignmentSchema]
     # False: not seen in the user's account, and ``name`` is only the provider's

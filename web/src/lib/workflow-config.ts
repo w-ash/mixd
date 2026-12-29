@@ -163,4 +163,8 @@ export interface PlaylistChanges {
   tracks_moved: number;
   playlist_id: string;
   connector?: string | null;
+  /** Opens the playlist at the service, for others too. */
+  open_url?: string | null;
+  /** Where the user finds a playlist without a link, in the service's words. */
+  open_hint?: string | null;
 }

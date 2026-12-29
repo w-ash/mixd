@@ -15,7 +15,7 @@ from uuid import UUID, uuid7
 
 from attrs import define, field
 
-from .preference import PreferenceState
+from .preference import PREFERENCE_STATES, PreferenceState
 from .shared import utc_now_factory
 from .tag import normalize_tag
 
@@ -30,13 +30,6 @@ ASSIGNMENT_ACTION_TYPES: Final[frozenset[AssignmentActionType]] = frozenset({
     "add_tag",
 })
 
-_VALID_PREFERENCE_VALUES: Final[frozenset[PreferenceState]] = frozenset({
-    "hmm",
-    "nah",
-    "yah",
-    "star",
-})
-
 
 def validate_action_value(action_type: AssignmentActionType, raw: str) -> str:
     """Return the canonical ``action_value`` or raise ``ValueError``.
@@ -47,10 +40,10 @@ def validate_action_value(action_type: AssignmentActionType, raw: str) -> str:
     """
     match action_type:
         case "set_preference":
-            if raw not in _VALID_PREFERENCE_VALUES:
+            if raw not in PREFERENCE_STATES:
                 raise ValueError(
                     f"action_value for set_preference must be one of "
-                    f"{', '.join(sorted(_VALID_PREFERENCE_VALUES))}, got {raw!r}"
+                    f"{', '.join(PREFERENCE_STATES)}, got {raw!r}"
                 )
             return raw
         case "add_tag":

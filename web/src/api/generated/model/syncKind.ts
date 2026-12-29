@@ -13,4 +13,5 @@ export const SyncKind = {
   plays: 'plays',
   likes: 'likes',
   likes_export: 'likes_export',
+  playlist_rules: 'playlist_rules',
 } as const;

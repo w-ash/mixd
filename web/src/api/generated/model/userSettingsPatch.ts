@@ -5,10 +5,12 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.13.3.1
  */
+import type { UserSettingsPatchLikesFrom } from './userSettingsPatchLikesFrom.ts';
 
 /**
  * Partial settings update — only include fields to change.
  */
 export interface UserSettingsPatch {
   theme_mode?: string | null;
+  likes_from?: UserSettingsPatchLikesFrom;
 }

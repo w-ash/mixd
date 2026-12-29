@@ -20,7 +20,6 @@ export interface LibraryTrackSchema {
   duration_ms?: number | null;
   isrc?: string | null;
   connector_names: string[];
-  is_liked: boolean;
   outside_library: boolean;
   preference?: PreferenceState | null;
   tags?: string[];

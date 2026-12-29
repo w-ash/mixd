@@ -29,7 +29,7 @@ from src.application.runner import execute_use_case
 from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.domain.entities.connector import Capability
 from src.domain.entities.playlist import Playlist
-from src.domain.entities.preference import PreferenceState
+from src.domain.entities.preference import PREFERENCE_STATES, PreferenceState
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.entities.track import Track
 from src.domain.exceptions import (
@@ -86,8 +86,7 @@ def require_choice[Choice: str](
     raise ToolExecutionError(f"{key!r} must be one of: {allowed} (got {value!r})")
 
 
-# In the order in which the tools name them.
-RATINGS: Final[tuple[PreferenceState, ...]] = ("hmm", "nah", "yah", "star")
+RATINGS: Final = PREFERENCE_STATES
 
 
 def opt_preference(args: Mapping[str, JsonValue], key: str) -> PreferenceState | None:

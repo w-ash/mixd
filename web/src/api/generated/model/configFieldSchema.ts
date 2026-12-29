@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.13.3.1
  */
 import type { ConfigFieldOptionSchema } from './configFieldOptionSchema.ts';
+import type { ConfigFieldSchemaVisibleWhen } from './configFieldSchemaVisibleWhen.ts';
 import type { FieldType } from './fieldType.ts';
 
 export interface ConfigFieldSchema {
@@ -19,4 +20,5 @@ export interface ConfigFieldSchema {
   min?: number | null;
   max?: number | null;
   options?: ConfigFieldOptionSchema[];
+  visible_when?: ConfigFieldSchemaVisibleWhen;
 }

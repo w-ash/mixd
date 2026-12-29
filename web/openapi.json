@@ -1555,74 +1555,50 @@
       }
     },
     "/api/v1/playlist-assignments": {
-      "post": {
+      "get": {
         "tags": [
           "playlist-assignments"
         ],
-        "summary": "Create And Apply Assignment",
-        "description": "Create an assignment and apply it to the playlist's tracks.\n\nCreate and apply share one session to halve connection churn. The create\nleg commits first; if the apply leg errors, the assignment persists and\ncan be retried via ``POST /{id}/apply``.",
-        "operationId": "create_and_apply_assignment_api_v1_playlist_assignments_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateAssignmentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateAssignmentResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/playlist-assignments/{assignment_id}/apply": {
-      "post": {
-        "tags": [
-          "playlist-assignments"
-        ],
-        "summary": "Apply Assignment",
-        "description": "Re-run the engine for a single existing assignment.",
-        "operationId": "apply_assignment_api_v1_playlist_assignments__assignment_id__apply_post",
-        "parameters": [
-          {
-            "name": "assignment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Assignment Id"
-            }
-          }
-        ],
+        "summary": "List Assignments",
+        "description": "List the user's rules, by service and playlist name.",
+        "operationId": "list_assignments_api_v1_playlist_assignments_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApplyResultSchema"
+                  "$ref": "#/components/schemas/AssignmentListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "playlist-assignments"
+        ],
+        "summary": "Create Assignments",
+        "description": "Make the rule for each playlist, and start the sync that applies it.",
+        "operationId": "create_assignments_api_v1_playlist_assignments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAssignmentsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAssignmentsResponse"
                 }
               }
             }
@@ -1633,28 +1609,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/playlist-assignments/apply-bulk": {
-      "post": {
-        "tags": [
-          "playlist-assignments"
-        ],
-        "summary": "Apply Bulk Assignments",
-        "description": "Apply every active assignment for the user in the background.\n\nReturns immediately with an ``operation_id``. Progress streams via the\nshared ``GET /operations/{operation_id}/progress`` SSE endpoint. The\nseam-level recorder writes one ``OperationRun`` row of type\n``apply_assignments_bulk`` so the result is auditable from the\nActivity page after the run completes.",
-        "operationId": "apply_bulk_assignments_api_v1_playlist_assignments_apply_bulk_post",
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationStartedResponse"
                 }
               }
             }
@@ -1668,7 +1622,7 @@
           "playlist-assignments"
         ],
         "summary": "Delete Assignment",
-        "description": "Remove an assignment. Already-applied tags/preferences are preserved.",
+        "description": "Remove a rule. The ratings and tags that it gave stay.",
         "operationId": "delete_assignment_api_v1_playlist_assignments__assignment_id__delete",
         "parameters": [
           {
@@ -1726,24 +1680,6 @@
               "title": "Q"
             },
             "description": "Search title/artist/album"
-          },
-          {
-            "name": "liked",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Filter by liked status",
-              "title": "Liked"
-            },
-            "description": "Filter by liked status"
           },
           {
             "name": "connector",
@@ -2012,11 +1948,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "When true, return per-facet counts (preference, liked, connector) scoped to the current filter set.",
+              "description": "When true, return per-facet counts (preference, connector) scoped to the current filter set.",
               "default": false,
               "title": "Include Facets"
             },
-            "description": "When true, return per-facet counts (preference, liked, connector) scoped to the current filter set."
+            "description": "When true, return per-facet counts (preference, connector) scoped to the current filter set."
           }
         ],
         "responses": {
@@ -2049,7 +1985,7 @@
           "tracks"
         ],
         "summary": "Get Track Detail",
-        "description": "Get full track details with metadata, likes, plays, and playlist memberships.",
+        "description": "Get full track details with metadata, plays, and playlist memberships.",
         "operationId": "get_track_detail_api_v1_tracks__track_id__get",
         "parameters": [
           {
@@ -5875,10 +5811,12 @@
               "enum": [
                 "apple:likes",
                 "apple:likes_export",
+                "apple:playlist_rules",
                 "apple:plays",
                 "lastfm:likes_export",
                 "lastfm:plays",
                 "spotify:likes",
+                "spotify:playlist_rules",
                 "spotify:plays"
               ],
               "title": "Target"
@@ -6674,45 +6612,6 @@
         "title": "AppleMusicTokenRequest",
         "description": "Body of the SPA's Music User Token POST."
       },
-      "ApplyResultSchema": {
-        "properties": {
-          "preferences_applied": {
-            "type": "integer",
-            "title": "Preferences Applied"
-          },
-          "preferences_cleared": {
-            "type": "integer",
-            "title": "Preferences Cleared"
-          },
-          "tags_applied": {
-            "type": "integer",
-            "title": "Tags Applied"
-          },
-          "tags_cleared": {
-            "type": "integer",
-            "title": "Tags Cleared"
-          },
-          "conflicts_logged": {
-            "type": "integer",
-            "title": "Conflicts Logged"
-          },
-          "assignments_processed": {
-            "type": "integer",
-            "title": "Assignments Processed"
-          }
-        },
-        "type": "object",
-        "required": [
-          "preferences_applied",
-          "preferences_cleared",
-          "tags_applied",
-          "tags_cleared",
-          "conflicts_logged",
-          "assignments_processed"
-        ],
-        "title": "ApplyResultSchema",
-        "description": "Counts from one ApplyPlaylistAssignmentsUseCase run."
-      },
       "ArtistConnectorMappingSchema": {
         "properties": {
           "connector_name": {
@@ -6995,6 +6894,22 @@
           "add_tag"
         ]
       },
+      "AssignmentListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AssignmentSchema"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "AssignmentListResponse"
+      },
       "AssignmentSchema": {
         "properties": {
           "id": {
@@ -7002,10 +6917,29 @@
             "format": "uuid",
             "title": "Id"
           },
+          "connector_name": {
+            "type": "string",
+            "title": "Connector Name"
+          },
           "connector_playlist_id": {
             "type": "string",
             "format": "uuid",
             "title": "Connector Playlist Id"
+          },
+          "playlist_name": {
+            "type": "string",
+            "title": "Playlist Name"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
           },
           "action_type": {
             "$ref": "#/components/schemas/AssignmentActionType"
@@ -7013,17 +6947,41 @@
           "action_value": {
             "type": "string",
             "title": "Action Value"
+          },
+          "song_count": {
+            "type": "integer",
+            "title": "Song Count",
+            "default": 0
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "accessible": {
+            "type": "boolean",
+            "title": "Accessible",
+            "default": true
           }
         },
         "type": "object",
         "required": [
           "id",
+          "connector_name",
           "connector_playlist_id",
+          "playlist_name",
           "action_type",
           "action_value"
         ],
         "title": "AssignmentSchema",
-        "description": "One PlaylistAssignment row, serialized for the wire."
+        "description": "One playlist rule, with what the list of rules shows of its playlist."
       },
       "AssistantStatusResponse": {
         "properties": {
@@ -7340,10 +7298,12 @@
             "enum": [
               "apple:likes",
               "apple:likes_export",
+              "apple:playlist_rules",
               "apple:plays",
               "lastfm:likes_export",
               "lastfm:plays",
               "spotify:likes",
+              "spotify:playlist_rules",
               "spotify:plays"
             ],
             "title": "Target"
@@ -7397,6 +7357,17 @@
               }
             ],
             "title": "Unsent Count"
+          },
+          "to_take_back_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Take Back Count"
           },
           "last_polled_at": {
             "anyOf": [
@@ -7635,6 +7606,23 @@
             "type": "array",
             "title": "Options",
             "default": []
+          },
+          "visible_when": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible When"
           }
         },
         "type": "object",
@@ -8029,6 +8017,28 @@
             "type": "boolean",
             "title": "Is Public"
           },
+          "open_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Url"
+          },
+          "open_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Hint"
+          },
           "import_status": {
             "type": "string",
             "enum": [
@@ -8158,12 +8168,17 @@
         ],
         "title": "ConsentRedirect"
       },
-      "CreateAssignmentRequest": {
+      "CreateAssignmentsRequest": {
         "properties": {
-          "connector_playlist_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Connector Playlist Id"
+          "connector_playlist_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Connector Playlist Ids"
           },
           "action_type": {
             "$ref": "#/components/schemas/AssignmentActionType"
@@ -8175,29 +8190,33 @@
         },
         "type": "object",
         "required": [
-          "connector_playlist_id",
+          "connector_playlist_ids",
           "action_type",
           "action_value"
         ],
-        "title": "CreateAssignmentRequest",
-        "description": "Body for POST /api/v1/playlist-assignments.\n\n``action_value`` is canonicalized server-side via the same domain\n``validate_action_value`` that the CLI helper uses \u2014 invalid input\nfails fast with 422 before the use case touches the DB."
+        "title": "CreateAssignmentsRequest",
+        "description": "Body for POST /playlist-assignments: the same rule for several playlists.\n\nThe playlists belong to one service. A playlist has one rating rule at most,\nso a new one takes the place of the old."
       },
-      "CreateAssignmentResponse": {
+      "CreateAssignmentsResponse": {
         "properties": {
-          "assignment": {
-            "$ref": "#/components/schemas/AssignmentSchema"
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/AssignmentSchema"
+            },
+            "type": "array",
+            "title": "Assignments"
           },
-          "result": {
-            "$ref": "#/components/schemas/ApplyResultSchema"
+          "operation": {
+            "$ref": "#/components/schemas/OperationStartedResponse"
           }
         },
         "type": "object",
         "required": [
-          "assignment",
-          "result"
+          "assignments",
+          "operation"
         ],
-        "title": "CreateAssignmentResponse",
-        "description": "Response for POST /api/v1/playlist-assignments.\n\nBundles the newly-created assignment AND the engine result from the\nimmediate apply, so the Web UI can render the success toast with real\ncounts (``\"412 tracks tagged mood:chill\"``) without a follow-up call."
+        "title": "CreateAssignmentsResponse",
+        "description": "The new rules, and the sync that applies them to the songs already there."
       },
       "CreateLinkRequest": {
         "properties": {
@@ -8274,10 +8293,6 @@
             "type": "integer",
             "title": "Total Playlists"
           },
-          "total_liked": {
-            "type": "integer",
-            "title": "Total Liked"
-          },
           "total_favorite_artists": {
             "type": "integer",
             "title": "Total Favorite Artists"
@@ -8288,13 +8303,6 @@
             },
             "type": "object",
             "title": "Tracks By Connector"
-          },
-          "liked_by_connector": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Liked By Connector"
           },
           "plays_by_connector": {
             "additionalProperties": {
@@ -8323,10 +8331,8 @@
           "total_tracks",
           "total_plays",
           "total_playlists",
-          "total_liked",
           "total_favorite_artists",
           "tracks_by_connector",
-          "liked_by_connector",
           "plays_by_connector",
           "playlists_by_connector",
           "preference_counts"
@@ -8827,10 +8833,6 @@
             "type": "array",
             "title": "Connector Names"
           },
-          "is_liked": {
-            "type": "boolean",
-            "title": "Is Liked"
-          },
           "outside_library": {
             "type": "boolean",
             "title": "Outside Library"
@@ -8876,37 +8878,17 @@
           "title",
           "artists",
           "connector_names",
-          "is_liked",
           "outside_library"
         ],
         "title": "LibraryTrackSchema",
         "description": "Track in library list views \u2014 lightweight with summary fields."
       },
-      "LikeStatusSchema": {
-        "properties": {
-          "is_liked": {
-            "type": "boolean",
-            "title": "Is Liked"
-          },
-          "liked_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liked At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "is_liked"
-        ],
-        "title": "LikeStatusSchema",
-        "description": "Per-service like status.\n\n``is_liked`` is derived from presence: a service appears in the map only\nwhen the track is liked on it, so the field is always ``True``. It stays\nfor the web client, which reads it."
+      "LikesFrom": {
+        "type": "string",
+        "enum": [
+          "yah",
+          "star"
+        ]
       },
       "MarkPlayingSongRequest": {
         "properties": {
@@ -10937,6 +10919,28 @@
             ],
             "title": "Connector Playlist Name"
           },
+          "open_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Url"
+          },
+          "open_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Hint"
+          },
           "sync_direction": {
             "type": "string",
             "title": "Sync Direction"
@@ -11147,6 +11151,7 @@
         "enum": [
           "hmm",
           "nah",
+          "skip",
           "yah",
           "star"
         ]
@@ -11982,7 +11987,8 @@
         "enum": [
           "plays",
           "likes",
-          "likes_export"
+          "likes_export",
+          "playlist_rules"
         ]
       },
       "SyncLinkRequest": {
@@ -12180,10 +12186,12 @@
             "enum": [
               "apple:likes",
               "apple:likes_export",
+              "apple:playlist_rules",
               "apple:plays",
               "lastfm:likes_export",
               "lastfm:plays",
               "spotify:likes",
+              "spotify:playlist_rules",
               "spotify:plays"
             ],
             "title": "Id"
@@ -12380,6 +12388,17 @@
             ],
             "title": "Album Id"
           },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
           "duration_ms": {
             "anyOf": [
               {
@@ -12421,13 +12440,6 @@
             "type": "array",
             "title": "Connector Mappings"
           },
-          "like_status": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/LikeStatusSchema"
-            },
-            "type": "object",
-            "title": "Like Status"
-          },
           "play_summary": {
             "$ref": "#/components/schemas/PlaySummarySchema"
           },
@@ -12466,7 +12478,6 @@
           "title",
           "artists",
           "connector_mappings",
-          "like_status",
           "play_summary",
           "playlists",
           "outside_library"
@@ -12483,13 +12494,6 @@
             "type": "object",
             "title": "Preference"
           },
-          "liked": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Liked"
-          },
           "connector": {
             "additionalProperties": {
               "type": "integer"
@@ -12501,11 +12505,10 @@
         "type": "object",
         "required": [
           "preference",
-          "liked",
           "connector"
         ],
         "title": "TrackFacetsSchema",
-        "description": "Per-facet counts scoped to the current filter set.\n\nPopulated only when `GET /tracks?include_facets=true`.\nKeys within each dimension: preference \u2208 star/yah/hmm/nah/unrated,\nliked \u2208 true/false, connector \u2208 registered connector names."
+        "description": "Per-facet counts scoped to the current filter set.\n\nPopulated only when `GET /tracks?include_facets=true`.\nKeys within each dimension: preference \u2208 star/yah/hmm/skip/nah/unrated,\nconnector \u2208 registered connector names."
       },
       "TrackSortBy": {
         "type": "string",
@@ -12702,6 +12705,20 @@
               }
             ],
             "title": "Theme Mode"
+          },
+          "likes_from": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LikesFrom"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes From"
           }
         },
         "type": "object",
@@ -12713,6 +12730,13 @@
           "theme_mode": {
             "type": "string",
             "title": "Theme Mode"
+          },
+          "likes_from": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LikesFrom"
+            },
+            "type": "object",
+            "title": "Likes From"
           }
         },
         "type": "object",

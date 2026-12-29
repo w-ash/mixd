@@ -105,6 +105,8 @@ class CheckpointStatusSchema(BaseModel):
     remote_total: int | None = None
     # How many likes an export would send now. Null for every other sync.
     unsent_count: int | None = None
+    # How many likes it would take back, because the user rated the song lower since.
+    to_take_back_count: int | None = None
     # Adaptive-polling fields, populated only for the polled channel and null
     # elsewhere. `last_sync_timestamp` is when the user last *listened*;
     # `last_polled_at` is when we last *checked* — an idle account's former ages

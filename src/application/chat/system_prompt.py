@@ -32,6 +32,7 @@ from src.application.workflows.nodes.config_fields import (
 )
 from src.application.workflows.nodes.registry import list_nodes
 from src.config.constants import NodeType
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.domain.entities.workflow import Workflow
 
 # Pipeline order for the catalog listing — deliberately explicit, not derived
@@ -47,7 +48,6 @@ _CATEGORY_ORDER: tuple[NodeType, ...] = (
 )
 
 # Preference states in display order (strongest positive first).
-_PREFERENCE_ORDER = ("star", "yah", "hmm", "nah")
 
 # Select options are inlined as value1|value2 up to this count; beyond it the
 # line just says "select" and only describe_node carries the full option list.
@@ -395,7 +395,7 @@ def _user_context_block(library_stats: DashboardStatsResult | None, today: date)
             lines.append(f"Tracks by connector: {by_connector}.")
         preferences = ", ".join(
             f"{state}: {library_stats.preference_counts.get(state, 0)}"
-            for state in _PREFERENCE_ORDER
+            for state in PREFERENCE_STATES
         )
         lines.append(f"Preference counts: {preferences}.")
     body = "\n".join(lines)

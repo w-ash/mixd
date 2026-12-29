@@ -1,12 +1,13 @@
 """Track preference domain entities.
 
 Preferences represent the user's opinion about a track: hmm (undecided),
-nah (rejected), yah (approved), or star (highly curated). Each preference
+nah (rejected), skip (fine, but not needed), yah (approved), or star (highly
+curated). Each preference
 carries the source timestamp from when the opinion was formed, and every
 change is logged in an append-only event record.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Set as AbstractSet
 from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID, uuid7
@@ -16,15 +17,24 @@ from attrs import define, field
 from .shared import utc_now_factory
 from .sourced_metadata import MetadataSource, should_override
 
-type PreferenceState = Literal["hmm", "nah", "yah", "star"]
+type PreferenceState = Literal["hmm", "nah", "skip", "yah", "star"]
 
 # Ordering for conflict resolution and sorting. Higher = stronger opinion.
 PREFERENCE_ORDER: Final[dict[PreferenceState, int]] = {
     "nah": 0,
-    "hmm": 1,
-    "yah": 2,
-    "star": 3,
+    "skip": 1,
+    "hmm": 2,
+    "yah": 3,
+    "star": 4,
 }
+
+# From the strongest opinion to the weakest, as the interfaces list them.
+PREFERENCE_STATES: Final[tuple[PreferenceState, ...]] = tuple(
+    sorted(PREFERENCE_ORDER, key=PREFERENCE_ORDER.__getitem__, reverse=True)
+)
+
+# The user listened and turned the song down.
+_TURNED_DOWN: Final[frozenset[PreferenceState]] = frozenset({"nah", "skip"})
 
 
 @define(frozen=True, slots=True)
@@ -67,17 +77,25 @@ def resolve_preference_change(
     existing: TrackPreference | None,
     new_state: PreferenceState,
     new_source: MetadataSource,
+    *,
+    signal_at: datetime,
+    is_new_signal: bool = False,
 ) -> bool:
     """Decide whether a proposed preference change should be applied.
 
-    Returns True if the write should happen, False if it's a no-op.
+    ``is_new_signal`` says that the user just did something at a service: liked the
+    song, or added it to a playlist with a rule. ``signal_at`` is when.
 
-    Rules:
-      - New preference (no existing) → apply.
-      - Same state + same source → no-op (idempotent).
+    The first rule that fits decides:
+      - No preference yet → apply.
+      - Same state and same source → no-op.
       - Manual choice → apply, also to a weaker state (the user's newer opinion).
-      - New source strictly higher priority → apply (source priority).
-      - Same source, higher preference state → apply (same-source upgrade).
+      - An automatic ``hmm`` over a decision → no-op.
+      - A decision over an automatic ``hmm`` → apply.
+      - A new signal for a stronger state → apply, also over a manual choice, except
+        a ``nah`` or ``skip`` that the user gave at the same time or later.
+      - New source of higher priority → apply.
+      - Same source, stronger state → apply.
       - Otherwise → no-op.
     """
     if existing is None:
@@ -86,11 +104,26 @@ def resolve_preference_change(
         return False
     if new_source == "manual":
         return True
+    if new_state == "hmm":
+        return False
+    if existing.state == "hmm" and existing.source != "manual":
+        return True
+    is_stronger = PREFERENCE_ORDER[new_state] > PREFERENCE_ORDER[existing.state]
+    if is_new_signal and is_stronger:
+        return not turned_down_since(existing, signal_at)
     if should_override(existing.source, new_source):
         return True
-    if existing.source == new_source:
-        return PREFERENCE_ORDER[new_state] > PREFERENCE_ORDER[existing.state]
-    return False
+    return existing.source == new_source and is_stronger
+
+
+def turned_down_since(existing: TrackPreference | None, signal_at: datetime) -> bool:
+    """Whether the user rated the song ``nah`` or ``skip`` by hand since the signal."""
+    return (
+        existing is not None
+        and existing.source == "manual"
+        and existing.state in _TURNED_DOWN
+        and existing.preferred_at >= signal_at
+    )
 
 
 def plan_preference_changes(
@@ -99,12 +132,14 @@ def plan_preference_changes(
     *,
     user_id: str,
     source: MetadataSource,
+    new_signals: AbstractSet[UUID] = frozenset(),
 ) -> tuple[list[TrackPreference], list[PreferenceEvent]]:
     """Give the preferences to store and one event per actual change.
 
     ``desired`` maps each track to its new state and when that opinion was
     formed. A ``None`` state clears the preference: the change has an event
     whose ``new_state`` is ``None``, and no preference to store.
+    ``new_signals`` are the tracks where the user just did something at a service.
     """
     to_set: list[TrackPreference] = []
     events: list[PreferenceEvent] = []
@@ -113,7 +148,13 @@ def plan_preference_changes(
         if state is None:
             if current is None:
                 continue
-        elif resolve_preference_change(current, state, source):
+        elif resolve_preference_change(
+            current,
+            state,
+            source,
+            signal_at=preferred_at,
+            is_new_signal=track_id in new_signals,
+        ):
             to_set.append(
                 TrackPreference(
                     user_id=user_id,

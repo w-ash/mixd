@@ -163,6 +163,12 @@ async def _run_likes_export(
     )
 
 
+async def _run_playlist_rules(
+    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+) -> OperationResult:
+    raise NotImplementedError(user_id, service, options, emitter)
+
+
 @define(frozen=True, slots=True)
 class _Kind:
     """One kind of sync, for every service that declares its capability."""
@@ -194,6 +200,12 @@ _KINDS: Final[Mapping[SyncKind, _Kind]] = {
         label="Likes to {}",
         run=_run_likes_export,
         options=frozenset({"limit"}),
+    ),
+    "playlist_rules": _Kind(
+        capability="playlist_import",
+        label="{} playlist rules",
+        run=_run_playlist_rules,
+        options=frozenset(),
     ),
 }
 

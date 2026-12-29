@@ -97,6 +97,10 @@ class PlaylistLinkSchema(BaseModel):
     connector_name: str
     connector_playlist_identifier: str
     connector_playlist_name: str | None = None
+    # Opens the playlist at the service, for others too. Null where it has no link.
+    open_url: str | None = None
+    # Where the user finds a playlist without a link, in the service's own words.
+    open_hint: str | None = None
     sync_direction: str
     # Unified user-facing phrase for ``sync_direction`` (one vocabulary across
     # surfaces) — e.g. "Spotify → Mixd (replaces Mixd)".

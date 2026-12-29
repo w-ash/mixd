@@ -10,7 +10,6 @@ import type { ConnectorMappingSchema } from './connectorMappingSchema.ts';
 import type { PlaylistBriefSchema } from './playlistBriefSchema.ts';
 import type { PlaySummarySchema } from './playSummarySchema.ts';
 import type { PreferenceState } from './preferenceState.ts';
-import type { TrackDetailSchemaLikeStatus } from './trackDetailSchemaLikeStatus.ts';
 
 /**
  * Full track detail with assembled metadata from multiple repositories.
@@ -21,11 +20,11 @@ export interface TrackDetailSchema {
   artists: ArtistCreditSchema[];
   album?: string | null;
   album_id?: string | null;
+  cover_url?: string | null;
   duration_ms?: number | null;
   release_date?: string | null;
   isrc?: string | null;
   connector_mappings: ConnectorMappingSchema[];
-  like_status: TrackDetailSchemaLikeStatus;
   play_summary: PlaySummarySchema;
   playlists: PlaylistBriefSchema[];
   outside_library: boolean;

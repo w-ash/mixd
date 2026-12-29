@@ -6,18 +6,16 @@
  * OpenAPI spec version: 0.13.3.1
  */
 import type { TrackFacetsSchemaConnector } from './trackFacetsSchemaConnector.ts';
-import type { TrackFacetsSchemaLiked } from './trackFacetsSchemaLiked.ts';
 import type { TrackFacetsSchemaPreference } from './trackFacetsSchemaPreference.ts';
 
 /**
  * Per-facet counts scoped to the current filter set.
  *
  * Populated only when `GET /tracks?include_facets=true`.
- * Keys within each dimension: preference ∈ star/yah/hmm/nah/unrated,
- * liked ∈ true/false, connector ∈ registered connector names.
+ * Keys within each dimension: preference ∈ star/yah/hmm/skip/nah/unrated,
+ * connector ∈ registered connector names.
  */
 export interface TrackFacetsSchema {
   preference: TrackFacetsSchemaPreference;
-  liked: TrackFacetsSchemaLiked;
   connector: TrackFacetsSchemaConnector;
 }

@@ -12,6 +12,7 @@ export type PreferenceState = typeof PreferenceState[keyof typeof PreferenceStat
 export const PreferenceState = {
   hmm: 'hmm',
   nah: 'nah',
+  skip: 'skip',
   yah: 'yah',
   star: 'star',
 } as const;

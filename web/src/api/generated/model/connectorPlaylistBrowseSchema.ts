@@ -26,6 +26,8 @@ export interface ConnectorPlaylistBrowseSchema {
   snapshot_id: string | null;
   collaborative: boolean;
   is_public: boolean;
+  open_url?: string | null;
+  open_hint?: string | null;
   import_status: ConnectorPlaylistBrowseSchemaImportStatus;
   current_assignments: ActiveAssignmentSchema[];
   accessible: boolean;

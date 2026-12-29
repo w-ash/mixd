@@ -6,34 +6,39 @@
  * OpenAPI spec version: 0.13.3.1
  */
 import {
-  useMutation
+  useMutation,
+  useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
-  UseMutationResult
+  UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
-  ApplyResultSchema
-} from '../model/applyResultSchema.ts';
+  AssignmentListResponse
+} from '../model/assignmentListResponse.ts';
 
 import type {
-  CreateAssignmentRequest
-} from '../model/createAssignmentRequest.ts';
+  CreateAssignmentsRequest
+} from '../model/createAssignmentsRequest.ts';
 
 import type {
-  CreateAssignmentResponse
-} from '../model/createAssignmentResponse.ts';
+  CreateAssignmentsResponse
+} from '../model/createAssignmentsResponse.ts';
 
 import type {
   HTTPValidationError
 } from '../model/hTTPValidationError.ts';
-
-import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
 
 import { customFetch } from '../../client.ts';
 import { withCacheTags } from '../../cache-tags-mutator.ts';
@@ -63,26 +68,34 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
 };
 
 
-export type createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse201 = {
-  data: CreateAssignmentResponse
-  status: 201
-}
-
-export type createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseSuccess = (createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse201) & {
-  headers: Headers;
-};
-export type createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseError = (createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse422) & {
-  headers: Headers;
+const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === 'queryKey') continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
 };
 
-export type createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse = (createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseSuccess | createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseError)
+export type listAssignmentsApiV1PlaylistAssignmentsGetResponse200 = {
+  data: AssignmentListResponse
+  status: 200
+}
 
-export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostUrl = () => {
+export type listAssignmentsApiV1PlaylistAssignmentsGetResponseSuccess = (listAssignmentsApiV1PlaylistAssignmentsGetResponse200) & {
+  headers: Headers;
+};
+;
+
+export type listAssignmentsApiV1PlaylistAssignmentsGetResponse = (listAssignmentsApiV1PlaylistAssignmentsGetResponseSuccess)
+
+export const getListAssignmentsApiV1PlaylistAssignmentsGetUrl = () => {
 
 
 
@@ -91,21 +104,17 @@ export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostUrl = () => 
 }
 
 /**
- * Create an assignment and apply it to the playlist's tracks.
- *
- * Create and apply share one session to halve connection churn. The create
- * leg commits first; if the apply leg errors, the assignment persists and
- * can be retried via ``POST /{id}/apply``.
- * @summary Create And Apply Assignment
+ * List the user's rules, by service and playlist name.
+ * @summary List Assignments
  */
-export const createAndApplyAssignmentApiV1PlaylistAssignmentsPost = async (createAssignmentRequest: CreateAssignmentRequest, options?: Parameters<typeof customFetch>[1]): Promise<createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse> => {
+export const listAssignmentsApiV1PlaylistAssignmentsGet = async ( options?: Parameters<typeof customFetch>[1]): Promise<listAssignmentsApiV1PlaylistAssignmentsGetResponse> => {
 
-  return customFetch<createAndApplyAssignmentApiV1PlaylistAssignmentsPostResponse>(getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostUrl(),
+  return customFetch<listAssignmentsApiV1PlaylistAssignmentsGetResponse>(getListAssignmentsApiV1PlaylistAssignmentsGetUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createAssignmentRequest)
+    method: 'GET'
+
+
   }
 );}
 
@@ -113,13 +122,146 @@ export const createAndApplyAssignmentApiV1PlaylistAssignmentsPost = async (creat
 
 
 
-export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationKey = () => ['createAndApplyAssignmentApiV1PlaylistAssignmentsPost'] as const;
+export const getListAssignmentsApiV1PlaylistAssignmentsGetQueryKey = () => {
+    const queryKey = [
+    `/api/v1/playlist-assignments`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, unknown>;
+    }
 
-export const useCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>, TError,CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>, TError,CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables, TContext> => {
 
-const mutationKey = getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationKey();
+export const getListAssignmentsApiV1PlaylistAssignmentsGetQueryOptions = <TData = Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAssignmentsApiV1PlaylistAssignmentsGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>> = ({ signal }) => listAssignmentsApiV1PlaylistAssignmentsGet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> }
+}
+
+export type ListAssignmentsApiV1PlaylistAssignmentsGetQueryResult = NonNullable<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>>
+export type ListAssignmentsApiV1PlaylistAssignmentsGetQueryError = unknown
+
+
+/**
+ * List the user's rules, by service and playlist name.
+ * @summary List Assignments
+ */
+export function useListAssignmentsApiV1PlaylistAssignmentsGet<TData = Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> }
+/**
+ * List the user's rules, by service and playlist name.
+ * @summary List Assignments
+ */
+export function useListAssignmentsApiV1PlaylistAssignmentsGet<TData = Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> }
+/**
+ * List the user's rules, by service and playlist name.
+ * @summary List Assignments
+ */
+export function useListAssignmentsApiV1PlaylistAssignmentsGet<TData = Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> }
+/**
+ * List the user's rules, by service and playlist name.
+ * @summary List Assignments
+ */
+export function useListAssignmentsApiV1PlaylistAssignmentsGet<TData = Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> } {
+
+  const queryOptions = getListAssignmentsApiV1PlaylistAssignmentsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAssignmentsApiV1PlaylistAssignmentsGet>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createAssignmentsApiV1PlaylistAssignmentsPostResponse202 = {
+  data: CreateAssignmentsResponse
+  status: 202
+}
+
+export type createAssignmentsApiV1PlaylistAssignmentsPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type createAssignmentsApiV1PlaylistAssignmentsPostResponseSuccess = (createAssignmentsApiV1PlaylistAssignmentsPostResponse202) & {
+  headers: Headers;
+};
+export type createAssignmentsApiV1PlaylistAssignmentsPostResponseError = (createAssignmentsApiV1PlaylistAssignmentsPostResponse422) & {
+  headers: Headers;
+};
+
+export type createAssignmentsApiV1PlaylistAssignmentsPostResponse = (createAssignmentsApiV1PlaylistAssignmentsPostResponseSuccess | createAssignmentsApiV1PlaylistAssignmentsPostResponseError)
+
+export const getCreateAssignmentsApiV1PlaylistAssignmentsPostUrl = () => {
+
+
+
+
+  return `/api/v1/playlist-assignments`
+}
+
+/**
+ * Make the rule for each playlist, and start the sync that applies it.
+ * @summary Create Assignments
+ */
+export const createAssignmentsApiV1PlaylistAssignmentsPost = async (createAssignmentsRequest: CreateAssignmentsRequest, options?: Parameters<typeof customFetch>[1]): Promise<createAssignmentsApiV1PlaylistAssignmentsPostResponse> => {
+
+  return customFetch<createAssignmentsApiV1PlaylistAssignmentsPostResponse>(getCreateAssignmentsApiV1PlaylistAssignmentsPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createAssignmentsRequest)
+  }
+);}
+
+
+
+
+
+export const getCreateAssignmentsApiV1PlaylistAssignmentsPostMutationKey = () => ['createAssignmentsApiV1PlaylistAssignmentsPost'] as const;
+
+export const useCreateAssignmentsApiV1PlaylistAssignmentsPostMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>, TError,CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>, TError,CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables, TContext> => {
+
+const mutationKey = getCreateAssignmentsApiV1PlaylistAssignmentsPostMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -129,10 +271,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>, CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>, CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables> = (props) => {
           const {data} = props ?? {};
 
-          return  createAndApplyAssignmentApiV1PlaylistAssignmentsPost(data,requestOptions)
+          return  createAssignmentsApiV1PlaylistAssignmentsPost(data,requestOptions)
         }
 
 
@@ -142,221 +284,24 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  customOptions}
 
-    export type CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationResult = NonNullable<Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>>
-    export type CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationBody = CreateAssignmentRequest
-    export type CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationError = HTTPValidationError
-    export type CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables = {data: CreateAssignmentRequest}
+    export type CreateAssignmentsApiV1PlaylistAssignmentsPostMutationResult = NonNullable<Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>>
+    export type CreateAssignmentsApiV1PlaylistAssignmentsPostMutationBody = CreateAssignmentsRequest
+    export type CreateAssignmentsApiV1PlaylistAssignmentsPostMutationError = HTTPValidationError
+    export type CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables = {data: CreateAssignmentsRequest}
 
     /**
- * Create an assignment and apply it to the playlist's tracks.
- *
- * Create and apply share one session to halve connection churn. The create
- * leg commits first; if the apply leg errors, the assignment persists and
- * can be retried via ``POST /{id}/apply``.
- * @summary Create And Apply Assignment
+ * Make the rule for each playlist, and start the sync that applies it.
+ * @summary Create Assignments
  */
-export const useCreateAndApplyAssignmentApiV1PlaylistAssignmentsPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>, TError,CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useCreateAssignmentsApiV1PlaylistAssignmentsPost = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>, TError,CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createAndApplyAssignmentApiV1PlaylistAssignmentsPost>>,
+        Awaited<ReturnType<typeof createAssignmentsApiV1PlaylistAssignmentsPost>>,
         TError,
-        CreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationVariables,
+        CreateAssignmentsApiV1PlaylistAssignmentsPostMutationVariables,
         TContext
       > => {
-      return useMutation(useCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMutationOptions(options), queryClient);
-    }
-    export type applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse200 = {
-  data: ApplyResultSchema
-  status: 200
-}
-
-export type applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseSuccess = (applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse200) & {
-  headers: Headers;
-};
-export type applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseError = (applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse422) & {
-  headers: Headers;
-};
-
-export type applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse = (applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseSuccess | applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseError)
-
-export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostUrl = (assignmentId: string,) => {
-
-
-
-
-  return `/api/v1/playlist-assignments/${assignmentId}/apply`
-}
-
-/**
- * Re-run the engine for a single existing assignment.
- * @summary Apply Assignment
- */
-export const applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost = async (assignmentId: string, options?: Parameters<typeof customFetch>[1]): Promise<applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse> => {
-
-  return customFetch<applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponse>(getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostUrl(assignmentId),
-  {
-    ...options,
-    method: 'POST'
-
-
-  }
-);}
-
-
-
-
-
-export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationKey = () => ['applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost'] as const;
-
-export const useApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>, TError,ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>, TError,ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables, TContext> => {
-
-const mutationKey = getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>, ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables> = (props) => {
-          const {assignmentId} = props ?? {};
-
-          return  applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost(assignmentId,requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/playlist-assignments/{assignmentId}/apply` });
-
-
-  return  customOptions}
-
-    export type ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationResult = NonNullable<Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>>
-
-    export type ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationError = HTTPValidationError
-    export type ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables = {assignmentId: string}
-
-    /**
- * Re-run the engine for a single existing assignment.
- * @summary Apply Assignment
- */
-export const useApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>, TError,ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof applyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPost>>,
-        TError,
-        ApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationVariables,
-        TContext
-      > => {
-      return useMutation(useApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMutationOptions(options), queryClient);
-    }
-    export type applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse202 = {
-  data: OperationStartedResponse
-  status: 202
-}
-
-export type applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseSuccess = (applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse202) & {
-  headers: Headers;
-};
-;
-
-export type applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse = (applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseSuccess)
-
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostUrl = () => {
-
-
-
-
-  return `/api/v1/playlist-assignments/apply-bulk`
-}
-
-/**
- * Apply every active assignment for the user in the background.
- *
- * Returns immediately with an ``operation_id``. Progress streams via the
- * shared ``GET /operations/{operation_id}/progress`` SSE endpoint. The
- * seam-level recorder writes one ``OperationRun`` row of type
- * ``apply_assignments_bulk`` so the result is auditable from the
- * Activity page after the run completes.
- * @summary Apply Bulk Assignments
- */
-export const applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost = async ( options?: Parameters<typeof customFetch>[1]): Promise<applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse> => {
-
-  return customFetch<applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponse>(getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostUrl(),
-  {
-    ...options,
-    method: 'POST'
-
-
-  }
-);}
-
-
-
-
-
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationKey = () => ['applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost'] as const;
-
-export const useApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationOptions = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>, TError,void, TContext> => {
-
-const mutationKey = getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>, void> = () => {
-
-
-          return  applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost(requestOptions)
-        }
-
-
-
-        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/playlist-assignments/apply-bulk` });
-
-
-  return  customOptions}
-
-    export type ApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationResult = NonNullable<Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>>
-
-    export type ApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationError = unknown
-
-
-    /**
- * Apply every active assignment for the user in the background.
- *
- * Returns immediately with an ``operation_id``. Progress streams via the
- * shared ``GET /operations/{operation_id}/progress`` SSE endpoint. The
- * seam-level recorder writes one ``OperationRun`` row of type
- * ``apply_assignments_bulk`` so the result is auditable from the
- * Activity page after the run completes.
- * @summary Apply Bulk Assignments
- */
-export const useApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost = <TError = unknown,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof applyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPost>>,
-        TError,
-        void,
-        TContext
-      > => {
-      return useMutation(useApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMutationOptions(options), queryClient);
+      return useMutation(useCreateAssignmentsApiV1PlaylistAssignmentsPostMutationOptions(options), queryClient);
     }
     export type deleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteResponse204 = {
   data: void
@@ -386,7 +331,7 @@ export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteUrl = 
 }
 
 /**
- * Remove an assignment. Already-applied tags/preferences are preserved.
+ * Remove a rule. The ratings and tags that it gave stay.
  * @summary Delete Assignment
  */
 export const deleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDelete = async (assignmentId: string, options?: Parameters<typeof customFetch>[1]): Promise<deleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteResponse> => {
@@ -439,7 +384,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMutationVariables = {assignmentId: string}
 
     /**
- * Remove an assignment. Already-applied tags/preferences are preserved.
+ * Remove a rule. The ratings and tags that it gave stay.
  * @summary Delete Assignment
  */
 export const useDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDelete = <TError = HTTPValidationError,

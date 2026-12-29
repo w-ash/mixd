@@ -13,7 +13,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from src.application.use_cases.get_track_details import (
     ConnectorMappingInfo,
-    LikeInfo,
     PlaylistSummary,
     PlaySummary,
     TrackDetailsResult,
@@ -35,14 +34,13 @@ class TrackFacetsSchema(BaseModel):
     """Per-facet counts scoped to the current filter set.
 
     Populated only when `GET /tracks?include_facets=true`.
-    Keys within each dimension: preference ∈ star/yah/hmm/nah/unrated,
-    liked ∈ true/false, connector ∈ registered connector names.
+    Keys within each dimension: preference ∈ star/yah/hmm/skip/nah/unrated,
+    connector ∈ registered connector names.
     """
 
     model_config = ConfigDict(from_attributes=True)
 
     preference: dict[str, int]
-    liked: dict[str, int]
     connector: dict[str, int]
 
 
@@ -71,7 +69,6 @@ class LibraryTrackSchema(BaseModel):
     duration_ms: int | None = None
     isrc: str | None = None
     connector_names: list[str]
-    is_liked: bool
     # Not in the library: no counted play, like, playlist, preference or tag.
     outside_library: bool
     preference: PreferenceState | None = None
@@ -213,20 +210,6 @@ class ConnectorMappingSchema(BaseModel):
     external_url: str | None = None
 
 
-class LikeStatusSchema(BaseModel):
-    """Per-service like status.
-
-    ``is_liked`` is derived from presence: a service appears in the map only
-    when the track is liked on it, so the field is always ``True``. It stays
-    for the web client, which reads it.
-    """
-
-    model_config = ConfigDict(from_attributes=True)
-
-    is_liked: bool
-    liked_at: datetime | None = None
-
-
 class PlaySummarySchema(BaseModel):
     """Aggregated play statistics."""
 
@@ -257,11 +240,12 @@ class TrackDetailSchema(BaseModel):
     artists: list[ArtistCreditSchema]
     album: str | None = None
     album_id: UUID | None = None
+    # The cover of the album. Null while no service has stated one.
+    cover_url: str | None = None
     duration_ms: int | None = None
     release_date: datetime | None = None
     isrc: str | None = None
     connector_mappings: list[ConnectorMappingSchema]
-    like_status: dict[str, LikeStatusSchema]
     play_summary: PlaySummarySchema
     playlists: list[PlaylistBriefSchema]
     # Not in the library: no counted play, like, playlist, preference or tag.
@@ -300,7 +284,6 @@ def _get_connector_names(track: Track) -> list[str]:
 def to_library_track(
     track: Track,
     *,
-    liked_track_ids: set[UUID],
     outside_library_ids: set[UUID],
     preference_map: dict[UUID, PreferenceState] | None = None,
     tag_map: dict[UUID, list[str]] | None = None,
@@ -309,7 +292,6 @@ def to_library_track(
 
     Args:
         track: Domain Track entity.
-        liked_track_ids: Set of track IDs liked on any service (from track_likes table).
         outside_library_ids: Set of track IDs outside the library.
         preference_map: Optional {track_id: state} for preference column.
         tag_map: Optional {track_id: [tag, ...]} for tag chips column.
@@ -323,7 +305,6 @@ def to_library_track(
         duration_ms=track.duration_ms,
         isrc=track.isrc,
         connector_names=_get_connector_names(track),
-        is_liked=track.id in liked_track_ids,
         outside_library=track.id in outside_library_ids,
         preference=preference_map.get(track.id) if preference_map else None,
         tags=tag_map.get(track.id, []) if tag_map else [],
@@ -345,10 +326,6 @@ def _to_connector_mapping_schema(info: ConnectorMappingInfo) -> ConnectorMapping
         connector_track_artists=info.connector_track_artists,
         external_url=connector_track_url(info.connector_name, info.connector_track_id),
     )
-
-
-def _to_like_status_schema(info: LikeInfo) -> LikeStatusSchema:
-    return LikeStatusSchema(is_liked=True, liked_at=info.liked_at)
 
 
 def _to_play_summary_schema(summary: PlaySummary) -> PlaySummarySchema:
@@ -380,10 +357,6 @@ def to_track_detail(result: TrackDetailsResult) -> TrackDetailSchema:
         connector_mappings=[
             _to_connector_mapping_schema(m) for m in result.connector_mappings
         ],
-        like_status={
-            svc: _to_like_status_schema(info)
-            for svc, info in result.like_status.items()
-        },
         play_summary=_to_play_summary_schema(result.play_summary),
         playlists=[_to_playlist_brief_schema(p) for p in result.playlists],
         outside_library=result.outside_library,

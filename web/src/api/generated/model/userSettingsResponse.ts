@@ -5,10 +5,12 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.13.3.1
  */
+import type { UserSettingsResponseLikesFrom } from './userSettingsResponseLikesFrom.ts';
 
 /**
  * Full user settings object.
  */
 export interface UserSettingsResponse {
   theme_mode: string;
+  likes_from?: UserSettingsResponseLikesFrom;
 }

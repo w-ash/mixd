@@ -19,11 +19,11 @@ from src.domain.entities.preference import (
 
 
 class TestPreferenceOrder:
-    """PREFERENCE_ORDER: star > yah > hmm > nah."""
+    """PREFERENCE_ORDER: star > yah > hmm > skip > nah."""
 
     def test_full_ordering(self) -> None:
         sorted_states = sorted(PREFERENCE_ORDER, key=PREFERENCE_ORDER.__getitem__)
-        assert sorted_states == ["nah", "hmm", "yah", "star"]
+        assert sorted_states == ["nah", "skip", "hmm", "yah", "star"]
 
 
 class TestTrackPreference:
@@ -68,50 +68,104 @@ class TestPreferenceEvent:
             )
 
 
-class TestResolvePreferenceChange:
-    """Shared conflict resolution used by set_preference and sync use cases."""
+_RATED = datetime(2024, 5, 1, tzinfo=UTC)
+_EARLIER = datetime(2024, 4, 1, tzinfo=UTC)
+_LATER = datetime(2024, 6, 1, tzinfo=UTC)
 
-    def _pref(self, state: str = "yah", source: str = "manual") -> TrackPreference:
-        return TrackPreference(
+
+class TestResolvePreferenceChange:
+    """The one rule for every source of a rating."""
+
+    def _applies(
+        self,
+        existing: tuple[str, str] | None,
+        new: tuple[str, str],
+        *,
+        at: datetime = _LATER,
+        is_new: bool = False,
+    ) -> bool:
+        stored = existing and TrackPreference(
             user_id="u",
             track_id=uuid7(),
-            state=state,  # type: ignore[arg-type]
-            source=source,  # type: ignore[arg-type]
-            preferred_at=datetime.now(UTC),
+            state=existing[0],  # type: ignore[arg-type]
+            source=existing[1],  # type: ignore[arg-type]
+            preferred_at=_RATED,
+        )
+        return resolve_preference_change(
+            stored or None,
+            new[0],  # type: ignore[arg-type]
+            new[1],  # type: ignore[arg-type]
+            signal_at=at,
+            is_new_signal=is_new,
         )
 
     def test_no_existing_applies(self) -> None:
-        assert resolve_preference_change(None, "yah", "manual") is True
+        assert self._applies(None, ("yah", "manual")) is True
 
     def test_same_state_same_source_skips(self) -> None:
-        existing = self._pref("star", "manual")
-        assert resolve_preference_change(existing, "star", "manual") is False
+        assert self._applies(("star", "manual"), ("star", "manual")) is False
 
     def test_service_import_cannot_override_manual(self) -> None:
-        existing = self._pref("nah", "manual")
-        assert resolve_preference_change(existing, "star", "service_import") is False
+        assert self._applies(("nah", "manual"), ("star", "service_import")) is False
 
     def test_manual_overrides_service_import(self) -> None:
-        existing = self._pref("yah", "service_import")
-        assert resolve_preference_change(existing, "nah", "manual") is True
+        assert self._applies(("yah", "service_import"), ("nah", "manual")) is True
 
     def test_manual_choice_replaces_a_stronger_manual_choice(self) -> None:
-        existing = self._pref("star", "manual")
-        assert resolve_preference_change(existing, "yah", "manual") is True
+        assert self._applies(("star", "manual"), ("yah", "manual")) is True
 
     def test_playlist_assignment_cannot_lower_its_own_preference(self) -> None:
-        existing = self._pref("star", "playlist_assignment")
-        assert (
-            resolve_preference_change(existing, "yah", "playlist_assignment") is False
-        )
+        source = "playlist_assignment"
+        assert self._applies(("star", source), ("yah", source)) is False
 
     def test_same_source_upgrade_allowed(self) -> None:
-        existing = self._pref("yah", "service_import")
-        assert resolve_preference_change(existing, "star", "service_import") is True
+        source = "service_import"
+        assert self._applies(("yah", source), ("star", source)) is True
 
     def test_same_source_downgrade_rejected(self) -> None:
-        existing = self._pref("star", "service_import")
-        assert resolve_preference_change(existing, "yah", "service_import") is False
+        source = "service_import"
+        assert self._applies(("star", source), ("yah", source)) is False
+
+    @pytest.mark.parametrize(
+        ("rated", "signal"),
+        [
+            ("hmm", ("yah", "service_import")),
+            ("skip", ("yah", "service_import")),
+            ("nah", ("yah", "service_import")),
+            ("yah", ("star", "playlist_assignment")),
+        ],
+    )
+    def test_new_signal_raises_a_rating_by_hand(
+        self, rated: str, signal: tuple[str, str]
+    ) -> None:
+        assert self._applies((rated, "manual"), signal, is_new=True) is True
+
+    @pytest.mark.parametrize("at", [_EARLIER, _RATED])
+    @pytest.mark.parametrize("rated", ["nah", "skip"])
+    def test_song_turned_down_since_the_signal_stays_so(
+        self, rated: str, at: datetime
+    ) -> None:
+        new = ("yah", "service_import")
+        assert self._applies((rated, "manual"), new, at=at, is_new=True) is False
+
+    def test_hmm_by_hand_after_the_like_is_still_raised(self) -> None:
+        new = ("yah", "service_import")
+        assert self._applies(("hmm", "manual"), new, at=_EARLIER, is_new=True) is True
+
+    @pytest.mark.parametrize("source", ["manual", "playlist_assignment"])
+    def test_new_like_never_lowers_a_star(self, source: str) -> None:
+        new = ("yah", "service_import")
+        assert self._applies(("star", source), new, is_new=True) is False
+
+    @pytest.mark.parametrize("rated", ["nah", "skip", "yah", "star"])
+    def test_automatic_hmm_replaces_no_decision(self, rated: str) -> None:
+        new = ("hmm", "playlist_assignment")
+        assert self._applies((rated, "service_import"), new, is_new=True) is False
+
+    @pytest.mark.parametrize("decision", ["nah", "skip", "yah", "star"])
+    def test_any_decision_replaces_an_automatic_hmm(self, decision: str) -> None:
+        existing = ("hmm", "playlist_assignment")
+        assert self._applies(existing, (decision, "service_import")) is True
 
 
 class TestPlanPreferenceChanges:
@@ -159,3 +213,26 @@ class TestPlanPreferenceChanges:
             ("u", lowered, "star", "nah", "manual", formed),
             ("u", cleared, "star", None, "manual", formed),
         ]
+
+    def test_only_the_new_signals_raise_a_rating_by_hand(self) -> None:
+        new, known = uuid7(), uuid7()
+        existing = {
+            track_id: TrackPreference(
+                user_id="u",
+                track_id=track_id,
+                state="yah",
+                source="manual",
+                preferred_at=_RATED,
+            )
+            for track_id in (new, known)
+        }
+
+        to_set, _ = plan_preference_changes(
+            {new: ("star", _LATER), known: ("star", _LATER)},
+            existing,
+            user_id="u",
+            source="playlist_assignment",
+            new_signals={new},
+        )
+
+        assert [(p.track_id, p.state) for p in to_set] == [(new, "star")]

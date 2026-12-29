@@ -61,6 +61,7 @@ from .playlist_sync_base import PlaylistSyncBase
 # Preference entities
 from .preference import (
     PREFERENCE_ORDER,
+    PREFERENCE_STATES,
     PreferenceEvent,
     PreferenceState,
     TrackPreference,
@@ -119,6 +120,7 @@ __all__ = [
     "MAX_TAG_LENGTH",
     "PLAY_EXCLUSION_REASONS",
     "PREFERENCE_ORDER",
+    "PREFERENCE_STATES",
     "SOURCE_PRIORITY",
     "VARIOUS_ARTISTS_SENTINELS",
     "Album",

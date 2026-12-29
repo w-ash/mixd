@@ -16,61 +16,44 @@ import type {
 } from 'msw';
 
 import type {
-  ApplyResultSchema
-} from '../model/applyResultSchema.ts';
+  AssignmentListResponse
+} from '../model/assignmentListResponse.ts';
 
 import type {
-  CreateAssignmentRequest
-} from '../model/createAssignmentRequest.ts';
+  CreateAssignmentsRequest
+} from '../model/createAssignmentsRequest.ts';
 
 import type {
-  CreateAssignmentResponse
-} from '../model/createAssignmentResponse.ts';
-
-import type {
-  OperationStartedResponse
-} from '../model/operationStartedResponse.ts';
+  CreateAssignmentsResponse
+} from '../model/createAssignmentsResponse.ts';
 
 import {
-  getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock,
-  getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock,
-  getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock
+  getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock,
+  getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock
 } from './playlist-assignments.faker.ts';
 
-export { getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock, getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock, getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock } from './playlist-assignments.faker.ts';
+export { getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock, getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock } from './playlist-assignments.faker.ts';
 
 
-export const getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMockHandler = (overrideResponse?: CreateAssignmentResponse | ((info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentRequest>>[0]) => Promise<CreateAssignmentResponse> | CreateAssignmentResponse), options?: RequestHandlerOptions) => {
-  return http.post<PathParams, CreateAssignmentRequest>('*/api/v1/playlist-assignments', async (info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentRequest>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostResponseMock(),
-      { status: 201
-      })
-  }, options)
-}
-
-export const getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMockHandler = (overrideResponse?: ApplyResultSchema | ((info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => Promise<ApplyResultSchema> | ApplyResultSchema), options?: RequestHandlerOptions) => {
-  return http.post<{ assignmentId: string }>('*/api/v1/playlist-assignments/:assignmentId/apply', async (info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => {
+export const getListAssignmentsApiV1PlaylistAssignmentsGetMockHandler = (overrideResponse?: AssignmentListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AssignmentListResponse> | AssignmentListResponse), options?: RequestHandlerOptions) => {
+  return http.get('*/api/v1/playlist-assignments', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostResponseMock(),
+    : getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock(),
       { status: 200
       })
   }, options)
 }
 
-export const getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMockHandler = (overrideResponse?: OperationStartedResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<OperationStartedResponse> | OperationStartedResponse), options?: RequestHandlerOptions) => {
-  return http.post('*/api/v1/playlist-assignments/apply-bulk', async (info: Parameters<HttpResponseResolver>[0]) => {
+export const getCreateAssignmentsApiV1PlaylistAssignmentsPostMockHandler = (overrideResponse?: CreateAssignmentsResponse | ((info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentsRequest>>[0]) => Promise<CreateAssignmentsResponse> | CreateAssignmentsResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateAssignmentsRequest>('*/api/v1/playlist-assignments', async (info: Parameters<HttpResponseResolver<PathParams, CreateAssignmentsRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostResponseMock(),
+    : getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock(),
       { status: 202
       })
   }, options)
@@ -86,8 +69,7 @@ export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHa
   }, options)
 }
 export const getPlaylistAssignmentsMock = () => [
-  getCreateAndApplyAssignmentApiV1PlaylistAssignmentsPostMockHandler(),
-  getApplyAssignmentApiV1PlaylistAssignmentsAssignmentIdApplyPostMockHandler(),
-  getApplyBulkAssignmentsApiV1PlaylistAssignmentsApplyBulkPostMockHandler(),
+  getListAssignmentsApiV1PlaylistAssignmentsGetMockHandler(),
+  getCreateAssignmentsApiV1PlaylistAssignmentsPostMockHandler(),
   getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHandler()
 ]

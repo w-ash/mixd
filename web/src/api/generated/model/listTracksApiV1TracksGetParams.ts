@@ -12,8 +12,6 @@ import type { TrackSortBy } from './trackSortBy.ts';
 export type ListTracksApiV1TracksGetParams = {
   /** Search title/artist/album */
   q?: string | null;
-  /** Filter by liked status */
-  liked?: boolean | null;
   /** Filter by connector */
   connector?: string | null;
   /** Filter by preference state */
@@ -49,6 +47,6 @@ export type ListTracksApiV1TracksGetParams = {
   offset?: number;
   /** Opaque cursor for keyset pagination */
   cursor?: string | null;
-  /** When true, return per-facet counts (preference, liked, connector) scoped to the current filter set. */
+  /** When true, return per-facet counts (preference, connector) scoped to the current filter set. */
   include_facets?: boolean;
 };
