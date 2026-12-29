@@ -20,13 +20,22 @@ mixd stats            # connects to localhost:5432
 
 ### Remote Mode
 
-Connects to the production Neon database. Set two environment variables (in `.env.local` or shell):
+Connects to the production Neon database. Put two variables in `.env.local`:
 
 ```bash
 # .env.local
 DATABASE_URL=postgresql://user:pass@ep-xxx.us-east-2.aws.neon.tech/mixd
 MIXD_USER_ID=your-neon-auth-user-id
 ```
+
+A remote `DATABASE_URL` in a dotenv file counts only with `MIXD_USE_REMOTE_DB=1` in the shell. Without it, every command uses the local database and says so. For daily use, add an alias to your shell profile:
+
+```bash
+alias mixd-prod='MIXD_USE_REMOTE_DB=1 mixd'
+mixd-prod sync run spotify:likes
+```
+
+Don't `export` the variable, or every later command in that shell reaches production. A local MCP server that should read production needs it in its entry's `env`.
 
 Your `MIXD_USER_ID` is the `sub` claim from your Neon Auth JWT — find it on the Account page in the web UI.
 

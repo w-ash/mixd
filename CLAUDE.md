@@ -28,16 +28,16 @@ The rules in `.claude/rules/` load when you read, edit, or write a matching file
 
 Docker must be running — tests use testcontainers PostgreSQL.
 
-**`.env.local`'s DATABASE_URL points at production and loads for every command**: `mixd`, ad-hoc scripts, `alembic`, and `pnpm dev`, which migrates that database and then runs the API and its scheduler on it. Put the local URL on the same command line each time, because an `export` doesn't last to an agent's next Bash call. `pytest` is safe (testcontainers). `mixd whoami` shows which database and user a command resolves to.
+**Commands use the local database.** `.env.local` holds the production URL, which counts only with `MIXD_USE_REMOTE_DB=1` on the command line. Set that only when the user asks for production. `mixd whoami` shows which database and user a command resolves to.
 
 ```bash
 uv run pytest                    # Fast tests (<1min); -m "" adds the slow ones (~3.5min)
 uv run ruff check . --fix && uv run ruff format .
 uv run basedpyright              # Type check (src/ and scripts/)
 
-DATABASE_URL='postgresql+psycopg://mixd:mixd@localhost:5432/mixd' uv run alembic upgrade head
-DATABASE_URL='postgresql+psycopg://mixd:mixd@localhost:5432/mixd' uv run alembic revision --autogenerate -m "description"
-DATABASE_URL='postgresql+psycopg://mixd:mixd@localhost:5432/mixd' pnpm dev   # PostgreSQL + API + Vite
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "description"
+pnpm dev   # PostgreSQL + API + Vite
 
 pnpm --prefix web dev            # Vite only (when the API is already running)
 pnpm --prefix web test           # Vitest

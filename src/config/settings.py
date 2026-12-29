@@ -20,6 +20,7 @@ from collections.abc import Mapping
 import contextlib
 import os
 from pathlib import Path
+import sys
 from typing import Annotated, ClassVar, Final, Literal, Self, cast
 from urllib.parse import parse_qs, urlparse
 
@@ -28,6 +29,43 @@ from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+LOCAL_DATABASE_URL: Final = "postgresql+psycopg://mixd:mixd@localhost:5432/mixd"
+
+# Hosts that mean "this developer's own machine". Everything else — Neon, Fly,
+# a teammate's box — is remote. Deliberately not a substring match: `.local`
+# mDNS names and container hostnames are other machines.
+_LOCAL_DB_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def database_host_and_mode(db_url: str) -> tuple[str, str]:
+    """Split a database URL into ``(host, "local"|"remote")``.
+
+    One definition of "local" for the ``whoami`` diagnostic and the
+    default-user guard, so what the CLI reports and what the session layer
+    enforces can never disagree.
+
+    **Unknown means remote.** A URL this cannot parse is not evidence of
+    safety, and the guard built on this is not on a hot path — failing closed
+    costs a false alarm, failing open costs production rows. ``MIXD_USER_ID``
+    is the documented way through either way.
+
+    Handles libpq's ``?host=`` form, where a leading ``/`` is a unix socket
+    directory (local) and anything else is a hostname — which is how
+    ``postgresql:///neondb?host=ep-x.neon.tech`` reaches production while
+    looking hostless.
+    """
+    parsed = urlparse(db_url.replace("+psycopg", ""))
+    host = parsed.hostname or ""
+    if not host:
+        raw = (parse_qs(parsed.query).get("host") or [""])[0]
+        if raw.startswith("/"):
+            return raw, "local"  # unix socket on this machine
+        host = raw
+    if not host:
+        return "unknown", "remote"
+    return host, "local" if host.lower() in _LOCAL_DB_HOSTS else "remote"
 
 
 # Pydantic-settings drops env-file keys whose prefix matches a nested field name
@@ -43,11 +81,32 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 def _load_dotenv_stack(root: Path) -> None:
     """Merge ``root``'s dotenv files into ``os.environ``, under the shell's values.
 
+    A remote ``DATABASE_URL`` in a dotenv file counts only when the shell sets
+    ``MIXD_USE_REMOTE_DB=1``. Without it the local database is used, so a
+    command that names no database cannot reach production. The shell's own
+    ``DATABASE_URL`` always counts: a deploy and CI set it that way.
+
     ``MIGRATION_DATABASE_URL`` is skipped. It outranks ``DATABASE_URL`` for work
     that runs as the owner, so a dotenv value would beat an exported local
     ``DATABASE_URL`` and send ``alembic`` to the remote database.
     """
     stack = {**dotenv_values(root / ".env"), **dotenv_values(root / ".env.local")}
+    dotenv_url = stack.get("DATABASE_URL")
+    # Read before the merge, so that a dotenv file cannot switch it on.
+    use_remote = os.environ.get("MIXD_USE_REMOTE_DB") == "1"
+    if (
+        dotenv_url
+        and not use_remote
+        and not os.environ.get("DATABASE_URL")
+        and database_host_and_mode(dotenv_url)[1] == "remote"
+    ):
+        os.environ["DATABASE_URL"] = LOCAL_DATABASE_URL
+        # stderr: `mixd mcp serve` and `--format json` own stdout.
+        print(
+            "mixd: using the local database, not the remote one in the dotenv file "
+            "(docs/guides/cli.md, Remote Mode).",
+            file=sys.stderr,
+        )
     for key, value in stack.items():
         if value is not None and key != "MIGRATION_DATABASE_URL":
             _ = os.environ.setdefault(key, value)
@@ -80,7 +139,7 @@ class DatabaseConfig(BaseModel):
     """
 
     url: str = Field(
-        default="postgresql+psycopg://mixd:mixd@localhost:5432/mixd",
+        default=LOCAL_DATABASE_URL,
         description="SQLAlchemy connection URL (postgresql+psycopg://).",
     )
 
@@ -1038,41 +1097,6 @@ def get_owner_database_url() -> str:
             "Unset MIGRATION_DATABASE_URL to work on the local database."
         )
     return owner_url
-
-
-# Hosts that mean "this developer's own machine". Everything else — Neon, Fly,
-# a teammate's box — is remote. Deliberately not a substring match: `.local`
-# mDNS names and container hostnames are other machines.
-_LOCAL_DB_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
-
-
-def database_host_and_mode(db_url: str) -> tuple[str, str]:
-    """Split a database URL into ``(host, "local"|"remote")``.
-
-    One definition of "local" for the ``whoami`` diagnostic and the
-    default-user guard, so what the CLI reports and what the session layer
-    enforces can never disagree.
-
-    **Unknown means remote.** A URL this cannot parse is not evidence of
-    safety, and the guard built on this is not on a hot path — failing closed
-    costs a false alarm, failing open costs production rows. ``MIXD_USER_ID``
-    is the documented way through either way.
-
-    Handles libpq's ``?host=`` form, where a leading ``/`` is a unix socket
-    directory (local) and anything else is a hostname — which is how
-    ``postgresql:///neondb?host=ep-x.neon.tech`` reaches production while
-    looking hostless.
-    """
-    parsed = urlparse(db_url.replace("+psycopg", ""))
-    host = parsed.hostname or ""
-    if not host:
-        raw = (parse_qs(parsed.query).get("host") or [""])[0]
-        if raw.startswith("/"):
-            return raw, "local"  # unix socket on this machine
-        host = raw
-    if not host:
-        return "unknown", "remote"
-    return host, "local" if host.lower() in _LOCAL_DB_HOSTS else "remote"
 
 
 def get_sync_database_url() -> str:

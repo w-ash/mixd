@@ -132,12 +132,54 @@ class TestGetOwnerDatabaseUrl:
             assert get_owner_database_url() == self.APP
 
 
+class TestRemoteDotenvUrlNeedsOptIn:
+    """A dotenv file alone never sends a command to a remote database."""
+
+    LOCAL = "postgresql+psycopg://mixd:mixd@localhost:5432/mixd"
+    REMOTE = "postgresql+psycopg://u:secret@ep-x.neon.tech/db"
+
+    def _resolve(self, root: Path, shell: dict[str, str], dotenv: str) -> str:
+        _ = (root / ".env.local").write_text(dotenv)
+        with patch.dict("os.environ", shell, clear=True):
+            _load_dotenv_stack(root)
+            return get_owner_database_url()
+
+    @pytest.mark.parametrize("shell", [{}, {"DATABASE_URL": ""}])
+    def test_uses_the_local_database_and_says_so(
+        self, shell: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        url = self._resolve(tmp_path, shell, f"DATABASE_URL={self.REMOTE}\n")
+        assert url == self.LOCAL
+        captured = capsys.readouterr()
+        assert "using the local database" in captured.err
+        assert "secret" not in captured.err
+        assert captured.out == ""
+
+    def test_the_shell_opts_in(self, tmp_path: Path):
+        shell = {"MIXD_USE_REMOTE_DB": "1"}
+        url = self._resolve(tmp_path, shell, f"DATABASE_URL={self.REMOTE}\n")
+        assert url == self.REMOTE
+
+    def test_a_dotenv_file_cannot_opt_in(self, tmp_path: Path):
+        dotenv = f"MIXD_USE_REMOTE_DB=1\nDATABASE_URL={self.REMOTE}\n"
+        assert self._resolve(tmp_path, {}, dotenv) == self.LOCAL
+
+    def test_a_remote_url_from_the_shell_needs_no_opt_in(self, tmp_path: Path):
+        # Fly's release command and CI set the URL this way.
+        shell = {"DATABASE_URL": "postgresql+psycopg://shell-host/db"}
+        url = self._resolve(tmp_path, shell, f"DATABASE_URL={self.REMOTE}\n")
+        assert url == shell["DATABASE_URL"]
+
+    def test_a_local_dotenv_url_is_kept(self, tmp_path: Path):
+        local = "postgresql+psycopg://me:me@localhost:5433/other"
+        assert self._resolve(tmp_path, {}, f"DATABASE_URL={local}\n") == local
+
+
 class TestFlatEnvPrecedence:
     """Flat keys resolve shell > .env.local > .env.
 
-    Worth pinning because .env.local points at production on a developer
-    machine: an export that loses to it silently redirects a command meant to
-    be local.
+    Worth pinning because .env.local can hold the production URL: an export that
+    loses to it silently redirects a command meant to be local.
     """
 
     DOTENV_URL = "postgresql+psycopg://dotenv-host/dotenv_db"

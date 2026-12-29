@@ -20,7 +20,7 @@ paths:
 
 ## Looking at the page
 - Use the Playwright tools: `browser_snapshot` for structure, a screenshot of one element for looks. Check 390, 820, and 1280 px, and dark first, because that is what most people see.
-- `pnpm --prefix web dev` is enough for layout. For real data start `pnpm dev` with the local `DATABASE_URL` on its line (`CLAUDE.md`), or it runs on production.
+- `pnpm --prefix web dev` is enough for layout. For real data start `pnpm dev`, which runs on the local database.
 - To see every state of a page (loading, empty, error, full), run the page audit in `web/e2e/README.md`.
 
 ## Tests

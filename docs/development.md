@@ -4,7 +4,7 @@
 
 ### Setup
 
-> ⚠️ `.env.local` carries the **production** DATABASE_URL and is auto-loaded by every command. Export the local URL (`postgresql+psycopg://mixd:mixd@localhost:5432/mixd`) before running any `mixd` command or script you mean to be local, and run `alembic upgrade head` against local Docker PG before smoke tests — it drifts behind on migrations. `mixd whoami` confirms the resolved target.
+> Every command uses the local database unless you opt in to a remote one ([Remote Mode](guides/cli.md#remote-mode)). Run `alembic upgrade head` before smoke tests, because the local database drifts behind on migrations. `mixd whoami` confirms the resolved target.
 ```bash
 git clone <repository-url> && cd mixd
 uv sync
