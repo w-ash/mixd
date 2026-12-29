@@ -55,7 +55,7 @@ describe("filtersToWorkflowDef", () => {
     expect(source).toMatchObject({
       id: "source",
       type: "source.preferred_tracks",
-      config: { state: "star", limit: 100 },
+      config: { states: ["star"], sort_by: "rated_at_desc", limit: 100 },
     });
     expect(limit).toMatchObject({
       id: "limit",
@@ -76,18 +76,33 @@ describe("filtersToWorkflowDef", () => {
     expect(tasksOf(wf).at(-1)?.config).not.toHaveProperty("connector");
   });
 
-  it("no preference → source.liked_tracks with connector filter", () => {
-    const wf = filtersToWorkflowDef(
-      { connector: "spotify" },
-      { name: "All Liked" },
-    );
+  it("starts from Yah and Star without a chosen rating", () => {
+    const wf = filtersToWorkflowDef({}, { name: "Good Ones" });
 
-    const source = tasksOf(wf)[0];
-    expect(source.type).toBe("source.liked_tracks");
-    expect(source.config).toMatchObject({ connector_filter: "spotify" });
+    expect(tasksOf(wf)[0]).toEqual({
+      id: "source",
+      type: "source.preferred_tracks",
+      config: {
+        states: ["yah", "star"],
+        sort_by: "rated_at_desc",
+        limit: 100,
+      },
+    });
   });
 
-  it("tag-only → liked_tracks + enricher.tags + filter.by_tag + limit + destination", () => {
+  it("limits after the tag filter, so no song with the tag is lost", () => {
+    const wf = filtersToWorkflowDef(
+      { preference: "star", tags: ["mood:chill"] },
+      { name: "Starred Chill" },
+    );
+
+    expect(tasksOf(wf)[0].config).not.toHaveProperty("limit");
+    expect(findTask(wf, "selector.limit_tracks").config).toMatchObject({
+      count: 100,
+    });
+  });
+
+  it("tag-only → preferred_tracks + enricher.tags + filter.by_tag + limit + destination", () => {
     const wf = filtersToWorkflowDef(
       { tags: ["mood:chill"], tagMode: "and" },
       { name: "Chill Mix" },
@@ -95,7 +110,7 @@ describe("filtersToWorkflowDef", () => {
 
     expect(tasksOf(wf)).toHaveLength(5);
     expect(tasksOf(wf).map((t) => t.type)).toEqual([
-      "source.liked_tracks",
+      "source.preferred_tracks",
       "enricher.tags",
       "filter.by_tag",
       "selector.limit_tracks",
@@ -180,15 +195,6 @@ describe("filtersToWorkflowDef", () => {
       findTask(wf, "destination.create_playlist").config?.description,
     ).toBe("My curated best");
   });
-
-  it("liked=true with no preference → source.liked_tracks (no special config)", () => {
-    const wf = filtersToWorkflowDef({ liked: true }, { name: "Liked Only" });
-    expect(tasksOf(wf)[0]).toEqual({
-      id: "source",
-      type: "source.liked_tracks",
-      config: {},
-    });
-  });
 });
 
 describe("summarizeFilters", () => {
@@ -201,16 +207,10 @@ describe("summarizeFilters", () => {
       preference: "star",
       tags: ["mood:chill", "energy:low"],
       tagMode: "and",
-      liked: true,
-      connector: "spotify",
     });
     expect(summary).toBe(
-      "Saved filter: preference=star, tags=mood:chill AND energy:low, liked, connector=spotify",
+      "Saved filter: preference=star, tags=mood:chill AND energy:low",
     );
-  });
-
-  it("names an explicit not-liked filter", () => {
-    expect(summarizeFilters({ liked: false })).toBe("Saved filter: not liked");
   });
 
   it("uses OR joiner for tagMode=or", () => {

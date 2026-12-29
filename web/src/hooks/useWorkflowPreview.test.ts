@@ -131,7 +131,7 @@ describe("useWorkflowPreview", () => {
     mockSSEWithEvents([
       sseFrame("node_status", {
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 2,
@@ -159,7 +159,7 @@ describe("useWorkflowPreview", () => {
         node_summaries: [
           {
             node_id: "src_1",
-            node_type: "source.liked_tracks",
+            node_type: "source.preferred_tracks",
             track_count: 1,
             sample_titles: ["Song A"],
           },
@@ -180,7 +180,7 @@ describe("useWorkflowPreview", () => {
       node_summaries: [
         {
           node_id: "src_1",
-          node_type: "source.liked_tracks",
+          node_type: "source.preferred_tracks",
           track_count: 1,
           sample_titles: ["Song A"],
         },
@@ -232,7 +232,7 @@ describe("useWorkflowPreview", () => {
     mockSSEWithEvents([
       sseFrame("node_status", {
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 1,

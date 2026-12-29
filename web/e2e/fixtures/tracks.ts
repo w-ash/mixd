@@ -18,12 +18,7 @@ import { type ApiMocks, json, type MockRequest, paged } from "./route-mock";
 type RowState = Partial<
   Pick<
     LibraryTrackSchema,
-    | "connector_names"
-    | "is_liked"
-    | "preference"
-    | "tags"
-    | "total_plays"
-    | "last_played"
+    "connector_names" | "preference" | "tags" | "total_plays" | "last_played"
   >
 >;
 
@@ -53,7 +48,6 @@ function row(
     duration_ms: seconds === null ? null : seconds * 1000,
     isrc: null,
     connector_names: ["spotify"],
-    is_liked: false,
     outside_library: false,
     preference: null,
     tags: [],
@@ -68,7 +62,6 @@ const SPOTIFY_LASTFM = ["spotify", "lastfm"];
 export const LIBRARY: LibraryTrackSchema[] = [
   row("Glass Harbour", "Mira Solene", "Tidal Rooms", 214, {
     connector_names: ["spotify", "lastfm", "apple", "musicbrainz"],
-    is_liked: true,
     preference: "star",
     tags: ["mood:hypnotic", "energy:low", "context:late night", "autumn"],
     total_plays: 143,
@@ -85,7 +78,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
     1127,
     {
       connector_names: SPOTIFY_LASTFM,
-      is_liked: true,
       preference: "yah",
       tags: ["mood:melancholy", "instrumental"],
       total_plays: 1204,
@@ -100,7 +92,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
   }),
   row("Night Bus to Anywhere", "Paper Lanterns", "Night Bus", 198, {
     connector_names: SPOTIFY_LASTFM,
-    is_liked: true,
     preference: "star",
     tags: ["energy:high"],
     total_plays: 88,
@@ -114,7 +105,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
   row("Untitled Demo 4", "Wren Okafor", null, null),
   row("Sodium Lights", "Velour Arcade", "Afterimage", 226, {
     connector_names: SPOTIFY_LASTFM,
-    is_liked: true,
     tags: ["energy:high", "context:driving"],
     total_plays: 61,
     last_played: daysAgo(4),
@@ -150,7 +140,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
   }),
   row("Vermilion", "Juno Castellane", "Vermilion", 201, {
     connector_names: ["spotify", "tidal"],
-    is_liked: true,
     preference: "yah",
     total_plays: 54,
     last_played: daysAgo(9),
@@ -161,7 +150,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
   }),
   row("Mothlight", ["Mira Solene", "Halden Fjord"], "Mothlight", 331, {
     connector_names: SPOTIFY_LASTFM,
-    is_liked: true,
     preference: "star",
     tags: ["mood:hypnotic", "context:late night"],
     total_plays: 96,
@@ -192,7 +180,6 @@ export const LIBRARY: LibraryTrackSchema[] = [
   }),
   row("Ivory Coastline", "Juno Castellane", "Vermilion", 222, {
     connector_names: ["spotify", "tidal"],
-    is_liked: true,
     total_plays: 33,
     last_played: daysAgo(14),
   }),
@@ -234,10 +221,6 @@ const FACETS: TrackFacetsSchema = {
       count((t) => t.preference === value),
     ]),
   ),
-  liked: {
-    true: count((t) => t.is_liked),
-    false: count((t) => !t.is_liked),
-  },
   connector: Object.fromEntries(
     ["spotify", "lastfm", "apple", "tidal"].map((name) => [
       name,
@@ -315,10 +298,6 @@ export function makeTrackDetail(
         connector_track_artists: artists,
       },
     ],
-    like_status: {
-      spotify: { is_liked: true, liked_at: daysAgo(400) },
-      lastfm: { is_liked: false, liked_at: null },
-    },
     play_summary: {
       total_plays: track.total_plays ?? 0,
       first_played: daysAgo(1200),

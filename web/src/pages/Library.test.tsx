@@ -24,7 +24,6 @@ function makeTracks(count: number) {
     duration_ms: 210000 + i * 1000,
     isrc: null,
     connector_names: ["spotify"],
-    is_liked: i % 2 === 0,
   }));
 }
 
@@ -334,7 +333,6 @@ describe("Library", () => {
         duration_ms: 195000, // 3:15
         isrc: null,
         connector_names: [],
-        is_liked: false,
       },
     ]);
 
@@ -345,29 +343,6 @@ describe("Library", () => {
     });
 
     expect(screen.getAllByText("3:15").length).toBeGreaterThan(0);
-  });
-
-  it("shows liked heart icon for liked tracks", async () => {
-    overrideTracks([
-      {
-        id: 1,
-        title: "Liked Track",
-        artists: [{ name: "A" }],
-        album: null,
-        duration_ms: null,
-        isrc: null,
-        connector_names: [],
-        is_liked: true,
-      },
-    ]);
-
-    renderWithProviders(<Library />);
-
-    await waitFor(() => {
-      expect(screen.getAllByText("Liked Track").length).toBeGreaterThan(0);
-    });
-
-    expect(screen.getAllByLabelText("Liked").length).toBeGreaterThan(0);
   });
 
   it("says how many more songs are not in the library, and opens that view", async () => {

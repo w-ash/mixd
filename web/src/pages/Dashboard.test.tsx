@@ -11,13 +11,11 @@ const mockStats = {
   total_tracks: 1234,
   total_plays: 56789,
   total_playlists: 12,
-  total_liked: 456,
   total_favorite_artists: 19,
   tracks_by_connector: { spotify: 1000, lastfm: 800 },
-  liked_by_connector: { spotify: 300, lastfm: 150 },
   plays_by_connector: { lastfm: 45000, spotify: 11789 },
   playlists_by_connector: { spotify: 3 },
-  preference_counts: { star: 42, yah: 88, hmm: 19, nah: 23 },
+  preference_counts: { star: 42, yah: 88, hmm: 17, skip: 31, nah: 23 },
 };
 
 const mockMatchingHealth: MatchMethodHealthSchema = {
@@ -150,12 +148,10 @@ describe("Dashboard", () => {
     });
 
     expect(screen.getByText("56,789")).toBeInTheDocument();
-    expect(screen.getByText("456")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
 
     expect(screen.getByText("Tracks across 2 services")).toBeInTheDocument();
     expect(screen.getByText("Total Plays")).toBeInTheDocument();
-    expect(screen.getByText("Liked Tracks")).toBeInTheDocument();
     expect(screen.getByText("Playlists \u00b7 3 linked")).toBeInTheDocument();
   });
 
@@ -174,6 +170,19 @@ describe("Dashboard", () => {
     expect(card).toHaveAttribute("href", "/artists?favorites=1");
   });
 
+  it("counts the songs of each rating, from best to worst", async () => {
+    server.use(
+      http.get("*/api/v1/stats/dashboard", () =>
+        HttpResponse.json(mockStats, { status: 200 }),
+      ),
+    );
+
+    renderWithProviders(<Dashboard />);
+
+    const card = (await screen.findByText("Rated Tracks")).closest("article");
+    expect(card).toHaveTextContent(/^201Rated Tracks4288173123$/);
+  });
+
   it("renders per-connector breakdowns", async () => {
     server.use(
       http.get("*/api/v1/stats/dashboard", () => {
@@ -190,10 +199,6 @@ describe("Dashboard", () => {
     // Per-connector breakdown counts (tracks_by_connector)
     expect(screen.getByText("1,000")).toBeInTheDocument();
     expect(screen.getByText("800")).toBeInTheDocument();
-
-    // Per-connector breakdown counts (liked_by_connector)
-    expect(screen.getByText("300")).toBeInTheDocument();
-    expect(screen.getByText("150")).toBeInTheDocument();
   });
 
   it("renders getting-started checklist when no tracks", async () => {
@@ -204,10 +209,8 @@ describe("Dashboard", () => {
             total_tracks: 0,
             total_plays: 0,
             total_playlists: 0,
-            total_liked: 0,
             total_favorite_artists: 0,
             tracks_by_connector: {},
-            liked_by_connector: {},
             plays_by_connector: {},
             playlists_by_connector: {},
             preference_counts: {},

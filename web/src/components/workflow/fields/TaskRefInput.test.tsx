@@ -12,7 +12,7 @@ const field: ConfigFieldSchema = {
 };
 
 const upstreams = [
-  { id: "src_1", label: "liked tracks" },
+  { id: "src_1", label: "preferred tracks" },
   { id: "src_2", label: "played tracks" },
 ];
 

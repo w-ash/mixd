@@ -1,17 +1,12 @@
 /**
  * Pure serializer: Library filter state → WorkflowDef.
  *
- * Powers the Quick Filter UI's "Save as Workflow" action. The produced DAG
- * mirrors the v0.7.5 templates in src/application/workflows/definitions/ so
- * a saved filter round-trips cleanly through the workflow editor.
+ * Powers the Library's "Save as Workflow" action. The tasks mirror the built-in
+ * definitions in src/application/workflows/definitions/, so a saved filter reads
+ * well in the workflow editor.
  *
- * Source-node selection (the tricky part):
- * - preference set                 → source.preferred_tracks(state=<pref>)
- * - liked=true                     → source.liked_tracks
- * - otherwise                      → source.liked_tracks (scope narrowing —
- *                                    the Library page itself shows all tracks,
- *                                    but the workflow DAG has no "all tracks"
- *                                    source node. Surfaced in the dialog.)
+ * A workflow starts from rated songs, because no source node gives the whole
+ * library. Without a chosen rating these are Yah and Star, and the dialog says so.
  */
 
 import type { WorkflowDefSchemaInput } from "#/api/generated/model/workflowDefSchemaInput";
@@ -27,10 +22,6 @@ export interface LibraryFilterState {
   tags?: string[];
   /** AND → match all tags, OR → match any. Defaults to AND. */
   tagMode?: TagMatchMode;
-  /** Whether to restrict to liked tracks. `null`/undefined means "don't constrain". */
-  liked?: boolean | null;
-  /** Optional connector scope (e.g., "spotify"). */
-  connector?: string | null;
   /** Maximum tracks to include in the resulting playlist. */
   limit?: number;
 }
@@ -46,14 +37,11 @@ export interface SerializerMeta {
 
 const DEFAULT_LIMIT = 100;
 
+/** The ratings of a song that the user wants to hear. */
+const WANTED: PreferenceState[] = ["yah", "star"];
+
 /**
  * Convert filter state + metadata into a WorkflowDef the API will accept.
- *
- * The source-node choice is deterministic:
- * - If `preference` is set, we can go straight to `source.preferred_tracks` and
- *   skip the enricher+filter.by_preference round-trip. Cheaper and clearer.
- * - If `liked` is true (or no preference is set), we fall back to
- *   `source.liked_tracks`.
  *
  * The slug is derived from the name — only lowercase alnum + underscores, so
  * it round-trips cleanly through JSON storage and URL paths.
@@ -66,26 +54,23 @@ export function filtersToWorkflowDef(
   const tasks: WorkflowTaskDefSchemaInput[] = [];
   const limit = state.limit ?? DEFAULT_LIMIT;
 
+  const tags = state.tags ?? [];
+
   // === Source ===
-  let lastTaskId: string;
-  if (state.preference) {
-    tasks.push({
-      id: "source",
-      type: "source.preferred_tracks",
-      config: { state: state.preference, limit },
-    });
-    lastTaskId = "source";
-  } else {
-    tasks.push({
-      id: "source",
-      type: "source.liked_tracks",
-      config: state.connector ? { connector_filter: state.connector } : {},
-    });
-    lastTaskId = "source";
-  }
+  let lastTaskId = "source";
+  tasks.push({
+    id: lastTaskId,
+    type: "source.preferred_tracks",
+    config: {
+      states: state.preference ? [state.preference] : WANTED,
+      sort_by: "rated_at_desc",
+      // A limit before the tag filter would lose songs that have the tag.
+      ...(tags.length === 0 && { limit }),
+    },
+  });
 
   // === Tag filter (requires enricher.tags upstream) ===
-  if (state.tags && state.tags.length > 0) {
+  if (tags.length > 0) {
     tasks.push({
       id: "enrich_tags",
       type: "enricher.tags",
@@ -96,19 +81,13 @@ export function filtersToWorkflowDef(
       id: "filter_tags",
       type: "filter.by_tag",
       config: {
-        tags: state.tags,
+        tags,
         match_mode: state.tagMode === "or" ? "any" : "all",
       },
       upstream: ["enrich_tags"],
     });
     lastTaskId = "filter_tags";
   }
-
-  // === Connector filter (only meaningful when preference was the source;
-  // liked-tracks path already carries connector_filter on the source config) ===
-  // Deliberately skipped: no filter.by_connector node exists. Would require a
-  // backend extension. Surfaced in the dialog note if state.connector is set
-  // alongside a preference.
 
   // === Selector: always cap at limit ===
   tasks.push({
@@ -151,9 +130,6 @@ export function summarizeFilters(
     const joiner = state.tagMode === "or" ? " OR " : " AND ";
     parts.push(`tags=${state.tags.join(joiner)}`);
   }
-  if (state.liked === true) parts.push("liked");
-  else if (state.liked === false) parts.push("not liked");
-  if (state.connector) parts.push(`connector=${state.connector}`);
 
   const base =
     parts.length > 0 ? `Saved filter: ${parts.join(", ")}` : "Saved filter";

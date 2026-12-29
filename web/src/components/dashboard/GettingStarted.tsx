@@ -86,7 +86,7 @@ export function GettingStarted({
           step={2}
           icon={<Upload className="size-4" />}
           title="Import your music"
-          description="Sync liked tracks and listening history."
+          description="Bring in your likes and listening history."
           to="/settings/sync"
           done={hasData}
         />

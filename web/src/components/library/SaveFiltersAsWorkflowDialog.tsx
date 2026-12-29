@@ -28,10 +28,9 @@ interface SaveFiltersAsWorkflowDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   filters: LibraryFilterState;
-  /** Whether the destination (saved) workflow will start from liked tracks
-   * instead of the user's full library — used to surface the implicit scope
-   * narrowing to the user before they commit. */
-  narrowsToLiked?: boolean;
+  /** The Library also has a search, a source or a play filter on, which a
+   * workflow can't express. */
+  isPartial?: boolean;
 }
 
 /**
@@ -50,7 +49,7 @@ export function SaveFiltersAsWorkflowDialog({
   open,
   onOpenChange,
   filters,
-  narrowsToLiked = false,
+  isPartial = false,
 }: SaveFiltersAsWorkflowDialogProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -144,8 +143,10 @@ export function SaveFiltersAsWorkflowDialog({
 
         <p className="text-xs text-text-muted">
           {filterSummary}.{" "}
-          {narrowsToLiked
-            ? "The saved workflow will start from your liked tracks. Edit in the workflow editor to broaden the source."
+          {isPartial &&
+            "Your search, source and play filters are not part of it. "}
+          {!filters.preference
+            ? "It starts from the songs you rated Yah or Star. You can choose other ratings in the workflow editor."
             : "Edit the graph in the workflow editor after saving to add a schedule, change the output destination, or adjust nodes."}
         </p>
 

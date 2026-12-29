@@ -28,7 +28,7 @@ const RESULT: GenerateWorkflowResult = {
     description: "Liked tracks you haven't played lately.",
     version: "1.0",
     tasks: [
-      { id: "src", type: "source.liked_tracks", config: {}, upstream: [] },
+      { id: "src", type: "source.preferred_tracks", config: {}, upstream: [] },
       {
         id: "dest",
         type: "destination.create_playlist",

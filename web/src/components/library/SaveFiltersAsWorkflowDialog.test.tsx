@@ -126,17 +126,19 @@ describe("SaveFiltersAsWorkflowDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it("surfaces the narrows-to-liked note when set", () => {
+  it("says where the workflow starts, and that the other filters stay behind", () => {
     renderWithProviders(
       <SaveFiltersAsWorkflowDialog
         open
         onOpenChange={vi.fn()}
         filters={{ tags: ["mood:chill"] }}
-        narrowsToLiked
+        isPartial
       />,
     );
     expect(
-      screen.getByText(/start from your liked tracks/),
+      screen.getByText(
+        /search, source and play filters are not part of it.*starts from the songs you rated Yah or Star/,
+      ),
     ).toBeInTheDocument();
   });
 

@@ -42,7 +42,12 @@ const GENERATE_CALL: ToolCall = {
       description: "",
       version: "1.0",
       tasks: [
-        { id: "src", type: "source.liked_tracks", config: {}, upstream: [] },
+        {
+          id: "src",
+          type: "source.preferred_tracks",
+          config: {},
+          upstream: [],
+        },
       ],
     },
     warnings: [],

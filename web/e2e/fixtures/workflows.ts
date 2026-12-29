@@ -46,7 +46,7 @@ export function runToCompletion(nodeIds: string[]): SSEFrame[] {
     ...nodeIds.map((nodeId, index) =>
       frame("node_status", {
         node_id: nodeId,
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: index + 1,
         total_nodes: nodeIds.length,
@@ -62,7 +62,7 @@ export function runToCompletion(nodeIds: string[]): SSEFrame[] {
 
 /** A six-step pipeline: one node of each kind that a linear workflow uses. */
 const TASKS: WorkflowTaskDefSchemaOutput[] = [
-  { id: "liked", type: "source.liked_tracks", config: {}, upstream: [] },
+  { id: "liked", type: "source.preferred_tracks", config: {}, upstream: [] },
   {
     id: "plays",
     type: "enricher.play_history",
@@ -201,7 +201,7 @@ const WORKFLOWS: WorkflowSummarySchema[] = [
     name: "New Draft",
     description: null,
     task_count: 1,
-    node_types: ["source.liked_tracks"],
+    node_types: ["source.preferred_tracks"],
     updated_at: daysAgo(200),
   }),
 ];
@@ -377,7 +377,7 @@ const VERSIONS: WorkflowVersionSchema[] = [2, 1].map((version) => ({
 }));
 
 const NODE_TYPES: NodeTypeInfoSchema[] = [
-  ["source.liked_tracks", "source", "Tracks you liked on a service"],
+  ["source.preferred_tracks", "source", "Tracks you liked on a service"],
   ["source.playlist", "source", "Every track in one playlist"],
   ["enricher.play_history", "enricher", "Add play counts and dates"],
   ["filter.by_play_history", "filter", "Keep tracks by plays or recency"],
@@ -481,7 +481,7 @@ const TEMPLATES: WorkflowTemplateSchema[] = [
     name: "Current Obsessions",
     description: "What you play most right now.",
     task_count: 4,
-    node_types: ["source.liked_tracks", "enricher.play_history"],
+    node_types: ["source.preferred_tracks", "enricher.play_history"],
   },
 ];
 

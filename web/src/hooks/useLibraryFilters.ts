@@ -51,7 +51,6 @@ export interface LibraryFilters {
   /** Applied search text — null until the input reaches two characters. */
   search: string | null;
   preference: PreferenceState | null;
-  liked: "true" | "false" | null;
   connector: string | null;
   tags: string[];
   tagMode: TagMatchMode;
@@ -102,7 +101,6 @@ export type SetLibraryFilters = (patch: LibraryFilterPatch) => void;
 export type LibraryQueryParams = Pick<
   ListTracksApiV1TracksGetParams,
   | "q"
-  | "liked"
   | "connector"
   | "preference"
   | "tag"
@@ -119,7 +117,6 @@ export type LibraryQueryParams = Pick<
 const PARAM = {
   search: SEARCH_PARAM,
   preference: "preference",
-  liked: "liked",
   connector: "connector",
   tags: "tag",
   tagMode: "tag_mode",
@@ -173,7 +170,6 @@ function toParamUpdates(
 function toQuery(filters: LibraryFilters): LibraryQueryParams {
   return {
     q: filters.search ?? undefined,
-    liked: filters.liked === null ? undefined : filters.liked === "true",
     connector: filters.connector ?? undefined,
     preference: filters.preference ?? undefined,
     tag: filters.tags.length > 0 ? filters.tags : undefined,
@@ -194,17 +190,12 @@ function asParam(value: number | null): string | null {
 
 /**
  * How many filter groups the workflow serializer can express. Save as
- * Workflow keys on this subset, so it is counted separately from the play
- * filters that have no workflow node yet. Tags count once however many are
+ * Workflow keys on this subset, so it is counted separately from the source
+ * and play filters, which have no workflow node yet. Tags count once however many are
  * applied — the number means "how many filter groups", not "how many values".
  */
 function countMappableFilters(filters: LibraryFilters): number {
-  return (
-    (filters.preference ? 1 : 0) +
-    (filters.liked ? 1 : 0) +
-    (filters.connector ? 1 : 0) +
-    (filters.tags.length > 0 ? 1 : 0)
-  );
+  return (filters.preference ? 1 : 0) + (filters.tags.length > 0 ? 1 : 0);
 }
 
 export interface UseLibraryFiltersOptions {
@@ -257,11 +248,9 @@ export function useLibraryFilters({
   const tags = useMemo(() => searchParams.getAll(PARAM.tags), [searchParams]);
 
   const filters = useMemo<LibraryFilters>(() => {
-    const liked = searchParams.get(PARAM.liked);
     return {
       search,
       preference: parsePreference(searchParams.get(PARAM.preference)),
-      liked: liked === "true" || liked === "false" ? liked : null,
       connector: searchParams.get(PARAM.connector),
       tags,
       tagMode: searchParams.get(PARAM.tagMode) === "or" ? "or" : "and",
@@ -295,6 +284,7 @@ export function useLibraryFilters({
   const mappableCount = countMappableFilters(filters);
   const activeCount =
     mappableCount +
+    (filters.connector ? 1 : 0) +
     countPlayFilters({
       minPlays: asParam(filters.minPlays),
       neverPlayed: filters.neverPlayed,

@@ -565,7 +565,6 @@ export const SCENARIOS: Scenario[] = [
       "GET /tracks/{track_id}": json(
         makeTrackDetail({
           ...OUTSIDE_LIBRARY[0],
-          like_status: {},
           play_summary: { total_plays: 0 },
           playlists: [],
         }),

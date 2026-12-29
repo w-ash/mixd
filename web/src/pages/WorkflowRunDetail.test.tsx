@@ -98,7 +98,7 @@ const mockRun = {
     tasks: [
       {
         id: "source",
-        type: "source.liked_tracks",
+        type: "source.preferred_tracks",
         config: {},
         upstream: [],
       },
@@ -120,7 +120,7 @@ const mockRun = {
     {
       id: 1,
       node_id: "source",
-      node_type: "source.liked_tracks",
+      node_type: "source.preferred_tracks",
       status: "completed",
       started_at: "2026-02-15T10:00:01Z",
       completed_at: "2026-02-15T10:00:30Z",

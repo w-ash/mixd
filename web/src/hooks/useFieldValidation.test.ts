@@ -75,7 +75,7 @@ const multiSelectField: ConfigFieldSchema = {
 };
 
 const upstreams = [
-  { id: "src_1", label: "liked tracks" },
+  { id: "src_1", label: "rated tracks" },
   { id: "src_2", label: "played tracks" },
 ];
 

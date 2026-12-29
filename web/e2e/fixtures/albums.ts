@@ -304,7 +304,6 @@ const TIDAL_ROOMS = makeAlbumDetail(
     }),
     libraryTrack([1, 5], "The Long Exhale"),
     albumTrack([1, 6], "Salt on the Stairs", "Mira Solene", 233, {
-      is_liked: true,
       tags: ["mood:hypnotic"],
       total_plays: 31,
       last_played: daysAgo(8),
@@ -324,7 +323,6 @@ const TIDAL_ROOMS = makeAlbumDetail(
       last_played: daysAgo(21),
     }),
     albumTrack([1, 11], "Morning, Finally", "Mira Solene", 401, {
-      is_liked: true,
       preference: "star",
       total_plays: 58,
       last_played: hoursAgo(50),

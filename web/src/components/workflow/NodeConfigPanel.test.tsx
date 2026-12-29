@@ -93,9 +93,9 @@ const NODE_TYPES: NodeTypeInfoSchema[] = [
     ],
   },
   {
-    type: "source.liked_tracks",
+    type: "source.preferred_tracks",
     category: "source",
-    description: "Fetch liked tracks",
+    description: "Fetch rated tracks",
     config_fields: [],
   },
   {
@@ -194,7 +194,7 @@ describe("NodeConfigPanel", () => {
     const user = userEvent.setup();
     useEditorStore.setState({
       selectedNodeId: "src_1",
-      nodes: [makeNode("src_1", "source.liked_tracks")],
+      nodes: [makeNode("src_1", "source.preferred_tracks")],
       edges: [],
     });
 
@@ -217,7 +217,7 @@ describe("NodeConfigPanel", () => {
           position: { x: 0, y: 0 },
           data: {
             taskId: "src_1",
-            nodeType: "source.liked_tracks",
+            nodeType: "source.preferred_tracks",
             config: {},
           },
         },
@@ -249,8 +249,8 @@ describe("NodeConfigPanel", () => {
       useEditorStore.setState({
         selectedNodeId: "filter_1",
         nodes: [
-          makeNode("src_1", "source.liked_tracks"),
-          makeNode("src_2", "source.liked_tracks"),
+          makeNode("src_1", "source.preferred_tracks"),
+          makeNode("src_2", "source.preferred_tracks"),
           makeNode("filter_1", "filter.by_tracks"),
         ],
         edges: [edge("src_1", "filter_1"), edge("src_2", "filter_1")],
@@ -270,8 +270,8 @@ describe("NodeConfigPanel", () => {
       useEditorStore.setState({
         selectedNodeId: "filter_1",
         nodes: [
-          makeNode("src_1", "source.liked_tracks"),
-          makeNode("src_2", "source.liked_tracks"),
+          makeNode("src_1", "source.preferred_tracks"),
+          makeNode("src_2", "source.preferred_tracks"),
           makeNode("filter_1", "filter.by_tracks"),
         ],
         edges: [edge("src_1", "filter_1")],

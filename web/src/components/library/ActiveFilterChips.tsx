@@ -48,16 +48,6 @@ export function ActiveFilterChips({
     );
   }
 
-  if (filters.liked) {
-    chips.push(
-      <DismissibleChip
-        key="liked"
-        label={filters.liked === "true" ? "Liked" : "Not liked"}
-        onRemove={() => setFilter("liked", null)}
-      />,
-    );
-  }
-
   if (filters.connector) {
     chips.push(
       <DismissibleChip

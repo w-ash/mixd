@@ -14,7 +14,6 @@ function makeFilters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
   return {
     search: null,
     preference: null,
-    liked: null,
     connector: null,
     tags: [],
     tagMode: "and",
@@ -114,19 +113,16 @@ describe("LibraryFilterPanel", () => {
     });
   });
 
-  it("shows the active liked and connector filters in their selects", () => {
+  it("shows the active connector filter in its select", () => {
     // Radix Select + jsdom don't cooperate (hasPointerCapture missing) so we
     // don't click-through the popover here; end-to-end behavior is covered by
     // Library.tsx's existing integration and the Select primitive's own tests.
     renderWithProviders(
       <LibraryFilterPanel
         {...baseProps()}
-        filters={makeFilters({ liked: "false", connector: "lastfm" })}
+        filters={makeFilters({ connector: "lastfm" })}
       />,
     );
-    expect(
-      screen.getByRole("combobox", { name: "Filter by liked status" }),
-    ).toHaveTextContent("Not liked");
     expect(
       screen.getByRole("combobox", { name: "Filter by connector" }),
     ).toHaveTextContent("Last.fm");

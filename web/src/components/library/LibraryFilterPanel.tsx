@@ -94,7 +94,7 @@ export function LibraryFilterPanel({
 
   // Helper: "(N)" suffix for a facet option, or empty string when no facet
   // data is loaded. Keeps call sites concise.
-  const count = (dim: "preference" | "liked" | "connector", key: string) =>
+  const count = (dim: keyof TrackFacetsSchema, key: string) =>
     facets ? ` (${facets[dim][key] ?? 0})` : "";
 
   const sections = (
@@ -216,29 +216,6 @@ export function LibraryFilterPanel({
 
       <FilterSection label="Source">
         <div className="flex flex-wrap items-center gap-3">
-          <Select
-            value={filters.liked ?? "all"}
-            onValueChange={(value) =>
-              setFilter(
-                "liked",
-                value === "all" ? null : (value as "true" | "false"),
-              )
-            }
-          >
-            <SelectTrigger aria-label="Filter by liked status" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tracks</SelectItem>
-              <SelectItem value="true">
-                Liked{count("liked", "true")}
-              </SelectItem>
-              <SelectItem value="false">
-                Not liked{count("liked", "false")}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
           <Select
             value={filters.connector ?? "all"}
             onValueChange={(value) =>

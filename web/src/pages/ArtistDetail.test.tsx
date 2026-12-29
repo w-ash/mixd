@@ -424,7 +424,6 @@ describe("ArtistDetail", () => {
         duration_ms: 386000,
         isrc: null,
         connector_names: ["spotify"],
-        is_liked: true,
       },
     ]);
 

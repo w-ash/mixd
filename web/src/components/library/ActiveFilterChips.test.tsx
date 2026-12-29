@@ -9,7 +9,6 @@ function makeFilters(overrides: Partial<LibraryFilters> = {}): LibraryFilters {
   return {
     search: null,
     preference: null,
-    liked: null,
     connector: null,
     tags: [],
     tagMode: "and",
@@ -41,7 +40,6 @@ describe("ActiveFilterChips", () => {
         filters={makeFilters({
           search: "radiohead",
           preference: "star",
-          liked: "true",
           connector: "spotify",
           tags: ["mood:chill"],
         })}
@@ -52,7 +50,6 @@ describe("ActiveFilterChips", () => {
 
     expect(screen.getByText(/Search: "radiohead"/)).toBeInTheDocument();
     expect(screen.getByText("Preference: Star")).toBeInTheDocument();
-    expect(screen.getByText("Liked")).toBeInTheDocument();
     expect(screen.getByText(/Source: Spotify/)).toBeInTheDocument();
     expect(screen.getByText("mood:chill")).toBeInTheDocument();
     expect(
@@ -116,17 +113,6 @@ describe("ActiveFilterChips", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(onClearAll).toHaveBeenCalledTimes(1);
-  });
-
-  it("treats liked='false' as an active filter labeled 'Not liked'", () => {
-    renderWithProviders(
-      <ActiveFilterChips
-        filters={makeFilters({ liked: "false" })}
-        setFilter={vi.fn()}
-        onClearAll={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Not liked")).toBeInTheDocument();
   });
 
   it("keeps a zero minimum-play filter visible", () => {
