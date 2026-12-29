@@ -6,6 +6,16 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.3.1] — 2026-12-28
+
+**On your own machine, mixd works on the local database unless you ask for another one.** Before, a remote database in `.env.local` counted for every command, so a test start could change the real library. On the website nothing changes.
+
+- **A remote database in `.env` or `.env.local` counts only with `MIXD_USE_REMOTE_DB=1`.** Without it, `mixd`, `alembic`, `pnpm dev` and the scripts use the local one and say so. An address that you give on the command line always counts.
+- **If you use the terminal with the hosted database:** add the shortcut from [the CLI guide](docs/guides/cli.md#remote-mode), or your syncs go to the local database. A local MCP server needs the variable too.
+- A diagnostic script no longer runs when it is only loaded.
+
+→ [details](docs/backlog/v0.13.x.md#v0133-now-playing)
+
 ## [0.13.3] — 2026-12-28
 
 **mixd shows the song that Spotify plays, on whichever device it plays, and you can pause, skip, tag and rate it there.** A bar at the bottom of every page follows the music within about ten seconds.

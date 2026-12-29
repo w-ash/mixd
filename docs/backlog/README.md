@@ -1,6 +1,6 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.13.3
+**Current Version**: 0.13.3.1
 
 **Next**: **[v0.13.4 — Manual Listens](v0.13.x.md#v0134-manual-listens)**. Log a record you played, in three clicks. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
@@ -8,6 +8,7 @@
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.13.3.1** (2026-12-28) — On a developer's machine, commands use the local database unless told otherwise. [changelog](../../CHANGELOG.md#01331--2026-12-28)
 - **v0.13.3** (2026-12-28) — A bar shows the song that Spotify plays on any of your devices; pause, skip, tag and rate it there. [changelog](../../CHANGELOG.md#0133--2026-12-28)
 - **v0.13.2** (2026-12-27) — A workflow can write its playlist to Apple Music, and Apple Music playlists come into mixd; Spotify playlists end in the right order, a run names the songs that didn't arrive, and an album that two services have is one. [changelog](../../CHANGELOG.md#0132--2026-12-27)
 - **v0.13.1.1** (2026-12-26) — The address of an account can be changed, with a code to the new one and the password; other devices sign in again. [changelog](../../CHANGELOG.md#01311--2026-12-26)
