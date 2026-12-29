@@ -72,8 +72,9 @@ class SyncRunRequest(BaseModel):
     mode: ImportMode | None = None
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
-    # Stop after so many items. An import of likes finishes its page.
-    limit: int | None = Field(default=None, ge=1)
+    # Stop after so many items. An import of likes finishes its page. An export of
+    # likes that sends 0 only takes likes back.
+    limit: int | None = Field(default=None, ge=0)
     # Start again instead of going on from the last run.
     force: bool = False
 

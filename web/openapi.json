@@ -8186,6 +8186,11 @@
           "action_value": {
             "type": "string",
             "title": "Action Value"
+          },
+          "only_songs_added_later": {
+            "type": "boolean",
+            "title": "Only Songs Added Later",
+            "default": false
           }
         },
         "type": "object",
@@ -12145,7 +12150,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1.0
+                "minimum": 0.0
               },
               {
                 "type": "null"
