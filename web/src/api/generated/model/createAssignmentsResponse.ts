@@ -10,8 +10,11 @@ import type { OperationStartedResponse } from './operationStartedResponse.ts';
 
 /**
  * The new rules, and the sync that applies them to the songs already there.
+ *
+ * ``operation`` is null when a sync of these rules is running already. The rules
+ * are saved, and the next run applies them.
  */
 export interface CreateAssignmentsResponse {
   assignments: AssignmentSchema[];
-  operation: OperationStartedResponse;
+  operation: OperationStartedResponse | null;
 }

@@ -27,6 +27,10 @@ class CreateAssignmentsRequest(BaseModel):
     connector_playlist_ids: list[UUID] = Field(min_length=1, max_length=200)
     action_type: AssignmentActionType
     action_value: str
+    # Leave the songs that are in the playlists now as they are, and give the
+    # rating or tag only to songs added later. Undo of a removed rule asks this,
+    # because the songs kept what the rule gave them.
+    only_songs_added_later: bool = False
 
     @model_validator(mode="after")
     def _normalize_action_value(self) -> Self:
@@ -58,7 +62,11 @@ class AssignmentListResponse(BaseModel):
 
 
 class CreateAssignmentsResponse(BaseModel):
-    """The new rules, and the sync that applies them to the songs already there."""
+    """The new rules, and the sync that applies them to the songs already there.
+
+    ``operation`` is null when a sync of these rules is running already. The rules
+    are saved, and the next run applies them.
+    """
 
     assignments: list[AssignmentSchema]
-    operation: OperationStartedResponse
+    operation: OperationStartedResponse | None
