@@ -17,6 +17,7 @@ export const SyncTargetSchemaId = {
   'lastfm:likes_export': 'lastfm:likes_export',
   'lastfm:plays': 'lastfm:plays',
   'spotify:likes': 'spotify:likes',
+  'spotify:likes_export': 'spotify:likes_export',
   'spotify:playlist_rules': 'spotify:playlist_rules',
   'spotify:plays': 'spotify:plays',
 } as const;

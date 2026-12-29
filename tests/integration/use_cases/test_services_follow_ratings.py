@@ -373,7 +373,7 @@ class TestALowerRatingByHandTakesTheLikeBack:
         failed = await _export(db_session)
 
         assert failed.failure_message == (
-            "1 likes could not be taken back (e.g. refused)"
+            "1 of 1 likes could not be taken back (e.g. refused)"
         )
         assert await _on_record(db_session) == {"Song"}
         assert await _to_take_back(db_session) == 1

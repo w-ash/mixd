@@ -221,10 +221,13 @@ class TestSyncTargetsList:
         assert {r["id"]: r["service"] for r in rows} == {
             "apple:likes": "apple",
             "apple:likes_export": "apple",
+            "apple:playlist_rules": "apple",
             "apple:plays": "apple",
             "lastfm:likes_export": "lastfm",
             "lastfm:plays": "lastfm",
             "spotify:likes": "spotify",
+            "spotify:likes_export": "spotify",
+            "spotify:playlist_rules": "spotify",
             "spotify:plays": "spotify",
         }
 
@@ -235,7 +238,9 @@ class TestSyncTargetsList:
             "lastfm": StoredToken(session_key="sk"),
             "apple": StoredToken(access_token="mut"),
             "spotify": StoredToken(
-                access_token="at", scope="user-library-read user-read-recently-played"
+                access_token="at",
+                scope="user-library-read user-library-modify user-read-recently-played"
+                " playlist-read-private playlist-read-collaborative",
             ),
         })
 
@@ -254,6 +259,29 @@ class TestSyncTargetsList:
         assert by_id["lastfm:plays"]["connection"] == "usable"
         assert by_id["apple:plays"]["connection"] == "not_connected"
         assert by_id["spotify:likes"]["connection"] == "not_connected"
+
+    async def test_a_spotify_sign_in_that_cant_change_likes_keeps_everything_else(
+        self, client: httpx2.AsyncClient, stub_tokens: _StubTokens
+    ) -> None:
+        """Every sign-in from before v0.13.4 is one."""
+        stub_tokens({
+            "spotify": StoredToken(
+                access_token="at",
+                scope="user-library-read user-read-recently-played"
+                " playlist-read-private playlist-read-collaborative",
+            )
+        })
+
+        rows = (await client.get("/api/v1/sync/targets")).json()["data"]
+
+        assert {
+            r["id"]: r["connection"] for r in rows if r["service"] == "spotify"
+        } == {
+            "spotify:likes": "usable",
+            "spotify:likes_export": "scope_missing",
+            "spotify:playlist_rules": "usable",
+            "spotify:plays": "usable",
+        }
 
     async def test_spotify_grant_without_the_play_scope_blocks_only_plays(
         self, client: httpx2.AsyncClient, stub_tokens: _StubTokens

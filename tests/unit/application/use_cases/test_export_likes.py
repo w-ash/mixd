@@ -335,7 +335,7 @@ async def test_an_outage_ends_the_removals_and_keeps_every_mark():
     assert len(writer.removals) == 1
     [call] = uow.get_like_repository().delete_track_likes_batch.await_args_list
     assert call.args[0] == []
-    assert result.failure_message == "50 likes could not be taken back (e.g. 503)"
+    assert result.failure_message == "50 of 50 likes could not be taken back (e.g. 503)"
 
 
 async def test_a_dead_sign_in_takes_nothing_back():

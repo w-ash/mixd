@@ -499,7 +499,8 @@ def _summary(
         )
     if tally.removal_errors:
         reasons.append(
-            f"{len(tally.removal_errors)} likes could not be taken back"
+            f"{len(tally.removal_errors)} of"
+            f" {tally.taken_back + len(tally.removal_errors)} likes could not be taken back"
             f" (e.g. {tally.removal_errors[0]})"
         )
     if reasons:
