@@ -36,7 +36,7 @@ describe("toasts.runCompleted — primaryCount key reconciliation", () => {
     ["sync:lastfm:plays", { track_plays: 7 }, "Imported 7 plays"],
     ["import_play_file", { track_plays: 3 }, "Imported 3 plays"],
     ["sync:spotify:likes", { imported: 5 }, "Imported 5 likes"],
-    ["sync:lastfm:likes_export", { exported: 2 }, "Exported 2 likes"],
+    ["sync:lastfm:likes_export", { exported: 2 }, "Sent 2 likes"],
   ] as const)(
     "%s reads its real metric key → %s",
     (operationType, counts, expectedTitle) => {

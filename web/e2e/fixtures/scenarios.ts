@@ -41,6 +41,7 @@ import {
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import {
+  noRules,
   PARTIAL_RUN_ID,
   queueStates,
   runningActivity,
@@ -211,10 +212,29 @@ const openImportRowMenu = async (page: Page, name: string | RegExp) => {
   await page.getByRole("button", { name }).first().click();
 };
 
-const removeAssignedTag = async (page: Page) => {
+const removeTagRule = async (page: Page) => {
   await openImportRowMenu(page, /^More actions/);
-  await page.getByRole("menuitem", { name: /^Remove tag/ }).click();
+  await page.getByRole("menuitem", { name: /^Remove rule/ }).click();
   await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+const pickRulePlaylists = async (page: Page) => {
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  // Asked only where several services have playlists.
+  await page.getByRole("menuitem", { name: "Spotify playlists" }).click();
+  await page.getByLabel("Select all visible playlists").click();
+  await page.getByRole("button", { name: /^Continue with/ }).waitFor();
+};
+
+const chooseRuleRating = async (page: Page) => {
+  await pickRulePlaylists(page);
+  await page.getByRole("button", { name: /^Continue with/ }).click();
+  await page.getByRole("button", { name: /^Star/ }).click();
+};
+
+const askBeforeExport = async (page: Page) => {
+  await page.getByRole("button", { name: "Update likes" }).first().click();
+  await page.getByLabel("How many to send now").waitFor();
 };
 
 const selectEveryImport = async (page: Page) => {
@@ -225,11 +245,11 @@ const selectEveryImport = async (page: Page) => {
 
 const openLostPlaylistMenu = async (page: Page) => {
   await openImportRowMenu(page, "More actions for Unavailable playlist");
-  await page.getByRole("menuitem", { name: /^Remove tag/ }).waitFor();
+  await page.getByRole("menuitem", { name: /^Remove rule/ }).waitFor();
 };
 
 const focusUndo = async (page: Page) => {
-  await removeAssignedTag(page);
+  await removeTagRule(page);
   // An open menu hides the dialog from `getByRole`.
   await page.getByRole("menu").waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
@@ -817,7 +837,7 @@ export const SCENARIOS: Scenario[] = [
     name: "playlists/undo-showing",
     path: "/playlists",
     mocks: taggedImport,
-    act: removeAssignedTag,
+    act: removeTagRule,
   },
   {
     name: "playlists/undo-focused",
@@ -982,6 +1002,25 @@ export const SCENARIOS: Scenario[] = [
   ),
   { name: "settings-assistant/full", path: "/settings/assistant" },
   { name: "settings-sync/full", path: "/settings/sync" },
+  { name: "settings-sync/no-rules", path: "/settings/sync", mocks: noRules },
+  {
+    name: "settings-sync/rule-playlists",
+    path: "/settings/sync",
+    act: pickRulePlaylists,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/rule-rating",
+    path: "/settings/sync",
+    act: chooseRuleRating,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-both",
+    path: "/settings/sync",
+    act: askBeforeExport,
+    region: dialog,
+  },
   ...eachState("settings-sync/queue-", queueStates, {
     path: "/settings/sync",
     region: exportCard,

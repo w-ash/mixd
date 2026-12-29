@@ -132,9 +132,9 @@ function runTitle(
   if (!spec) return failed ? "Operation failed" : "Operation complete";
   for (const key of spec.countKeys) {
     const v = counts[key];
-    if (typeof v === "number") return spec.title(v);
+    if (typeof v === "number") return spec.title(v, counts);
   }
-  return spec.title(0);
+  return spec.title(0, counts);
 }
 
 export const toasts = {

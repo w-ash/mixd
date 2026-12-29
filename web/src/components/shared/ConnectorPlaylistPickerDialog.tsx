@@ -9,6 +9,7 @@ import {
 import type {
   ConnectorMetadataSchema,
   ConnectorPlaylistBrowseSchema,
+  OperationStartedResponse,
 } from "#/api/generated/model";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -24,16 +25,16 @@ import { useSelectionSet } from "#/hooks/useSelectionSet";
 import { useTrackSearch } from "#/hooks/useTrackSearch";
 import { pluralize } from "#/lib/pluralize";
 
-import { type AssignMode, AssignPlaylistDialog } from "./AssignPlaylistDialog";
 import { ConnectorPlaylistImportRow } from "./ConnectorPlaylistImportRow";
 import { ConnectorPlaylistSelectRow } from "./ConnectorPlaylistSelectRow";
 import { EmptyState } from "./EmptyState";
+import { PlaylistRuleDialog } from "./PlaylistRuleDialog";
 import { QueryStates } from "./QueryStates";
 import { SearchInput } from "./SearchInput";
 
 /**
  * On-demand picker: opened contextually from action buttons (Playlists
- * page today, tag-mapping flows in v0.7.4). Not a persistent route.
+ * and Settings → Sync). Not a persistent route.
  *
  * Cache-first list + client-side filter (Spotify has no name search on
  * /me/playlists). "Refresh" forces a fetch + cache upsert. Selection spans
@@ -42,7 +43,7 @@ import { SearchInput } from "./SearchInput";
  * close and emits via onConfirm.
  *
  * A playlist that Mixd has not seen in the account can't be picked. Import mode
- * still lists it, so that the user can re-apply or remove its assignments.
+ * still lists it, so that the user can remove its rules.
  */
 
 const STATUS_FILTERS = [
@@ -86,12 +87,15 @@ interface ConnectorPlaylistPickerDialogProps {
    */
   onConfirm?: (playlists: PickedPlaylist[]) => void;
   /**
-   * `import` (default) — multi-select with an Import action + per-row tag/rate
-   * assignment menu, for the Playlists import flow. `select` — single-select,
+   * `import` (default) — multi-select with an Import action + per-row rule
+   * menu, for the Playlists import flow. `select` — single-select,
    * click-a-row-to-confirm, with the import-only chrome stripped, for the
    * link-to-existing-playlist flow (emits exactly one playlist via onConfirm).
+   * `rule` — multi-select, then one rule for all of them.
    */
-  mode?: "import" | "select";
+  mode?: "import" | "select" | "rule";
+  /** Gets the sync that applies the new rule, in `rule` mode. */
+  onRuleCreated?: (started: OperationStartedResponse) => void;
   /** List only the playlists that can take new songs. */
   onlyAddable?: boolean;
 }
@@ -116,17 +120,18 @@ export function ConnectorPlaylistPickerDialog({
   connector,
   onConfirm,
   mode = "import",
+  onRuleCreated,
   onlyAddable = false,
 }: ConnectorPlaylistPickerDialogProps) {
   const isSelect = mode === "select";
+  const isImport = mode === "import";
   const { search, setSearch, deferredSearch, isSearching } = useTrackSearch();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [attributeFilter, setAttributeFilter] =
     useState<AttributeFilter>("all");
-  const [assignDialog, setAssignDialog] = useState<{
-    mode: AssignMode;
-    playlist: ConnectorPlaylistBrowseSchema;
-  } | null>(null);
+  const [ruleFor, setRuleFor] = useState<
+    ConnectorPlaylistBrowseSchema[] | null
+  >(null);
 
   const connectorName = connector.name;
   const connectorLabel = connector.display_name;
@@ -157,10 +162,10 @@ export function ConnectorPlaylistPickerDialog({
     () =>
       listed
         .filter(
-          (p) => (p.accessible || !isSelect) && (p.can_add || !onlyAddable),
+          (p) => (p.accessible || isImport) && (p.can_add || !onlyAddable),
         )
         .map((p) => (p.accessible ? p : { ...p, name: NO_ACCESS_NAME })),
-    [listed, isSelect, onlyAddable],
+    [listed, isImport, onlyAddable],
   );
 
   const filtered = useMemo(() => {
@@ -194,10 +199,18 @@ export function ConnectorPlaylistPickerDialog({
 
   const confirmSelection = () => {
     if (selection.size === 0) return;
+    const picked = playlists.filter((p) =>
+      selection.isSelected(p.connector_playlist_identifier),
+    );
+    if (!isImport) {
+      setRuleFor(picked);
+      return;
+    }
     onConfirm?.(
-      playlists
-        .filter((p) => selection.isSelected(p.connector_playlist_identifier))
-        .map((p) => ({ id: p.connector_playlist_identifier, name: p.name })),
+      picked.map((p) => ({
+        id: p.connector_playlist_identifier,
+        name: p.name,
+      })),
     );
   };
 
@@ -219,9 +232,13 @@ export function ConnectorPlaylistPickerDialog({
           <div className="flex items-start justify-between gap-3">
             <div>
               <DialogTitle>
-                {isSelect
-                  ? `Pick a playlist on ${connectorLabel}`
-                  : `Import from ${connectorLabel}`}
+                {
+                  {
+                    import: `Import from ${connectorLabel}`,
+                    select: `Pick a playlist on ${connectorLabel}`,
+                    rule: `Choose playlists on ${connectorLabel}`,
+                  }[mode]
+                }
               </DialogTitle>
               <p className="mt-2 text-sm text-text-muted">
                 {response?.from_cache
@@ -259,22 +276,24 @@ export function ConnectorPlaylistPickerDialog({
             aria-label={`Search ${connectorLabel} playlists`}
           />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              label="Import status"
-              options={STATUS_FILTERS}
-              value={statusFilter}
-              onValueChange={setStatusFilter}
-              size="sm"
-            />
-            <SegmentedControl
-              label="Kind of playlist"
-              options={ATTRIBUTE_FILTERS}
-              value={attributeFilter}
-              onValueChange={setAttributeFilter}
-              size="sm"
-            />
-          </div>
+          {mode !== "rule" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                label="Import status"
+                options={STATUS_FILTERS}
+                value={statusFilter}
+                onValueChange={setStatusFilter}
+                size="sm"
+              />
+              <SegmentedControl
+                label="Kind of playlist"
+                options={ATTRIBUTE_FILTERS}
+                value={attributeFilter}
+                onValueChange={setAttributeFilter}
+                size="sm"
+              />
+            </div>
+          )}
         </div>
 
         <div className="max-h-[50vh] min-h-48 overflow-y-auto rounded-md border">
@@ -339,8 +358,10 @@ export function ConnectorPlaylistPickerDialog({
                     connectorName={connectorName}
                     selected={selection.isSelected(id)}
                     onSelectedChange={(next) => selection.toggle(id, next)}
-                    onAssign={(assignMode, playlist) =>
-                      setAssignDialog({ mode: assignMode, playlist })
+                    onAddRule={
+                      isImport
+                        ? (playlist) => setRuleFor([playlist])
+                        : undefined
                     }
                   />
                 );
@@ -355,20 +376,25 @@ export function ConnectorPlaylistPickerDialog({
           </Button>
           {!isSelect && (
             <Button disabled={selection.size === 0} onClick={confirmSelection}>
-              Import {pluralize(selection.size, "playlist")}
+              {isImport ? "Import" : "Continue with"}{" "}
+              {pluralize(selection.size, "playlist")}
             </Button>
           )}
         </DialogFooter>
       </ResponsiveDialog>
-      {assignDialog && (
-        <AssignPlaylistDialog
+      {ruleFor && (
+        <PlaylistRuleDialog
           open
           onOpenChange={(next) => {
-            if (!next) setAssignDialog(null);
+            if (!next) setRuleFor(null);
           }}
-          mode={assignDialog.mode}
           connector={connector}
-          playlist={assignDialog.playlist}
+          playlists={ruleFor}
+          onCreated={(started) => {
+            if (isImport) return;
+            handleOpenChange(false);
+            onRuleCreated?.(started);
+          }}
         />
       )}
     </>

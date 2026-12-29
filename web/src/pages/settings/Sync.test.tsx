@@ -294,7 +294,7 @@ describe("sync cards", () => {
   it("asks how many likes to send when the export does more than that", async () => {
     const started = renderSync(HEARTS_EXPORT);
     const card = await findCard("Likes to Apple Music");
-    const button = within(card).getByRole("button", { name: "Export" });
+    const button = within(card).getByRole("button", { name: "Update likes" });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
 
@@ -302,7 +302,7 @@ describe("sync cards", () => {
     expect(dialog).toHaveTextContent(
       "Apple Music also adds each song to your library.",
     );
-    expect(dialog).toHaveTextContent("11,570 likes wait");
+    expect(dialog).toHaveTextContent("11,570 likes to send");
     const field = within(dialog).getByLabelText("How many to send now");
     expect(field).toHaveValue(100);
     expect(started).toEqual([]);
@@ -342,14 +342,116 @@ describe("sync cards", () => {
 
     const card = await findCard("Likes to Apple Music");
     await within(card).findByText("No likes to send");
-    expect(within(card).getByRole("button", { name: "Export" })).toBeDisabled();
+    expect(
+      within(card).getByRole("button", { name: "Update likes" }),
+    ).toBeDisabled();
+  });
+
+  it("takes likes back when there is none to send", async () => {
+    const started = renderSync(HEARTS_EXPORT);
+    server.use(
+      http.get("*/api/v1/imports/checkpoints", () =>
+        HttpResponse.json([
+          {
+            target: "apple:likes_export",
+            has_previous_sync: true,
+            last_sync_timestamp: null,
+            unsent_count: 0,
+            to_take_back_count: 3,
+          },
+        ]),
+      ),
+    );
+    const card = await findCard("Likes to Apple Music");
+    expect(
+      await within(card).findByText("3 likes to take back"),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Update likes" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).queryByLabelText("How many to send now"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Take back 3 likes" }),
+    );
+
+    await waitFor(() =>
+      expect(started).toEqual([{ target: "apple:likes_export", body: {} }]),
+    );
+  });
+
+  it("says how many likes an export sends and how many it takes back", async () => {
+    renderSync(HEARTS_EXPORT);
+    server.use(
+      http.get("*/api/v1/imports/checkpoints", () =>
+        HttpResponse.json([
+          {
+            target: "apple:likes_export",
+            has_previous_sync: true,
+            last_sync_timestamp: null,
+            unsent_count: 312,
+            to_take_back_count: 4,
+          },
+        ]),
+      ),
+    );
+    const card = await findCard("Likes to Apple Music");
+    await within(card).findByText("312 likes to send, 4 to take back");
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Update likes" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("312 likes to send, 4 to take back");
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Send 100 likes, take back 4",
+      }),
+    ).toBeEnabled();
+  });
+
+  it("saves from which rating a service gets likes, for that service only", async () => {
+    const saved: unknown[] = [];
+    const likes_from: Record<string, string> = { lastfm: "star", apple: "yah" };
+    server.use(
+      http.get("*/api/v1/settings", () =>
+        HttpResponse.json({ theme_mode: "dark", likes_from }),
+      ),
+      http.patch("*/api/v1/settings", async ({ request }) => {
+        const body = (await request.json()) as { likes_from: object };
+        saved.push(body);
+        Object.assign(likes_from, body.likes_from);
+        return HttpResponse.json({ theme_mode: "dark", likes_from });
+      }),
+    );
+    renderSync(LIKES_EXPORT);
+    const card = await findCard("Likes to Last.fm");
+    expect(
+      await within(card).findByRole("radio", { name: "Star only" }),
+    ).toBeChecked();
+    expect(card).toHaveTextContent("Only your Stars get a like on Last.fm.");
+
+    await userEvent.click(
+      within(card).getByRole("radio", { name: "Yah and Star" }),
+    );
+
+    await waitFor(() =>
+      expect(saved).toEqual([{ likes_from: { lastfm: "yah" } }]),
+    );
+    expect(
+      within(card).getByRole("radio", { name: "Yah and Star" }),
+    ).toBeChecked();
+    expect(card).toHaveTextContent("rate Yah or Star get a like on Last.fm.");
   });
 
   it("offers no more likes than wait", async () => {
     renderSync(HEARTS_EXPORT);
     server.use(heartsWaiting(7));
     const card = await findCard("Likes to Apple Music");
-    const button = within(card).getByRole("button", { name: "Export" });
+    const button = within(card).getByRole("button", { name: "Update likes" });
     await waitFor(() => expect(button).toBeEnabled());
     await userEvent.click(button);
 
@@ -367,7 +469,9 @@ describe("sync cards", () => {
     const started = renderSync(LIKES_EXPORT);
     const card = await findCard("Likes to Last.fm");
 
-    await userEvent.click(within(card).getByRole("button", { name: "Export" }));
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Update likes" }),
+    );
 
     await waitFor(() =>
       expect(started).toEqual([{ target: "lastfm:likes_export", body: {} }]),
@@ -396,7 +500,7 @@ describe("sync cards", () => {
     expect(dialog).toHaveTextContent(
       "Apple Music also adds each song to your library.",
     );
-    expect(dialog).toHaveTextContent("11,570 likes wait");
+    expect(dialog).toHaveTextContent("11,570 likes to send");
     expect(saved).toEqual([]);
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Save schedule" }),
@@ -476,12 +580,16 @@ describe("sync cards", () => {
     renderSync({ ...LIKES_EXPORT, connection: "not_connected" });
 
     // The copy names the action that unblocks the card, and matches the verb on
-    // its own button — this card exports, it does not import.
+    // its own button — this card updates likes, it does not import.
     const card = await findCard("Likes to Last.fm");
     expect(
-      within(card).getByText("Connect Last.fm in Integrations to export."),
+      within(card).getByText(
+        "Connect Last.fm in Integrations to update likes.",
+      ),
     ).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Export" })).toBeDisabled();
+    expect(
+      within(card).getByRole("button", { name: "Update likes" }),
+    ).toBeDisabled();
   });
 
   it("toasts a foreground partial run as completed-with-issues, not success", async () => {

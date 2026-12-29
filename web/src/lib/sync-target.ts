@@ -17,11 +17,17 @@ export const SYNC_KIND_COPY: Record<
   likes: {
     action: "Import",
     describe: (service) =>
-      `Bring the songs you like on ${service} into your library.`,
+      `Bring the songs you like on ${service} into your library, rated Yah or better.`,
   },
   likes_export: {
-    action: "Export",
-    describe: (service) => `Like on ${service} what you like in mixd.`,
+    action: "Update likes",
+    describe: (service) =>
+      `Keep your likes on ${service} in step with your ratings.`,
+  },
+  playlist_rules: {
+    action: "Run now",
+    describe: (service) =>
+      `Rate and tag what you add to these playlists on ${service}.`,
   },
 };
 

@@ -1,5 +1,6 @@
 /** Connected services, and what the Settings pages show about them. */
 import type {
+  AssignmentSchema,
   CheckpointStatusSchema,
   ConnectorMetadataSchema,
   ImportQueueEntrySchema,
@@ -10,11 +11,13 @@ import type {
   PlayPollingResponse,
   SyncTargetListResponse,
 } from "../../src/api/generated/model";
+import type { AssignmentListResponse } from "../../src/api/generated/model/assignmentListResponse";
 import {
   makeConnectorMetadata,
   makeSyncTarget,
 } from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
+import { COVER } from "./playlists";
 import { type ApiMocks, json, pending, sse } from "./route-mock";
 import { WF_A } from "./workflows";
 
@@ -76,6 +79,18 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       kind: "likes",
     }),
     makeSyncTarget({
+      id: "spotify:playlist_rules",
+      label: "Spotify playlist rules",
+      service: "spotify",
+      kind: "playlist_rules",
+    }),
+    makeSyncTarget({
+      id: "apple:playlist_rules",
+      label: "Apple Music playlist rules",
+      service: "apple",
+      kind: "playlist_rules",
+    }),
+    makeSyncTarget({
       id: "spotify:plays",
       label: "Spotify plays",
       service: "spotify",
@@ -111,14 +126,75 @@ const CHECKPOINTS: CheckpointStatusSchema[] = [
     last_sync_timestamp: null,
     has_previous_sync: false,
     unsent_count: 312,
+    to_take_back_count: 4,
+  },
+  {
+    target: "spotify:playlist_rules",
+    last_sync_timestamp: hoursAgo(5),
+    has_previous_sync: true,
   },
   {
     target: "apple:likes_export",
     last_sync_timestamp: null,
     has_previous_sync: false,
     unsent_count: 4_190,
+    to_take_back_count: 12,
   },
 ];
+
+// ─── Playlist rules ──────────────────────────────────────────────────────────
+
+const RATED_PLAYLISTS = [
+  "The Best Ones",
+  "The Best Ones, 2025",
+  "The Best Ones, 2024",
+  "Songs I Would Save From a Fire, With an Unreasonably Long Name",
+  "Wedding Shortlist",
+  "Desert Island",
+  "Sunday Records",
+];
+
+const rule = (
+  n: number,
+  playlist_name: string,
+  overrides: Partial<AssignmentSchema> = {},
+): AssignmentSchema => ({
+  id: fixtureId("assignment", n),
+  connector_name: "spotify",
+  connector_playlist_id: fixtureId("playlist", n),
+  playlist_name,
+  image_url: n % 3 === 0 ? null : COVER,
+  action_type: "set_preference",
+  action_value: "star",
+  song_count: 12 * n + 3,
+  last_run_at: hoursAgo(5),
+  accessible: true,
+  ...overrides,
+});
+
+const RULES: AssignmentSchema[] = [
+  ...RATED_PLAYLISTS.map((name, i) => rule(i + 1, name)),
+  rule(8, "To Listen", {
+    action_value: "hmm",
+    last_run_at: null,
+    song_count: 0,
+  }),
+  rule(9, "Long Drives", {
+    action_type: "add_tag",
+    action_value: "context:driving",
+  }),
+  rule(10, "An Old Shared One", {
+    action_type: "add_tag",
+    action_value: "context:driving",
+    accessible: false,
+  }),
+];
+
+export const noRules: ApiMocks = {
+  "GET /playlist-assignments": json({
+    data: [],
+  } satisfies AssignmentListResponse),
+};
 
 // ─── Spotify export queue ────────────────────────────────────────────────────
 
@@ -295,6 +371,9 @@ export const serviceMocks: ApiMocks = {
   } satisfies PlayPollingResponse),
   "GET /imports/checkpoints": json(CHECKPOINTS),
   "GET /sync/targets": json(SYNC_TARGETS),
+  "GET /playlist-assignments": json({
+    data: RULES,
+  } satisfies AssignmentListResponse),
   // A running operation's stream stays open.
   "GET /operations/{operation_id}/progress": pending(),
   // The app-wide badge asks for `status=running`: no run is, so it stays hidden.

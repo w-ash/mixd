@@ -1,10 +1,4 @@
-import {
-  GitMerge,
-  Pencil,
-  Sparkles,
-  Tag as TagIcon,
-  Trash2,
-} from "lucide-react";
+import { GitMerge, Pencil, Tag as TagIcon, Trash2 } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useState } from "react";
 import type {
   HTTPValidationError,
@@ -18,7 +12,6 @@ import {
   useRenameTagApiV1TagsTagPatch,
 } from "#/api/generated/tags/tags";
 import { PageHeader } from "#/components/layout/PageHeader";
-import { BulkApplyAssignmentsDialog } from "#/components/shared/BulkApplyAssignmentsDialog";
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { EmptyState } from "#/components/shared/EmptyState";
 import { QueryStates } from "#/components/shared/QueryStates";
@@ -26,7 +19,6 @@ import { ResponsiveTable } from "#/components/shared/ResponsiveTable";
 import { SearchInput } from "#/components/shared/SearchInput";
 import { ListRowsSkeleton } from "#/components/shared/skeletons";
 import { TableCard } from "#/components/shared/TableCard";
-import { Button } from "#/components/ui/button";
 import { IconButton } from "#/components/ui/icon-button";
 import { Input } from "#/components/ui/input";
 import {
@@ -117,7 +109,6 @@ export function Tags() {
   const [search, setSearch] = useState("");
   const [activeDialog, setActiveDialog] = useState<ActiveDialog | null>(null);
   const [targetInput, setTargetInput] = useState("");
-  const [bulkApplyOpen, setBulkApplyOpen] = useState(false);
 
   const deferredSearch = useDeferredValue(search);
   const trimmedSearch = deferredSearch.trim();
@@ -258,21 +249,6 @@ export function Tags() {
       <PageHeader
         title="Tags"
         description="Maintain your tag taxonomy. Rename, merge, or delete tags across every track that carries them."
-        action={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setBulkApplyOpen(true)}
-          >
-            <Sparkles className="size-3.5" aria-hidden />
-            Apply all assignments
-          </Button>
-        }
-      />
-
-      <BulkApplyAssignmentsDialog
-        open={bulkApplyOpen}
-        onOpenChange={setBulkApplyOpen}
       />
 
       <div className="mb-6 max-w-sm">

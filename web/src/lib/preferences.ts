@@ -73,6 +73,6 @@ export function parsePreference(raw: string | null): PreferenceState | null {
   return PREFERENCES.find(({ value }) => value === raw)?.value ?? null;
 }
 
-export function preferenceName(state: PreferenceState): string {
+export function preferenceName(state: string): string {
   return PREFERENCES.find(({ value }) => value === state)?.name ?? state;
 }

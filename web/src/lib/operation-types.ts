@@ -36,7 +36,6 @@ export function isOperationGroup(
 export type RunOperationType =
   | "import_play_file"
   | "import_connector_playlists"
-  | "apply_assignments_bulk"
   | "sync_playlist_link"
   | "rebuild_play_history"
   | "artist_minting";
@@ -51,8 +50,25 @@ export interface OperationTypeSpec {
    * phrasing.
    */
   countKeys: readonly string[];
-  /** Terminal-toast title for the resolved count. */
-  title: (count: number) => string;
+  /** Terminal-toast title for the resolved count, and for the others if one
+   * number can't tell what the run did. */
+  title: (count: number, counts?: OperationCounts) => string;
+}
+
+export type OperationCounts = Record<string, unknown>;
+
+/** "Rated 12 songs, tagged 1 song", with only the parts that happened. */
+function summarize(
+  counts: OperationCounts,
+  parts: Record<string, (count: number) => string>,
+): string {
+  const done = Object.entries(parts).flatMap(([key, say]) => {
+    const count = counts[key];
+    return typeof count === "number" && count > 0 ? [say(count)] : [];
+  });
+  if (done.length === 0) return "Already up to date";
+  const text = done.join(", ");
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 const PLAY_COUNT_KEYS = ["track_plays", "connector_plays", "raw_plays"];
@@ -75,12 +91,6 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     countKeys: ["artists_created", "credits_linked", "tracks_processed"],
     title: (n) =>
       n > 0 ? `Minted ${pluralize(n, "artist")}` : "Minting complete",
-  },
-  apply_assignments_bulk: {
-    label: "Apply all assignments",
-    countKeys: ["updated", "assignments_processed"],
-    title: (n) =>
-      n > 0 ? `Applied ${pluralize(n, "assignment")}` : "Apply complete",
   },
   sync_playlist_link: {
     label: "Playlist sync",
@@ -117,9 +127,23 @@ const SYNC_KINDS: Record<
   },
   likes_export: {
     label: (service) => `Likes to ${service}`,
-    countKeys: ["exported", "already_liked", "candidates"],
-    title: (n) =>
-      n > 0 ? `Exported ${pluralize(n, "like")}` : "Already up to date",
+    countKeys: ["exported"],
+    title: (_, counts = {}) =>
+      summarize(counts, {
+        exported: (n) => `sent ${pluralize(n, "like")}`,
+        taken_back: (n) => `took back ${pluralize(n, "like")}`,
+      }),
+  },
+  playlist_rules: {
+    label: (service) => `${service} playlist rules`,
+    countKeys: ["preferences_applied"],
+    title: (_, counts = {}) =>
+      summarize(counts, {
+        preferences_applied: (n) => `rated ${pluralize(n, "song")}`,
+        tags_applied: (n) => `tagged ${pluralize(n, "song")}`,
+        preferences_cleared: (n) => `took back ${pluralize(n, "rating")}`,
+        tags_cleared: (n) => `took back ${pluralize(n, "tag")}`,
+      }),
   },
 };
 

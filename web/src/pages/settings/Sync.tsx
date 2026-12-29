@@ -2,10 +2,6 @@ import { AlertTriangle } from "lucide-react";
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
-  useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet,
-  useSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPut,
-} from "#/api/generated/connectors/connectors";
-import {
   useCancelSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueDelete,
   useGetCheckpointsApiV1ImportsCheckpointsGet,
   useGetSpotifyHistoryQueueApiV1ImportsSpotifyHistoryQueueGet,
@@ -13,7 +9,6 @@ import {
 } from "#/api/generated/imports/imports";
 import type {
   CheckpointStatusSchema,
-  ScheduleUpsertRequest,
   SyncKind,
   SyncTargetSchema,
 } from "#/api/generated/model";
@@ -23,332 +18,30 @@ import {
 } from "#/api/generated/sync/sync";
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
-import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
-import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { FileUpload } from "#/components/shared/FileUpload";
-import { OperationProgress } from "#/components/shared/OperationProgress";
 import { QueryStates } from "#/components/shared/QueryStates";
-import { ScheduleCard } from "#/components/shared/ScheduleCard";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { BlocksSkeleton } from "#/components/shared/skeletons";
-import { Button } from "#/components/ui/button";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
 import { useImportOperation } from "#/hooks/useImportOperation";
-import type { OperationProgress as OperationProgressState } from "#/hooks/useOperationProgress";
-import { useOperationProgress } from "#/hooks/useOperationProgress";
-import { useRunCompletedToast } from "#/hooks/useRunCompletedToast";
-import { useSyncScheduleController } from "#/hooks/useScheduleController";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { formatCount, formatDateTime } from "#/lib/format";
+import { formatCount } from "#/lib/format";
 import { isSettled } from "#/lib/import-queue";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
 import { pluralSuffix } from "#/lib/pluralize";
-import { describeMinutes } from "#/lib/schedule";
-import {
-  IMPORT_MODE_COPY,
-  SYNC_KIND_COPY,
-  syncTargetBlock,
-} from "#/lib/sync-target";
+import { IMPORT_MODE_COPY, SYNC_KIND_COPY } from "#/lib/sync-target";
 import { toasts } from "#/lib/toasts";
-import { cn } from "#/lib/utils";
 import {
   asksBeforeExport,
+  describeWaitingLikes,
   ExportLikesDialog,
-  LikesWaiting,
+  waitingLikes,
 } from "#/pages/settings/ExportLikesDialog";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
-
-// ─── Sync targets ───────────────────────────────────────────────
-
-/**
- * Automatic-sync control for a sync target. A file upload can't run unattended
- * and has none.
- *
- * Which control appears is the server's call, not a prop: a `self_managed`
- * target gets the read-only cadence plus toggle instead of the daily/weekly
- * picker. That is not cosmetic — there is one schedule row per (user, target),
- * and a self-managed target's interval is rewritten by the poller after every
- * poll, so saving it through the picker would overwrite the adaptive cadence
- * and switch the backoff off. The backend enforces the same rule by keeping it
- * out of the schedulable targets, which makes its upsert route 400.
- */
-function SyncScheduleField({
-  target,
-  waiting,
-}: {
-  target: SyncTargetSchema;
-  waiting: number;
-}) {
-  if (target.self_managed) {
-    // The play-polling endpoints are keyed by connector-registry service.
-    return <PlayPollingField service={target.service} />;
-  }
-  return <UserScheduleField target={target} waiting={waiting} />;
-}
-
-function UserScheduleField({
-  target,
-  waiting,
-}: {
-  target: SyncTargetSchema;
-  waiting: number;
-}) {
-  const controller = useSyncScheduleController(target.id);
-  // What the user asked for, until they confirm it.
-  const [asked, setAsked] = useState<{ save: () => void } | null>(null);
-  const guarded = asksBeforeExport(target)
-    ? {
-        ...controller,
-        onSave: (request: ScheduleUpsertRequest) =>
-          setAsked({ save: () => controller.onSave(request) }),
-        onToggle: (enabled: boolean) =>
-          enabled
-            ? setAsked({ save: () => controller.onToggle(true) })
-            : controller.onToggle(false),
-      }
-    : controller;
-  return (
-    <div className="mt-3 border-t border-border-muted pt-3">
-      <p className="mb-2 font-display text-xs text-text-muted">
-        Automatic sync
-      </p>
-      <ScheduleCard {...guarded} />
-      <ConfirmationDialog
-        open={asked !== null}
-        onOpenChange={(open) => !open && setAsked(null)}
-        title={`Schedule ${target.label}`}
-        description={target.note ?? undefined}
-        confirmLabel="Save schedule"
-        onConfirm={() => {
-          asked?.save();
-          setAsked(null);
-        }}
-      >
-        <p className="text-sm text-text">
-          <LikesWaiting count={waiting} /> The schedule sends all of them, over
-          several runs if there are many, and then each new one.
-        </p>
-      </ConfirmationDialog>
-    </div>
-  );
-}
-
-// ─── Operation Card ──────────────────────────────────────────────
-
-interface OperationCardProps {
-  connector: string;
-  title: string;
-  description: string;
-  checkpoint: CheckpointStatusSchema | undefined;
-  operationId: string | null;
-  runId: string | null;
-  operationType: string;
-  isPending: boolean;
-  onTrigger: () => void;
-  triggerLabel?: string;
-  /** Card-local reason the trigger can't fire (nothing selected, work already
-   * in flight). Connector readiness comes from the sync target instead. */
-  triggerDisabled?: boolean;
-  /** The sync behind the card. When set, the card gates its trigger on the
-   * target's readiness and shows an automatic-sync control; which one is the
-   * server's call — see `SyncScheduleField`. */
-  target?: SyncTargetSchema;
-  /** Extra card body rendered above the progress bar. */
-  children?: React.ReactNode;
-  /** Card body needing the live progress the card is already subscribed to —
-   * a second `useOperationProgress` on the same id opens a second stream. */
-  renderDetail?: (progress: OperationProgressState | null) => React.ReactNode;
-  /** Suppress the card's own bar when the detail renders one for the same work. */
-  hideProgressBar?: boolean;
-}
-
-function OperationCard({
-  connector,
-  title,
-  description,
-  checkpoint,
-  operationId,
-  runId,
-  operationType,
-  isPending,
-  onTrigger,
-  triggerLabel = "Import",
-  triggerDisabled,
-  target,
-  children,
-  renderDetail,
-  hideProgressBar = false,
-}: OperationCardProps) {
-  const { progress, isActive } = useOperationProgress(operationId);
-  const blocked = target ? syncTargetBlock(target, triggerLabel) : null;
-
-  useRunCompletedToast({ operationId, runId, progress, operationType });
-
-  return (
-    <div className="rounded-xl border border-border bg-surface-elevated shadow-elevated p-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <ConnectorIcon name={connector} />
-            <h3 className="font-display text-base font-semibold">{title}</h3>
-          </div>
-          <p className="mt-0.5 text-sm text-text-muted">{description}</p>
-        </div>
-        <Button
-          size="sm"
-          disabled={
-            isPending || isActive || triggerDisabled || blocked !== null
-          }
-          onClick={onTrigger}
-          className="self-start lg:self-auto"
-        >
-          {isPending ? "Starting..." : isActive ? "Running..." : triggerLabel}
-        </Button>
-      </div>
-
-      {blocked && (
-        <p className={cn("mt-2 text-xs", blocked.className)}>{blocked.text}</p>
-      )}
-
-      {children && <div className="mt-3">{children}</div>}
-
-      {renderDetail?.(progress)}
-
-      {progress && !hideProgressBar && (
-        <OperationProgress progress={progress} className="mt-3" />
-      )}
-
-      {target && (
-        <SyncScheduleField
-          target={target}
-          waiting={checkpoint?.unsent_count ?? 0}
-        />
-      )}
-
-      <PollStatusLine
-        service={getConnectorLabel(connector)}
-        checkpoint={checkpoint}
-      />
-
-      {/* Only work that keeps a resume position has a last sync to report —
-          "Never" on work that keeps none reads as a failed run. */}
-      {checkpoint && (
-        <p className="mt-3 text-right text-xs text-text-faint">
-          Last sync:{" "}
-          <span className="font-mono text-text-muted">
-            {formatDateTime(checkpoint.last_sync_timestamp)}
-          </span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * "Last checked" plus polling health, for channels that are polled.
- *
- * Distinct from "Last sync" below it: that is when the user last *listened*,
- * this is when mixd last *checked*. On an idle account the former ages forever
- * while the latter stays current, and only the second answers "is this working?"
- *
- * Renders nothing for checkpoints that aren't polled — most aren't, and showing
- * them an empty status would read as a fault.
- */
-function PollStatusLine({
-  service,
-  checkpoint,
-}: {
-  service: string;
-  checkpoint: CheckpointStatusSchema | undefined;
-}) {
-  if (!checkpoint?.last_polled_at && !checkpoint?.poll_health) return null;
-
-  return (
-    <div className="mt-3 space-y-1 text-right text-xs text-text-faint">
-      <p>
-        Last checked:{" "}
-        <span className="font-mono text-text-muted">
-          {formatDateTime(checkpoint.last_polled_at)}
-        </span>
-        {checkpoint.poll_health === "overdue" && (
-          <span className="ml-2 text-status-error">Overdue</span>
-        )}
-        {checkpoint.poll_health === "healthy" && (
-          <span className="ml-2 text-status-success">Up to date</span>
-        )}
-      </p>
-      {checkpoint.possible_gap && (
-        // A saturated window means plays may already be gone from the service,
-        // where nothing can recover them. The actionable remedy is a second
-        // observer, so the copy says that rather than colouring a dot.
-        <p className="flex items-center justify-end gap-1 text-status-warning">
-          <AlertTriangle className="h-3 w-3" aria-hidden />
-          <span>
-            You played more songs between two checks than {service} keeps, so
-            some may be missing. Connect Last.fm so nothing is missed.
-          </span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * Read-only cadence plus an on/off switch for a self-managed poll schedule.
- *
- * Deliberately not the shared `SchedulePicker` — see `SyncScheduleField`, which
- * decides from the server's `self_managed` flag which of the two a target gets.
- */
-function PlayPollingField({ service }: { service: string }) {
-  const { data, isLoading } =
-    useGetConnectorPlayPollingApiV1ConnectorsServicePlayPollingGet(service, {
-      query: { staleTime: STALE.SLOW, retry: false },
-    });
-  const state = data?.status === 200 ? data.data : null;
-
-  const toggle = useSetConnectorPlayPollingApiV1ConnectorsServicePlayPollingPut(
-    {
-      mutation: {
-        meta: { errorLabel: "Failed to update automatic sync" },
-      },
-    },
-  );
-
-  if (isLoading) return null;
-
-  const enabled = state?.enabled ?? false;
-  return (
-    <div className="mt-3 border-t border-border-muted pt-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="font-display text-xs text-text-muted">Automatic sync</p>
-          <p className="mt-0.5 text-xs text-text-faint">
-            {enabled && state?.interval_minutes
-              ? `Every ${describeMinutes(state.interval_minutes)}`
-              : "Off"}
-          </p>
-        </div>
-        {/* Enabled whenever the connector is usable — turning polling ON is the
-            whole point, and the switch must be able to create the schedule the
-            first time rather than waiting for a re-auth to do it. */}
-        <Switch
-          checked={enabled}
-          disabled={toggle.isPending}
-          onCheckedChange={(next) =>
-            toggle.mutate({ service, data: { enabled: next } })
-          }
-          aria-label="Automatic play polling"
-        />
-      </div>
-      {enabled && (
-        <p className="mt-1 text-xs text-text-faint">
-          Checks more often while you're listening, less often when you're not.
-        </p>
-      )}
-    </div>
-  );
-}
+import { LikesFromField } from "#/pages/settings/LikesFromField";
+import { OperationCard } from "#/pages/settings/OperationCard";
+import { PlaylistRulesSection } from "#/pages/settings/PlaylistRulesSection";
 
 // ─── Import Operations ──────────────────────────────────────────
 
@@ -368,7 +61,7 @@ function SyncTargetCard({
   );
   const [isAsking, setIsAsking] = useState(false);
   const copy = SYNC_KIND_COPY[target.kind];
-  const waiting = checkpoint?.unsent_count ?? 0;
+  const waiting = waitingLikes(checkpoint);
   const asks = asksBeforeExport(target);
   const start = (limit?: number) =>
     operation.trigger(
@@ -394,7 +87,7 @@ function SyncTargetCard({
       operationType={`sync:${target.id}`}
       isPending={operation.isPending}
       onTrigger={() => (asks ? setIsAsking(true) : start())}
-      triggerDisabled={asks && waiting === 0}
+      triggerDisabled={asks && waiting.toSend + waiting.toTakeBack === 0}
       triggerLabel={copy.action}
       target={target}
     >
@@ -419,11 +112,12 @@ function SyncTargetCard({
       {target.kind === "likes" && checkpoint && (
         <LikesProgress checkpoint={checkpoint} />
       )}
+      {target.kind === "likes_export" && (
+        <LikesFromField service={target.service} />
+      )}
       {checkpoint?.unsent_count != null && (
         <p className="mt-2 font-mono text-xs text-text-muted">
-          {checkpoint.unsent_count === 0
-            ? "No likes to send"
-            : `${formatCount(checkpoint.unsent_count)} like${pluralSuffix(checkpoint.unsent_count)} to send`}
+          {describeWaitingLikes(checkpoint)}
         </p>
       )}
       {target.kind === "likes" && checkpoint && (
@@ -448,7 +142,7 @@ function SyncTargetCard({
       {asks && (
         <ExportLikesDialog
           target={target}
-          waiting={waiting}
+          checkpoint={checkpoint}
           open={isAsking}
           onOpenChange={setIsAsking}
           onSend={start}
@@ -686,11 +380,25 @@ export function Sync() {
 
           <section className="space-y-3">
             <SectionHeader
-              title="Liked Tracks"
-              description="Songs you've liked — bring them in from one service, and like them on another."
+              title="Likes Become Ratings"
+              description="A new like on a service makes the song at least a Yah here. It never lowers a Star."
             />
             <SyncCards
-              kinds={["likes", "likes_export"]}
+              kinds={["likes"]}
+              targets={targets}
+              checkpoints={checkpoints}
+            />
+          </section>
+
+          <PlaylistRulesSection targets={targets} checkpoints={checkpoints} />
+
+          <section className="space-y-3">
+            <SectionHeader
+              title="Ratings Become Likes"
+              description="Choose from which rating mixd likes a song on each service. A new choice sends more or fewer likes, and takes none back."
+            />
+            <SyncCards
+              kinds={["likes_export"]}
               targets={targets}
               checkpoints={checkpoints}
             />
