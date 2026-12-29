@@ -18,22 +18,25 @@ from tests.fixtures.tenants import TEST_USER_ID
 _RULES = "/api/v1/playlist-assignments"
 
 
-async def _seen(user_id: str, name: str, connector: str = "spotify") -> str:
-    """A playlist that the user's account has shown them."""
+async def _seen(
+    user_id: str, name: str, connector: str = "spotify", *, listed: bool = False
+) -> str:
+    """A playlist that the user's account has shown them, alone or in its list."""
+    playlist = make_connector_playlist(
+        [],
+        id=uuid7(),
+        connector_name=connector,
+        connector_playlist_identifier=name,
+        name=name,
+        cover_url=f"https://img/{name}",
+    )
 
     async def save(uow: UnitOfWorkProtocol) -> UUID:
         async with uow:
-            stored = await uow.get_connector_playlist_repository().upsert_model(
-                make_connector_playlist(
-                    [],
-                    id=uuid7(),
-                    connector_name=connector,
-                    connector_playlist_identifier=name,
-                    name=name,
-                    cover_url=f"https://img/{name}",
-                ),
-                user_id=user_id,
-            )
+            repo = uow.get_connector_playlist_repository()
+            if listed:
+                await repo.replace_user_listing(connector, [playlist], user_id=user_id)
+            stored = await repo.upsert_model(playlist, user_id=user_id)
             await uow.commit()
             return stored.id
 
@@ -165,3 +168,41 @@ async def test_a_rule_can_be_removed_once(signed_in):
 
     assert (gone.status_code, again.status_code) == (204, 404)
     assert await _stored(signed_in) == []
+
+
+@pytest.mark.parametrize(
+    ("action_type", "value"), [("set_preference", "love"), ("add_tag", "bad/tag")]
+)
+async def test_a_value_that_is_no_rating_or_tag_is_refused(
+    signed_in, action_type: str, value: str
+):
+    playlist = await _seen(TEST_USER_ID, "a")
+
+    response = await signed_in.post(
+        _RULES, json=_body(playlist, value=value) | {"action_type": action_type}
+    )
+
+    assert response.status_code == 422
+    assert await _stored(signed_in) == []
+
+
+async def test_the_list_of_playlists_shows_the_rules_of_each(signed_in):
+    """A tag is stored in its one spelling. A removed rule is gone from the row."""
+
+    async def rows() -> set[tuple[str, str]]:
+        listed = await signed_in.get("/api/v1/connectors/spotify/playlists")
+        [row] = listed.json()["data"]
+        return {
+            (a["action_type"], a["action_value"]) for a in row["current_assignments"]
+        }
+
+    playlist = await _seen(TEST_USER_ID, "a", listed=True)
+    assert await rows() == set()
+    star = await signed_in.post(_RULES, json=_body(playlist))
+    tag = _body(playlist, value="Mood:Chill") | {"action_type": "add_tag"}
+    _ = await signed_in.post(_RULES, json=tag)
+    assert await rows() == {("set_preference", "star"), ("add_tag", "mood:chill")}
+
+    [rule] = star.json()["assignments"]
+    _ = await signed_in.delete(f"{_RULES}/{rule['id']}")
+    assert await rows() == {("add_tag", "mood:chill")}

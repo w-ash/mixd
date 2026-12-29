@@ -769,10 +769,6 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """Tell whether the cache holds a listing of the user's account."""
         ...
 
-    def has_seen(self, connector_playlist_id: UUID, *, user_id: str) -> Awaitable[bool]:
-        """Tell whether the user's own account has shown them this playlist."""
-        ...
-
 
 class ServiceConnectorProvider(Protocol):
     """Provider for accessing individual music service connectors.

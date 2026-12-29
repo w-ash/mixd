@@ -8,14 +8,23 @@ targeted find-by-identifier fetch every other caller uses.
 
 from datetime import UTC, datetime
 from unittest.mock import patch
-from uuid import uuid4, uuid7
+from uuid import UUID, uuid4, uuid7
 
 from attrs import evolve
 import pytest
 
 from src.domain.entities import ConnectorPlaylist, ConnectorPlaylistItem
+from src.domain.repositories.connector import ConnectorPlaylistRepositoryProtocol
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from tests.fixtures.tenants import PREDICATE, TEST_USER_ID, acting_as
+
+
+async def _sees(
+    repo: ConnectorPlaylistRepositoryProtocol, playlist_id: UUID, *, user_id: str
+) -> bool:
+    """Whether the user's own account has shown them the playlist."""
+    labels = await repo.get_labels([playlist_id], user_id=user_id)
+    return labels[playlist_id].name is not None
 
 
 def _cp(
@@ -260,9 +269,9 @@ async def test_reads_name_the_user_even_where_no_policy_applies(db_session):
     assert await repo.list_summaries_by_connector("spotify", **mine) == []
     assert await repo.find_by_identifiers("spotify", ["theirs"], **mine) == []
     assert not await repo.has_user_listing("spotify", **mine)
-    assert not await repo.has_seen(stored.id, **mine)
+    assert not await _sees(repo, stored.id, **mine)
     await repo.replace_user_listing("spotify", [], **mine)
-    assert await repo.has_seen(stored.id, user_id="someone-else")
+    assert await _sees(repo, stored.id, user_id="someone-else")
 
 
 class TestListSummariesByConnector:
@@ -467,8 +476,8 @@ async def test_forget_without_identifiers_withdraws_one_connector(db_session):
 
     await repo.forget("spotify", user_id=TEST_USER_ID)
 
-    assert not await repo.has_seen(spotify.id, user_id=TEST_USER_ID)
-    assert await repo.has_seen(lastfm.id, user_id=TEST_USER_ID)
+    assert not await _sees(repo, spotify.id, user_id=TEST_USER_ID)
+    assert await _sees(repo, lastfm.id, user_id=TEST_USER_ID)
 
 
 async def test_forget_withdraws_one_users_access(db_session):
@@ -480,10 +489,10 @@ async def test_forget_withdraws_one_users_access(db_session):
 
     await repo.forget("spotify", ["lost"], user_id=TEST_USER_ID)
 
-    assert await repo.has_seen(kept.id, user_id=TEST_USER_ID)
-    assert not await repo.has_seen(lost.id, user_id=TEST_USER_ID)
+    assert await _sees(repo, kept.id, user_id=TEST_USER_ID)
+    assert not await _sees(repo, lost.id, user_id=TEST_USER_ID)
     async with acting_as(db_session, "bob"):
-        assert await repo.has_seen(lost.id, user_id="bob")
+        assert await _sees(repo, lost.id, user_id="bob")
 
 
 async def test_get_identifiers_answers_for_one_connector(db_session):

@@ -414,7 +414,10 @@ async def test_confirming_run_workflow_streams_operation_started(
     # Stub the interface launcher the mapping delegates to (no DB / no bg task).
     calls: list[tuple[object, str]] = []
 
-    async def _fake_launch(wf_id: object, user_id: str) -> WorkflowRunStartedResponse:
+    async def _fake_launch(
+        wf_id: object, user_id: str, *, definition_version: int
+    ) -> WorkflowRunStartedResponse:
+        assert definition_version == 1
         calls.append((wf_id, user_id))
         return WorkflowRunStartedResponse(operation_id="op-abc", run_id=run_id)
 

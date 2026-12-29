@@ -643,7 +643,6 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ConnectorPlaylistRepositoryProtocol`."""
     repo = protocol_mock(ConnectorPlaylistRepositoryProtocol)
     repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp, **_: cp)
-    repo.has_seen.return_value = overrides.pop("has_seen", True)
     repo.entries_written.return_value = overrides.pop("entries_written", None)
     repo.has_stored_songs.return_value = overrides.pop("has_stored_songs", False)
     repo.has_user_listing.return_value = overrides.pop("has_user_listing", False)

@@ -4,10 +4,11 @@ A rule handles each song once, when the song appears in the playlist. What the u
 changes afterwards stays, also a tag that they took off. A song that left its
 playlists loses what the rules gave it, unless another rule still gives it.
 
-A playlist that gives no answer, or not all of its songs, changes nothing.
+A playlist that gives no answer, or not all of its songs, changes nothing. A song
+that can still be in the playlist, because an entry doesn't say what it is, stays.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence, Set as AbstractSet
 from datetime import UTC, datetime
 from operator import itemgetter
 from uuid import UUID
@@ -33,6 +34,7 @@ from src.domain.entities.operations import (
     OperationResult,
     SummaryMetricCollection,
 )
+from src.domain.entities.playlist import ConnectorPlaylist
 from src.domain.entities.playlist_assignment import (
     DatedRating,
     PlaylistAssignment,
@@ -122,8 +124,8 @@ class _Playlist:
 
     id: UUID
     identifier: ConnectorPlaylistIdentifier
-    # A rule found songs in it before.
-    had_songs: bool
+    # The songs that its rules have handled and last found in it.
+    handled: AbstractSet[UUID]
 
 
 def _added_at(raw: str | None) -> datetime | None:
@@ -218,6 +220,32 @@ def _new_rating(
     return _strongest(ratings)
 
 
+async def _still_there(
+    missing: AbstractSet[UUID],
+    playlist: ConnectorPlaylist,
+    matched: AbstractSet[str],
+    uow: UnitOfWorkProtocol,
+) -> list[UUID]:
+    """The handled songs that no entry matches, but that can be in the playlist.
+
+    A service can show a song that has left its catalog under another id, with only
+    its name. An entry without a name can be any song, so then none of them is gone.
+    """
+    unmatched = [
+        item
+        for item in playlist.items
+        if item.connector_track_identifier not in matched
+    ]
+    unreadable = playlist.entry_count > len(playlist.items)
+    if not missing or not (unmatched or unreadable):
+        return []
+    if unreadable or any(item.title is None for item in unmatched):
+        return list(missing)
+    names = {(item.title or "").strip().casefold() for item in unmatched}
+    songs = await uow.get_track_repository().find_tracks_by_ids(list(missing))
+    return [i for i, song in songs.items() if song.title.strip().casefold() in names]
+
+
 @define(slots=True)
 class ApplyPlaylistAssignmentsUseCase:
     """Reads the service's playlists that have a rule, then stores what they change.
@@ -289,7 +317,11 @@ class ApplyPlaylistAssignmentsUseCase:
         members = await rule_repo.get_members_for_assignments(
             [rule.id for rule in rules], user_id=command.user_id
         )
-        with_songs = {r.connector_playlist_id for r in rules if members.get(r.id)}
+        handled: dict[UUID, set[UUID]] = {}
+        for rule in rules:
+            handled.setdefault(rule.connector_playlist_id, set()).update(
+                m.track_id for m in members.get(rule.id, ())
+            )
         found = await uow.get_connector_playlist_repository().get_identifiers(
             command.service, list({rule.connector_playlist_id for rule in rules})
         )
@@ -297,7 +329,7 @@ class ApplyPlaylistAssignmentsUseCase:
             _Playlist(
                 playlist_id,
                 ConnectorPlaylistIdentifier(identifier),
-                had_songs=playlist_id in with_songs,
+                handled=handled[playlist_id],
             )
             for playlist_id, identifier in sorted(found.items(), key=itemgetter(1))
         ]
@@ -321,7 +353,7 @@ class ApplyPlaylistAssignmentsUseCase:
             service, listed.identifier, uow, user_id=user_id
         )
         if not playlist.tracks_known:
-            if playlist.maybe_empty and not listed.had_songs:
+            if playlist.maybe_empty and not listed.handled:
                 return {}
             label = default_connector_catalog().describe(service).display_name
             raise PlaylistTracksUnavailableError(label, playlist.name)
@@ -338,6 +370,9 @@ class ApplyPlaylistAssignmentsUseCase:
             dates = (songs.get(track.id), _added_at(item.added_at))
             # A song that is there twice was last added at the later date.
             songs[track.id] = max((d for d in dates if d is not None), default=None)
+        missing = listed.handled - songs.keys()
+        for track_id in await _still_there(missing, playlist, tracks.keys(), uow):
+            songs[track_id] = None
         return songs
 
     async def _apply(

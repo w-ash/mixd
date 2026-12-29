@@ -221,10 +221,12 @@ class TestSyncTargetsList:
         assert {r["id"]: r["service"] for r in rows} == {
             "apple:likes": "apple",
             "apple:likes_export": "apple",
+            "apple:playlist_rules": "apple",
             "apple:plays": "apple",
             "lastfm:likes_export": "lastfm",
             "lastfm:plays": "lastfm",
             "spotify:likes": "spotify",
+            "spotify:playlist_rules": "spotify",
             "spotify:plays": "spotify",
         }
 
@@ -235,7 +237,9 @@ class TestSyncTargetsList:
             "lastfm": StoredToken(session_key="sk"),
             "apple": StoredToken(access_token="mut"),
             "spotify": StoredToken(
-                access_token="at", scope="user-library-read user-read-recently-played"
+                access_token="at",
+                scope="user-library-read user-read-recently-played"
+                " playlist-read-private playlist-read-collaborative",
             ),
         })
 

@@ -270,17 +270,6 @@ class ConnectorPlaylistRepository(
         )
         return bool(await self.session.scalar(stmt))
 
-    @db_operation("has_seen")
-    async def has_seen(self, connector_playlist_id: UUID, *, user_id: str) -> bool:
-        """Tell whether the user's own account has shown them this playlist."""
-        stmt = select(
-            exists().where(
-                DBUserConnectorPlaylist.user_id == user_id,
-                DBUserConnectorPlaylist.connector_playlist_id == connector_playlist_id,
-            )
-        )
-        return bool(await self.session.scalar(stmt))
-
     @db_operation("record_write")
     async def record_write(
         self,

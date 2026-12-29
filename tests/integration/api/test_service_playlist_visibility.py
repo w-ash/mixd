@@ -5,11 +5,15 @@ hide a row of it. Alice's account lists a private playlist; Bob's does not.
 """
 
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 
 from src.application.chat.dispatchers.playlists import handle_query_playlists
 from src.application.chat.protocols import ToolContext
+from src.application.use_cases.apply_playlist_assignments import (
+    run_apply_playlist_assignments,
+)
 from src.application.use_cases.import_connector_playlist_as_canonical import (
     run_import_connector_playlists_as_canonical,
 )
@@ -21,6 +25,7 @@ from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import PlaylistAccessRefusedError
 from src.infrastructure.connectors.spotify.connector import SpotifyConnector
 from tests.fixtures import make_connector_playlist
+from tests.fixtures.db_seeds import commit_playlist_rule
 from tests.integration.api.conftest import client_for
 
 ALICE = "alice"
@@ -119,12 +124,12 @@ class TestAnotherUsersPlaylistStaysHidden:
         assert [f.connector_playlist_identifier for f in result.failed] == [SECRET]
 
     async def test_from_an_assignment(self, secret_db_id: str) -> None:
-        """An assignment would tag Bob's tracks that are in Alice's playlist."""
+        """A rule would tag Bob's tracks that are in Alice's playlist."""
         async with client_for(BOB) as client:
             response = await client.post(
                 "/api/v1/playlist-assignments",
                 json={
-                    "connector_playlist_id": secret_db_id,
+                    "connector_playlist_ids": [secret_db_id],
                     "action_type": "add_tag",
                     "action_value": "mood:chill",
                 },
@@ -200,16 +205,8 @@ async def test_a_lost_playlist_with_an_assignment_is_marked_and_can_be_cleared(
     rows = (await _pick(spotify, BOB, *both))["data"]
     assert [row["accessible"] for row in rows] == [True, True]
     [secret] = [r for r in rows if r["connector_playlist_identifier"] == SECRET]
-    async with client_for(BOB) as client:
-        created = await client.post(
-            "/api/v1/playlist-assignments",
-            json={
-                "connector_playlist_id": secret["connector_playlist_db_id"],
-                "action_type": "add_tag",
-                "action_value": "mood:chill",
-            },
-        )
-    assert created.status_code == 201, created.text
+    playlist_id = UUID(secret["connector_playlist_db_id"])
+    _ = await commit_playlist_rule(BOB, playlist_id, "add_tag", "mood:chill")
 
     rows = (await _pick(spotify, BOB, _SHARED_PLAYLIST, refresh=True))["data"]
 
@@ -235,16 +232,10 @@ async def test_two_users_can_make_the_same_assignment_on_one_playlist(
     processed = []
     for user_id in (ALICE, BOB):
         [row] = (await _pick(spotify, user_id, _SHARED_PLAYLIST))["data"]
-        async with client_for(user_id) as client:
-            response = await client.post(
-                "/api/v1/playlist-assignments",
-                json={
-                    "connector_playlist_id": row["connector_playlist_db_id"],
-                    "action_type": "add_tag",
-                    "action_value": "mood:chill",
-                },
-            )
-        processed.append(response.json()["result"]["assignments_processed"])
+        playlist_id = UUID(row["connector_playlist_db_id"])
+        _ = await commit_playlist_rule(user_id, playlist_id, "add_tag", "mood:chill")
+        result = await run_apply_playlist_assignments(user_id, "spotify")
+        processed.append(result.assignments_processed)
 
     assert processed == [1, 1]
     for user_id in (ALICE, BOB):

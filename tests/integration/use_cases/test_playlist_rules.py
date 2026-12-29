@@ -9,12 +9,14 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from attrs import evolve
 import pytest
 
 from src.application.runner import execute_use_case
 from src.application.use_cases.apply_playlist_assignments import (
     run_apply_playlist_assignments,
 )
+from src.domain.entities.playlist import ConnectorPlaylistItem
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.entities.preference import PreferenceState, TrackPreference
 from src.domain.exceptions import ServiceUnavailableError
@@ -341,6 +343,44 @@ async def test_a_playlist_without_an_answer_changes_nothing(monkeypatch):
     assert result.assignments_processed == 2
     for song in "ABC":
         assert (await _rating(song), await _tags(song)) == (STAR, ["mood:late"])
+
+
+class _LeavesTheCatalog(FakePlaylistService):
+    """Shows a song that it no longer has under another id, with only its name."""
+
+    def _item(self, song_id: str, position: int) -> ConnectorPlaylistItem:
+        shown = super()._item(song_id.removeprefix("i."), position)
+        if not song_id.startswith("i."):
+            return shown
+        name = {"track_name": shown.extras["track_name"]}
+        return evolve(shown, connector_track_identifier=song_id, extras=name)
+
+
+@pytest.mark.parametrize(
+    ("entries", "kept"),
+    [
+        # "A" is there by its name, and "B" is not.
+        (["i.A", "C"], {"A", "C"}),
+        # The first entry doesn't say what it is, so both can be there.
+        (["?", "C"], {"A", "B", "C"}),
+    ],
+)
+async def test_a_song_that_can_still_be_there_loses_nothing(
+    monkeypatch, entries: list[str], kept: set[str]
+):
+    service = _LeavesTheCatalog(RemotePlaylists({"p1": ["A", "B", "C"]}))
+    registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
+    monkeypatch.setattr(discovery, "_connectors_cache", registry)
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _run()
+
+    service.remote.songs["p1"] = entries
+    _ = await _run()
+
+    assert {song for song in "ABC" if await _rating(song) == STAR} == kept
+    # It is handled only once, also when the service shows it again.
+    service.remote.songs["p1"] = ["A", "C"]
+    assert (await _run()).preferences_applied == 0
 
 
 async def test_songs_that_a_service_shows_late_are_not_gone(new_fm):
