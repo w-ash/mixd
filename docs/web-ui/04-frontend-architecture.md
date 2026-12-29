@@ -229,7 +229,7 @@ web/
 │   │   │   └── ArtistTracksSection.tsx  The artist's tracks in the Library's table
 │   │   ├── library/
 │   │   │   ├── TrackTable.tsx       Track rows for the Library, artist and album pages; `places` numbers an album's
-│   │   │   └── TrackSelectionBar.tsx  Bulk tags, preference and add-to-playlist for a selection (v0.12.2)
+│   │   │   └── TrackSelectionBar.tsx  Bulk tags, rating and add-to-playlist for a selection (v0.12.2)
 │   │   └── workflow/                Workflow DAG components (v0.4.0+, used in 3 contexts below)
 │   │       ├── nodes/              Custom React Flow node components per category
 │   │       │   ├── SourceNode.tsx

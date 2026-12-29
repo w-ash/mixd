@@ -18,7 +18,7 @@ import {
 } from "../../src/test/factories";
 import { daysAgo, fixtureId, hoursAgo } from "./atoms";
 import { COVER } from "./playlists";
-import { type ApiMocks, json, pending, sse } from "./route-mock";
+import { type ApiMocks, errorRes, json, pending, sse } from "./route-mock";
 import { WF_A } from "./workflows";
 
 const CONNECTORS: ConnectorMetadataSchema[] = [
@@ -189,6 +189,15 @@ const RULES: AssignmentSchema[] = [
     accessible: false,
   }),
 ];
+
+/** The export of likes can't say what waits, because the counts don't load. */
+export const noCounts: ApiMocks = {
+  "GET /imports/checkpoints": errorRes(
+    400,
+    "BAD_REQUEST",
+    "The request failed",
+  ),
+};
 
 export const noRules: ApiMocks = {
   "GET /playlist-assignments": json({

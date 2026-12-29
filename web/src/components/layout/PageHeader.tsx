@@ -15,14 +15,19 @@ interface PageHeaderProps {
   children?: ReactNode;
 }
 
-/** The header's own layout: the art, then what stands beside it, over a rule. */
+/**
+ * The header's own layout: the art, then what stands beside it, over a rule. The
+ * rows come before the action, as a phone shows them, so Tab follows the eye.
+ */
 export function PageHeaderFrame({
   art,
   rows,
+  action,
   children,
 }: {
   art?: ReactNode;
   rows?: ReactNode;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const className = "mb-8 gap-4 border-b border-border-muted pb-6";
@@ -35,6 +40,7 @@ export function PageHeaderFrame({
         )}
       >
         {children}
+        {action}
       </div>
     );
   }
@@ -50,8 +56,13 @@ export function PageHeaderFrame({
       <div className={cn(rows && "sm:row-span-2")}>{art}</div>
       {children}
       {rows && (
-        <div className="col-span-full space-y-3 max-sm:row-start-2 sm:col-start-2">
+        <div className="col-span-full space-y-3 sm:col-span-1 sm:col-start-2 sm:row-start-2">
           {rows}
+        </div>
+      )}
+      {action && (
+        <div className="max-sm:col-span-full sm:col-start-3 sm:row-start-1">
+          {action}
         </div>
       )}
     </div>
@@ -70,7 +81,17 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   return (
-    <PageHeaderFrame art={art} rows={children}>
+    <PageHeaderFrame
+      art={art}
+      rows={children}
+      action={
+        action && (
+          <div className="action-row shrink-0 max-sm:has-[[data-size]:not([data-size^=icon])]:w-full">
+            {action}
+          </div>
+        )
+      }
+    >
       <div className="min-w-0 flex-1">
         <h1
           className={cn(
@@ -80,19 +101,10 @@ export function PageHeader({
         >
           {title}
         </h1>
-        {description && <p className="mt-1 text-text-muted">{description}</p>}
+        {description && (
+          <p className="wrap-anywhere mt-1 text-text-muted">{description}</p>
+        )}
       </div>
-      {action && (
-        <div
-          className={cn(
-            "action-row shrink-0 max-sm:has-[[data-size]:not([data-size^=icon])]:w-full",
-            art && "max-sm:col-span-full",
-            children && "sm:self-start",
-          )}
-        >
-          {action}
-        </div>
-      )}
     </PageHeaderFrame>
   );
 }

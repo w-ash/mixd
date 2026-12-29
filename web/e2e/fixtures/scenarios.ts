@@ -41,6 +41,7 @@ import {
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import {
+  noCounts,
   noRules,
   PARTIAL_RUN_ID,
   queueStates,
@@ -241,6 +242,21 @@ const chooseRuleRating = async (page: Page) => {
   await pickRulePlaylists(page);
   await page.getByRole("button", { name: /^Continue with/ }).click();
   await page.getByRole("button", { name: /^Star/ }).click();
+};
+
+const removeLostRule = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "Remove the context:driving rule" })
+    .click();
+  await dialog(page).waitFor();
+};
+
+const scheduleExport = async (page: Page) => {
+  const card = page
+    .getByText("Likes to Last.fm")
+    .locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+  await card.getByRole("button", { name: "Schedule", exact: true }).click();
+  await dialog(page).waitFor();
 };
 
 const askBeforeExport = async (page: Page) => {
@@ -1043,6 +1059,23 @@ export const SCENARIOS: Scenario[] = [
     name: "settings-sync/export-both",
     path: "/settings/sync",
     act: askBeforeExport,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-schedule",
+    path: "/settings/sync",
+    act: scheduleExport,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-not-counted",
+    path: "/settings/sync",
+    mocks: noCounts,
+  },
+  {
+    name: "settings-sync/remove-lost-rule",
+    path: "/settings/sync",
+    act: removeLostRule,
     region: dialog,
   },
   ...eachState("settings-sync/queue-", queueStates, {

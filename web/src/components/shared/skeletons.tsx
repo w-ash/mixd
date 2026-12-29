@@ -115,6 +115,8 @@ interface DetailHeaderSkeletonProps {
   subtitleWidth?: string;
   /** Keep the row that labelled actions take under the title on phones. */
   hasActions?: boolean;
+  /** Keep the rows of controls that stand beside the art. */
+  hasRows?: boolean;
   /** The size classes of the page's picture, when it has one. */
   art?: string;
 }
@@ -123,11 +125,22 @@ interface DetailHeaderSkeletonProps {
 export function DetailHeaderSkeleton({
   subtitleWidth = "w-96",
   hasActions = false,
+  hasRows = false,
   art,
 }: DetailHeaderSkeletonProps) {
   return (
     <PageHeaderFrame
       art={art && <Skeleton className={cn("rounded-sm", art)} />}
+      rows={
+        hasRows && (
+          <>
+            <Skeleton className="h-9 w-56 pointer-coarse:h-13" />
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-6 w-48" />
+          </>
+        )
+      }
+      action={hasActions && <Skeleton className="h-11 w-full sm:hidden" />}
     >
       <div className="min-w-0 flex-1">
         <div className="flex h-9 items-center">
@@ -136,10 +149,12 @@ export function DetailHeaderSkeleton({
         <div className="mt-1 flex h-6 items-center">
           <Skeleton className={cn("h-4", subtitleWidth)} />
         </div>
+        {hasRows && (
+          <div className="flex h-5 items-center">
+            <Skeleton className="h-3 w-40" />
+          </div>
+        )}
       </div>
-      {hasActions && (
-        <Skeleton className="h-11 w-full max-sm:col-span-full sm:hidden" />
-      )}
     </PageHeaderFrame>
   );
 }

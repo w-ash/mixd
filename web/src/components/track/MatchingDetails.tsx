@@ -3,6 +3,7 @@ import type { Ref } from "react";
 import type { TrackDetailSchema } from "#/api/generated/model";
 import { DetailDisclosure } from "#/components/shared/detail";
 import { MergeTrackDialog } from "#/components/shared/MergeTrackDialog";
+import type { ConfirmMatch } from "#/hooks/useConfirmMatch";
 import { doubtfulMatches } from "#/lib/match-check";
 import { pluralize } from "#/lib/pluralize";
 
@@ -10,6 +11,7 @@ import { MappingList } from "./MappingList";
 
 interface MatchingDetailsProps {
   track: TrackDetailSchema;
+  confirmation: ConfirmMatch;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   ref?: Ref<HTMLDetailsElement>;
@@ -18,6 +20,7 @@ interface MatchingDetailsProps {
 /** How services were matched to the song, and every way to repair that. */
 export function MatchingDetails({
   track,
+  confirmation,
   ...disclosure
 }: MatchingDetailsProps) {
   const { connector_mappings: mappings, isrc } = track;
@@ -48,7 +51,7 @@ export function MatchingDetails({
           ? "Not matched to any service. This song exists only in your mixd library."
           : "mixd counts these records as one song. If one is another song, move it or unlink it."}
       </p>
-      <MappingList track={track} />
+      <MappingList track={track} confirmation={confirmation} />
       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm text-text-muted">
         {isrc && (
           <span>

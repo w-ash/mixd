@@ -10,6 +10,7 @@ import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
 import { RelinkMappingDialog } from "#/components/shared/RelinkMappingDialog";
 import { UnlinkMappingDialog } from "#/components/shared/UnlinkMappingDialog";
 import { Button } from "#/components/ui/button";
+import type { ConfirmMatch } from "#/hooks/useConfirmMatch";
 import { type MatchDoubt, matchDoubt } from "#/lib/match-check";
 import { matchMethodDescription } from "#/lib/match-methods";
 import { toasts } from "#/lib/toasts";
@@ -53,8 +54,10 @@ function RecordTitle({ mapping }: { mapping: ConnectorMappingSchema }) {
 /** A track's records at the services, the doubtful ones first, each with its repairs. */
 export function MappingList({
   track,
+  confirmation,
 }: {
   track: Pick<TrackDetailSchema, "id" | "title" | "connector_mappings">;
+  confirmation: ConfirmMatch;
 }) {
   const [moving, setMoving] = useState<ConnectorMappingSchema | null>(null);
   const [unlinking, setUnlinking] = useState<ConnectorMappingSchema | null>(
@@ -93,6 +96,14 @@ export function MappingList({
               stacked
               actions={
                 <>
+                  {doubt && (
+                    <RowAction
+                      disabled={confirmation.isPending}
+                      onClick={() => confirmation.confirm(mapping.mapping_id)}
+                    >
+                      This is right
+                    </RowAction>
+                  )}
                   {!mapping.is_primary && (
                     <RowAction
                       disabled={setPrimaryMutation.isPending}

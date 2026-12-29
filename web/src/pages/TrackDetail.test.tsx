@@ -1,12 +1,13 @@
 import { HttpResponse, http } from "msw";
 import { Route, Routes } from "react-router";
 import { toast } from "sonner";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "#/components/ui/sonner";
 import {
   makeConnectorMetadata,
   makePlaylistDetail,
+  makePlaylistEntries,
   makePlaylistSummary,
 } from "#/test/factories";
 import { preferenceWrites } from "#/test/preference-writes";
@@ -14,11 +15,13 @@ import { server } from "#/test/setup";
 import {
   renderWithProviders,
   screen,
+  stubNarrowContainer,
   userEvent,
   waitFor,
   within,
 } from "#/test/test-utils";
 
+import { PlaylistDetail } from "./PlaylistDetail";
 import { TrackDetail } from "./TrackDetail";
 
 const mockTrack = {
@@ -85,8 +88,19 @@ function renderTrackDetail(trackId = 42) {
 }
 
 describe("TrackDetail", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/v1/plays", () =>
+        HttpResponse.json({ data: [], next_cursor: null }),
+      ),
+      http.get("*/api/v1/plays/histogram", () =>
+        HttpResponse.json({ bins: [], bucket: "month" }),
+      ),
+    );
+  });
   afterEach(() => {
     toast.dismiss();
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
@@ -348,6 +362,166 @@ describe("TrackDetail", () => {
     });
   });
 
+  describe("a match that is right", () => {
+    /** A server that keeps which records the user confirmed. */
+    function serveMatches(...titles: string[]) {
+      const confirmed: string[] = [];
+      let mappings = titles.map((connector_track_title, i) => ({
+        ...mockTrack.connector_mappings[0],
+        mapping_id: `m-${i}`,
+        connector_track_title,
+      }));
+      server.use(
+        http.get("*/api/v1/tracks/:trackId", () =>
+          HttpResponse.json({ ...mockTrack, connector_mappings: mappings }),
+        ),
+        http.patch(
+          "*/api/v1/tracks/:trackId/mappings/:mappingId/confirm",
+          ({ params }) => {
+            confirmed.push(String(params.mappingId));
+            mappings = mappings.map((m) =>
+              m.mapping_id === params.mappingId
+                ? { ...m, origin: "manual_override" }
+                : m,
+            );
+            return HttpResponse.json({
+              ...mockTrack,
+              connector_mappings: mappings,
+            });
+          },
+        ),
+      );
+      return confirmed;
+    }
+
+    it("is confirmed beside the warning, which goes", async () => {
+      const confirmed = serveMatches("Paranoid Android (Live)");
+      renderTrackDetail();
+
+      const line = (await screen.findByText(/Spotify has this as/))
+        .parentElement as HTMLElement;
+      await userEvent.click(
+        within(line).getByRole("button", { name: "This is right" }),
+      );
+
+      expect(await screen.findByText("Match confirmed")).toBeInTheDocument();
+      expect(screen.queryByText(/Spotify has this as/)).not.toBeInTheDocument();
+      expect(screen.getByText("Confirmed by you")).toBeInTheDocument();
+      expect(confirmed).toEqual(["m-0"]);
+      expect(
+        screen.queryByRole("button", { name: "Undo" }),
+      ).not.toBeInTheDocument();
+      // The button is gone, so the focus goes to the section about matches.
+      expect(
+        screen.getByText("Matching details").closest("summary"),
+      ).toHaveFocus();
+    });
+
+    it("comes first in the row of a doubtful record, and in no other", async () => {
+      serveMatches("Paranoid Android", "Paranoid Android (Live)");
+      renderTrackDetail();
+
+      const [doubtful, sure] = within(
+        await screen.findByRole("group"),
+      ).getAllByRole("listitem");
+      expect(within(doubtful).getAllByRole("button")[0]).toHaveTextContent(
+        "This is right",
+      );
+      expect(
+        within(sure).queryByRole("button", { name: "This is right" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("leaves the others of several doubtful matches to check", async () => {
+      const confirmed = serveMatches(
+        "Paranoid Android (Live)",
+        "Paranoid Android (Demo)",
+        "Paranoid Android (Remix)",
+      );
+      renderTrackDetail();
+
+      const line = (
+        await screen.findByText(/3 service records may be another song/)
+      ).parentElement as HTMLElement;
+      expect(
+        within(line).getByRole("button", { name: "Check the matches" }),
+      ).toBeInTheDocument();
+      // Which of them would be right?
+      expect(
+        within(line).queryByRole("button", { name: "This is right" }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getAllByRole("button", { name: "This is right" })[1],
+      );
+
+      expect(
+        await screen.findByText(/2 service records may be another song/),
+      ).toBeInTheDocument();
+      expect(confirmed).toEqual(["m-1"]);
+    });
+
+    it("keeps the warning when the server refuses", async () => {
+      serveMatches("Paranoid Android (Live)");
+      server.use(
+        http.patch("*/api/v1/tracks/:trackId/mappings/:mappingId/confirm", () =>
+          HttpResponse.json(
+            { error: { code: "CONFLICT", message: "Changed meanwhile" } },
+            { status: 409 },
+          ),
+        ),
+      );
+      renderTrackDetail();
+
+      await userEvent.click(
+        (await screen.findAllByRole("button", { name: "This is right" }))[0],
+      );
+
+      expect(
+        await screen.findByText("Couldn't confirm the match"),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Spotify has this as/)).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    ["row", false],
+    ["card", true],
+  ])(
+    "goes back to the playlist that a %s of it opened the song from",
+    async (_, isNarrow) => {
+      if (isNarrow) stubNarrowContainer();
+      const [entry] = makePlaylistEntries([
+        { title: "Paranoid Android", artist: "Radiohead", duration_ms: 1 },
+      ]);
+      server.use(
+        http.get("*/api/v1/playlists/p-1", () =>
+          HttpResponse.json(makePlaylistDetail({ track_count: 1 })),
+        ),
+        http.get("*/api/v1/playlists/p-1/tracks", () =>
+          HttpResponse.json({ data: [entry], total: 1, limit: 50, offset: 0 }),
+        ),
+        http.get("*/api/v1/playlists/p-1/links", () => HttpResponse.json([])),
+      );
+      overrideTrackDetail(mockTrack);
+      renderWithProviders(
+        <Routes>
+          <Route path="playlists/:id" element={<PlaylistDetail />} />
+          <Route path="library/:id" element={<TrackDetail />} />
+        </Routes>,
+        { routerProps: { initialEntries: ["/playlists/p-1?sort=title"] } },
+      );
+
+      await userEvent.click(
+        await screen.findByRole("link", { name: "Paranoid Android" }),
+      );
+
+      expect(
+        await screen.findByRole("link", { name: "Playlist" }),
+      ).toHaveAttribute("href", "/playlists/p-1?sort=title");
+    },
+  );
+
   it("shows eight playlists, then all of them", async () => {
     overrideTrackDetail({
       ...mockTrack,
@@ -362,6 +536,7 @@ describe("TrackDetail", () => {
     expect(screen.getAllByRole("link", { name: /^List/ })).toHaveLength(8);
     await userEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
     expect(screen.getAllByRole("link", { name: /^List/ })).toHaveLength(10);
+    expect(screen.getByRole("link", { name: "List 8" })).toHaveFocus();
   });
 
   it("shows eight tags, and the rest in the dialog that adds one", async () => {

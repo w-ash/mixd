@@ -317,7 +317,7 @@ export function makeTrackDetail(
   };
 }
 
-const trackPage = (overrides: Partial<TrackDetailSchema>): ApiMocks => ({
+export const trackPage = (overrides: Partial<TrackDetailSchema>): ApiMocks => ({
   "GET /tracks/{track_id}": json(makeTrackDetail(overrides)),
 });
 
@@ -358,6 +358,15 @@ export const trackStates = {
         confidence: 86,
         connector_track_title: "Glass Harbour (Live at Vega)",
       }),
+    ],
+  }),
+  "doubtful-matches": trackPage({
+    connector_mappings: [
+      record(1, "spotify", { confidence: 64 }),
+      record(3, "apple", {
+        connector_track_title: "Glass Harbour (Live at Vega)",
+      }),
+      record(6, "tidal", { connector_track_title: "Glass Harbour - Demo" }),
     ],
   }),
   "outside-library": trackPage({

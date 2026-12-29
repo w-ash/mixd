@@ -170,6 +170,8 @@ const ANSWERS: Record<string, object[]> = {
         task_count: draftTasks.length,
         changes: [`It has ${draftTasks.length} steps`],
         definition: draft,
+        warning:
+          "This workflow makes a public playlist on Apple Music. Anyone with the link can see it, with your name.",
       },
     ),
   ],

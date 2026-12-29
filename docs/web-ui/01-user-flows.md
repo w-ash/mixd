@@ -285,9 +285,9 @@ Until step 2 is right, the account keeps the old address.
 5. **Selection**: Clicking a track's title navigates to the track detail page (`/library/{id}`). The back link returns to the list with its search, filters, sort and page.
 
 6. **Acting on tracks** (v0.12.1.5):
-   - **Preference**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
+   - **Rating**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
    - **Row menu**: **Edit tags** and **Add to playlist**. Phone cards carry the same menu.
-   - **Selected tracks**: **Add tags**, **Set preference** and **Add to playlist** in the selection bar.
+   - **Selected tracks**: **Add tags**, **Set rating** and **Add to playlist** in the selection bar.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -298,7 +298,7 @@ Until step 2 is right, the account keeps the old address.
 | Sort | `GET /tracks?sort=last_played_desc` | `ListTracksUseCase` (with sort param) | ✅ Implemented (v0.3.2; play sorts v0.10.4) |
 | Play filters | `GET /tracks?min_plays=10`, `?never_played=true`, `?played_within=7`, `?not_played_within=730` | `ListTracksUseCase` | ✅ Implemented (v0.10.4) |
 | Not in library | `GET /tracks?library=out`; the header's count asks for `limit=1` | `ListTracksUseCase` | ✅ Implemented |
-| Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
+| Rate | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.8.11) |
 
 **Edge cases**:
@@ -337,7 +337,7 @@ Until step 2 is right, the account keeps the old address.
 
 **Edge cases**:
 - Track is not in the library (Flow 2.1): The page opens as any other, with the line "Not in your library: you haven't played, liked, rated, tagged or saved it."
-- A match is doubtful: Matching details opens by itself, and a line under the header says why ("Apple Music has this as 'Glass Harbour (Live at Vega)'.") and leads there. A match is doubtful below 80 %, or when the service's title differs in more than case, accents, punctuation, a guest credit or "Remastered". A match that the user made or accepted never is.
+- A match is doubtful: Matching details opens by itself, and a line under the header says why ("Apple Music has this as 'Glass Harbour (Live at Vega)'.") and leads there. **This is right** beside it confirms the match. With several doubtful matches the line says how many, and each is confirmed in its own row. A match is doubtful below 80 %, or when the service's title differs in more than spelling (case, accents, punctuation, "Pt." for "Part"), a guest credit, or words for the same recording ("Remastered", "Album Version", "Single Version", "Original Mix", "Bonus Track"). A match that the user made or confirmed never is.
 - Track has no connector mappings: no **Listen on**, and Matching details says "No service has this song".
 - Track has no play history: "No plays yet. They show here after the next import."
 - Cover, album, year or duration not known: placeholder art for the cover; the others are left out.
@@ -353,19 +353,21 @@ Until step 2 is right, the account keeps the old address.
 
 1. Each service's record shows the service's own title, which opens the song there, how it was matched and how sure mixd is. Doubtful ones come first.
 
-2. The user picks the repair:
+2. The user confirms a doubtful record or repairs it:
+   - **This is right**: the match is confirmed, and the warning goes. There is no Undo.
    - **Move to another song…**: the record belongs to another song in the library. A dialog searches the library, shows the picked song, and **Move** confirms.
    - **Unlink**: the record is a song of its own. A confirmation says that this can't be undone. A record that no other song has becomes a new track, and the toast links to it.
    - **Make primary**: only where one service has several records.
    - **Merge with…**: the song is in the library twice. A dialog finds the other one and shows both; the merge can't be undone.
 
-3. The page refreshes. A record that the user moved says "Confirmed by you", and later imports leave it there.
+3. The page refreshes. A record that the user confirmed or moved says "Confirmed by you", and later imports leave it there.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
 | Search the library | `GET /tracks?q=...` | `ListTracksUseCase` | ✅ Implemented |
 | Move | `PATCH /tracks/{id}/mappings/{mapping_id}` | `RelinkConnectorTrackUseCase` | ✅ Implemented |
+| This is right | `PATCH /tracks/{id}/mappings/{mapping_id}/confirm` | — | 🔜 v0.13.4 |
 | Unlink | `DELETE /tracks/{id}/mappings/{mapping_id}` | `UnlinkConnectorTrackUseCase` | ✅ Implemented |
 | Make primary | `PATCH /tracks/{id}/mappings/{mapping_id}/primary` | `SetPrimaryMappingUseCase` | ✅ Implemented |
 | Merge | `POST /tracks/{id}/merge` | `MergeTracksUseCase` | ✅ Implemented |
@@ -830,7 +832,7 @@ With one operation running, the badge leads straight to that run.
 **Steps**:
 
 1. The page has one card for each thing a connected service can sync, in the order in which a song's rating comes about: listening history, "Likes Become Ratings", "Playlist Rules" (Flow 4.8), "Ratings Become Likes".
-2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, says how many it takes back, and a schedule repeats the number and the note before it is saved. With nothing to send, it only takes likes back. An export without such a side effect starts with one click.
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, and says how many it takes back; 0 only takes likes back. This holds for every service. The first schedule repeats the numbers and the note before it is saved. If the numbers don't load, the card says so and nothing starts.
 3. "Likes from Apple Music" brings hearts in. Each song becomes at least a Yah in mixd, and its like goes on to the other services that are turned on.
 4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
@@ -852,10 +854,10 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once.
+1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. A rule never lowers a rating that a song has.
 2. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
 3. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist.
-4. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got.
+4. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got, and Undo leaves them as they are now. If a playlist is no longer in the account, its rule can't be made again, so the user confirms first.
 
 The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule" too.
 
@@ -869,7 +871,7 @@ The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule
 
 **Edge cases**:
 - A playlist has one rating rule, so a new one takes the place of the old, and the dialog says so.
-- A song that leaves a playlist loses what the playlist gave it. The section says to remove the rule before you empty a playlist.
+- A song that leaves a playlist loses what the rule gave it. Its rating falls back to that of another rule, or to Yah if it is liked on a service. The section and the rule dialog say so. The section says to remove the rule before you empty a playlist.
 - A playlist that the account no longer shows stays in the list and says so. Its rule can only be removed.
 
 ---

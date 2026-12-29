@@ -27,6 +27,7 @@ function renderRows(connector_mappings: ConnectorMappingSchema[]) {
   renderWithProviders(
     <MappingList
       track={{ id: "t1", title: "Paranoid Android", connector_mappings }}
+      confirmation={{ confirm: () => {}, isPending: false }}
     />,
   );
   return screen.getAllByRole("listitem");

@@ -1,8 +1,14 @@
 /** A song's page, where only a real layout can tell what the user sees first. */
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { json } from "./fixtures/route-mock";
 import { populatedApp } from "./fixtures/scenarios";
-import { LIBRARY, trackStates } from "./fixtures/tracks";
+import {
+  LIBRARY,
+  makeTrackDetail,
+  trackPage,
+  trackStates,
+} from "./fixtures/tracks";
 import { expectAccessible, expectNoSideScroll, openPage } from "./helpers";
 
 const TRACK = `/library/${LIBRARY[0].id}`;
@@ -69,6 +75,83 @@ for (const [device, viewport] of [
   });
 }
 
+test("a long word in the header wraps, and never moves the page", async ({
+  page,
+}) => {
+  const artist = "www.thequickbrownfoxrecords.bandcamp";
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openPage(page, {
+    path: TRACK,
+    theme: "dark",
+    mocks: {
+      ...populatedApp,
+      ...trackPage({ artists: [{ name: artist }], album: artist }),
+    },
+  });
+  await expect(page.getByRole("main").getByText(artist).first()).toBeVisible();
+  await expectNoSideScroll(page);
+});
+
+test("on a phone, Tab goes from the rating to the action below it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTrack(page, "full");
+  const main = page.getByRole("main");
+  const rating = main.getByRole("button", { name: /^Star/ });
+  const action = main.getByRole("button", { name: "Add to playlist" });
+  const top = async (control: typeof rating) =>
+    (await control.boundingBox())?.y ?? Number.NaN;
+  expect(await top(rating)).toBeLessThan(await top(action));
+
+  const isRatingFirst = await rating.evaluate(
+    (first, second) =>
+      Boolean(
+        first.compareDocumentPosition(second as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    await action.elementHandle(),
+  );
+  expect(isRatingFirst).toBe(true);
+});
+
+for (const width of [390, 1280]) {
+  test(`the header stands still while the song loads, at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let answer = () => {};
+    const isAsked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await openPage(page, {
+      path: TRACK,
+      theme: "dark",
+      mocks: {
+        ...populatedApp,
+        "GET /tracks/{track_id}": async () => {
+          await isAsked;
+          return json(makeTrackDetail());
+        },
+      },
+    });
+    const header = page.locator("main .border-b").first();
+    const bars = header.locator('[data-slot="skeleton"]');
+    const top = async (part: Locator) =>
+      (await part.boundingBox())?.y ?? Number.NaN;
+    const loading = [await top(bars.nth(1)), await top(bars.nth(4))];
+
+    answer();
+    const title = page.getByRole("heading", { level: 1 });
+    await title.waitFor();
+
+    const rating = header.getByRole("button", { name: /^Star/ });
+    for (const [i, part] of [title, rating].entries()) {
+      expect(Math.abs((await top(part)) - loading[i])).toBeLessThan(12);
+    }
+  });
+}
+
 test("rating buttons are 44px wide and high under touch", async ({
   browser,
 }) => {
@@ -85,6 +168,11 @@ test("rating buttons are 44px wide and high under touch", async ({
     expect(box?.width).toBeGreaterThanOrEqual(44);
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
+  await page.getByText("Matching details").click();
+  const merge = await page
+    .getByRole("button", { name: "Merge with…" })
+    .boundingBox();
+  expect(merge?.height).toBeGreaterThanOrEqual(44);
   await page.close();
 });
 

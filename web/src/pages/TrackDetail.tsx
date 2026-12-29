@@ -23,6 +23,7 @@ import { MatchNote } from "#/components/track/MatchNote";
 import { TrackPlaylists } from "#/components/track/TrackPlaylists";
 import { TrackTags } from "#/components/track/TrackTags";
 import { Button } from "#/components/ui/button";
+import { useConfirmMatch } from "#/hooks/useConfirmMatch";
 import { useTrackPreference } from "#/hooks/useTrackPreference";
 import { HERO_COVER_SIZE } from "#/lib/album";
 import { formatDuration, formatReleaseYear } from "#/lib/format";
@@ -72,13 +73,16 @@ function LoadedTrack({ track }: { track: TrackDetailSchema }) {
   const matching = useRef<HTMLDetailsElement>(null);
   const setPreference = useTrackPreference();
 
+  const focusMatching = () =>
+    matching.current?.querySelector("summary")?.focus({ preventScroll: true });
   const showMatching = () => {
     const section = matching.current;
     if (!section) return;
     section.open = true;
     section.scrollIntoView();
-    section.querySelector("summary")?.focus({ preventScroll: true });
+    focusMatching();
   };
+  const confirmation = useConfirmMatch(track.id, focusMatching);
 
   return (
     <>
@@ -117,7 +121,11 @@ function LoadedTrack({ track }: { track: TrackDetailSchema }) {
       />
 
       {track.outside_library && <OutsideLibraryNote />}
-      <MatchNote track={track} onCheck={showMatching} />
+      <MatchNote
+        track={track}
+        onCheck={showMatching}
+        confirmation={confirmation}
+      />
 
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <TrackPlaysSection trackId={track.id} summary={track.play_summary} />
@@ -126,6 +134,7 @@ function LoadedTrack({ track }: { track: TrackDetailSchema }) {
           <MatchingDetails
             ref={matching}
             track={track}
+            confirmation={confirmation}
             isOpen={matchingOpen}
             onOpenChange={setMatchingOpen}
           />
@@ -154,7 +163,9 @@ export function TrackDetail() {
         noun="track"
         error={error}
         back={back}
-        skeleton={<DetailSkeleton cards={2} hasActions art={HERO_COVER_SIZE} />}
+        skeleton={
+          <DetailSkeleton cards={2} hasActions hasRows art={HERO_COVER_SIZE} />
+        }
       />
     );
   }

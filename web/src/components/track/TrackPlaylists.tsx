@@ -7,6 +7,8 @@ import { Button } from "#/components/ui/button";
 
 const SHOWN = 8;
 
+const focus = (link: HTMLAnchorElement | null) => link?.focus();
+
 /** The playlists that hold the page's track. */
 export function TrackPlaylists({
   playlists,
@@ -23,9 +25,11 @@ export function TrackPlaylists({
         <p className="text-sm text-text-muted">Not in a playlist yet.</p>
       ) : (
         <ul>
-          {playlists.slice(0, isWhole ? length : SHOWN).map((playlist) => (
+          {playlists.slice(0, isWhole ? length : SHOWN).map((playlist, i) => (
             <li key={playlist.id}>
               <Link
+                // The button that showed it is gone, and the focus with it.
+                ref={i === SHOWN ? focus : undefined}
                 to={`/playlists/${playlist.id}`}
                 className="wrap-anywhere block py-1 text-text transition-colors hover:text-primary pointer-coarse:py-2.5"
               >
