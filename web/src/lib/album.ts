@@ -1,6 +1,9 @@
 import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
 import type { AlbumTrackSchema } from "#/api/generated/model/albumTrackSchema";
 
+/** The size of the cover in the header of an album's or a track's page. */
+export const HERO_COVER_SIZE = "size-28 sm:size-48";
+
 /** The types that a capital first letter does not name. */
 const TYPE_LABELS: Record<string, string> = {
   ep: "EP",

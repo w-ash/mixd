@@ -97,7 +97,7 @@ export function MergeTrackDialog({ winner }: MergeTrackDialogProps) {
       trigger={
         <Button variant="outline" size="sm">
           <GitMerge className="mr-1.5 size-3.5" />
-          Merge with...
+          Merge with…
         </Button>
       }
     >

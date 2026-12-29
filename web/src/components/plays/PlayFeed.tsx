@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { Link } from "react-router";
 import { GroupedVirtuoso } from "react-virtuoso";
+import { useBackLinkState } from "#/components/shared/BackLink";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import {
   formatDateTime,
@@ -24,6 +25,7 @@ function PlayRow({
   row: CollapsedPlayRow;
   isToday: boolean;
 }) {
+  const backLinkState = useBackLinkState();
   const exact = formatDateTime(row.newestAt);
   const timeLabel = isToday
     ? formatRelativeTime(row.newestAt)
@@ -34,6 +36,7 @@ function PlayRow({
         <div className="flex items-baseline gap-2">
           <Link
             to={`/library/${row.trackId}`}
+            state={backLinkState}
             viewTransition
             className="truncate font-medium text-text transition-colors hover:text-primary"
           >

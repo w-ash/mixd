@@ -56,6 +56,17 @@ describe("groupPlaysByDay", () => {
     expect(today.rows[0].oldestAt).toBe(localIso(20, 15, 10));
   });
 
+  it("names every service that recorded a play of the run, once", () => {
+    const [today] = groupPlaysByDay(
+      [
+        makeEvent({ source_services: ["spotify"] }),
+        makeEvent({ source_services: ["lastfm", "spotify"] }),
+      ],
+      NOW,
+    );
+    expect(today.rows[0].sourceServices).toEqual(["spotify", "lastfm"]);
+  });
+
   it("does not collapse a run across a day boundary", () => {
     const events = [
       makeEvent({ track_id: "a", played_at: localIso(20, 12) }),

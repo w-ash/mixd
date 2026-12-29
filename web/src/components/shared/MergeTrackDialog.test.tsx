@@ -30,7 +30,6 @@ const mockWinner: TrackDetailSchema = {
       connector_track_artists: ["Artist One"],
     },
   ],
-  like_status: {},
   play_summary: { total_plays: 0 },
   playlists: [],
   outside_library: false,

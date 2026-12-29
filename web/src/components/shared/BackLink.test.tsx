@@ -14,19 +14,23 @@ function List() {
 }
 
 /** Follow the list's link from `url`, and return the detail page's back link. */
-async function backLinkFrom(url: string) {
+async function backLinkFrom(url: string, name = "Artists") {
   renderWithProviders(
     <Routes>
       <Route
         path="/artists/:id"
-        element={<BackLink to="/artists">Artists</BackLink>}
+        element={
+          <BackLink to="/artists" origins={{ "/playlists/": "Playlist" }}>
+            Artists
+          </BackLink>
+        }
       />
       <Route path="*" element={<List />} />
     </Routes>,
     { routerProps: { initialEntries: [url] } },
   );
   await userEvent.click(screen.getByRole("link", { name: "Brian Eno" }));
-  return screen.getByRole("link", { name: "Artists" });
+  return screen.getByRole("link", { name });
 }
 
 describe("BackLink", () => {
@@ -42,6 +46,12 @@ describe("BackLink", () => {
       "href",
       "/artists?favorites=1&page=3",
     );
+  });
+
+  it("returns to another page that links here, under that page's name", async () => {
+    expect(
+      await backLinkFrom("/playlists/7?q=eno", "Playlist"),
+    ).toHaveAttribute("href", "/playlists/7?q=eno");
   });
 
   it("ignores where the user came from when that is another page", async () => {

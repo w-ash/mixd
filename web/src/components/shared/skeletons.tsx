@@ -137,7 +137,9 @@ export function DetailHeaderSkeleton({
           <Skeleton className={cn("h-4", subtitleWidth)} />
         </div>
       </div>
-      {hasActions && <Skeleton className="h-11 w-full sm:hidden" />}
+      {hasActions && (
+        <Skeleton className="h-11 w-full max-sm:col-span-full sm:hidden" />
+      )}
     </PageHeaderFrame>
   );
 }

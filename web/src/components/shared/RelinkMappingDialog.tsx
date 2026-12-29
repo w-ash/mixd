@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "#/components/ui/dialog";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { formatArtists } from "#/lib/format";
 import { toasts } from "#/lib/toasts";
 
@@ -37,12 +38,12 @@ export function RelinkMappingDialog({
     useRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatch({
       mutation: {
         onSuccess: () => {
-          toasts.success("Mapping relinked", {
-            description: `Moved to "${selectedTarget?.title}".`,
+          toasts.success("Record moved", {
+            description: `It belongs to "${selectedTarget?.title}" now.`,
           });
           onOpenChange(false);
         },
-        meta: { errorLabel: "Failed to relink" },
+        meta: { errorLabel: "Failed to move the record" },
       },
     });
 
@@ -67,10 +68,11 @@ export function RelinkMappingDialog({
       className="sm:max-w-lg"
     >
       <DialogHeader>
-        <DialogTitle>Relink Mapping</DialogTitle>
+        <DialogTitle>Move to another song</DialogTitle>
         <DialogDescription>
-          Move this {mapping.connector_name} mapping to a different canonical
-          track. The mapping will be marked as a manual override.
+          Choose the song in your library that this{" "}
+          {getConnectorLabel(mapping.connector_name)} record belongs to. Later
+          imports keep your choice.
         </DialogDescription>
       </DialogHeader>
 
@@ -80,7 +82,7 @@ export function RelinkMappingDialog({
         <CommandSearchList
           onSelect={setSelectedTarget}
           excludeTrackId={trackId}
-          placeholder="Search for the target track..."
+          placeholder="Search for the other song…"
         />
       ) : (
         <div className="space-y-4">
@@ -116,7 +118,7 @@ export function RelinkMappingDialog({
               onClick={handleConfirm}
               disabled={relinkMutation.isPending}
             >
-              {relinkMutation.isPending ? "Relinking..." : "Relink"}
+              {relinkMutation.isPending ? "Moving…" : "Move"}
             </Button>
           </div>
         </div>

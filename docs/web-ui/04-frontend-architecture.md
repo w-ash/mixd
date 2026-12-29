@@ -219,7 +219,7 @@ web/
 │   │   │   ├── PlaysBarChart.tsx    Recharts bar chart; optional bar-click date navigation
 │   │   │   ├── PlayFeed.tsx         Virtualized feed: sticky day headers, repeat collapsing
 │   │   │   ├── PlaysHistoryView.tsx Chart + feed over one URL filter model (from/to/service/track_id)
-│   │   │   └── TrackPlaysSection.tsx Compact chart + recent plays for Track Detail
+│   │   │   └── TrackPlaysSection.tsx Total, chart + last days with a play for Track Detail
 │   │   ├── album/                   Album pieces shared by the album and artist pages (v0.12.2)
 │   │   │   ├── AlbumArtists.tsx     Credits as links, or "Various Artists"
 │   │   │   ├── AlbumCover.tsx       CoverArt with a record as its placeholder
@@ -282,7 +282,7 @@ web/
 │   │   ├── Library.tsx              Track browsing, search, pagination (v0.3.2; play sorts/filters v0.10.4)
 │   │   ├── Library.test.tsx
 │   │   ├── Plays.tsx                Play history feed at /library/plays (v0.10.4)
-│   │   ├── TrackDetail.tsx          Track metadata, mappings, likes, play history (v0.3.2; chart + recent plays v0.10.4)
+│   │   ├── TrackDetail.tsx          Header with rating and tags, plays, playlists, matching details (v0.3.2; v0.13.4)
 │   │   ├── TrackDetail.test.tsx
 │   │   ├── Albums.tsx               Album browsing, search, artist filter (v0.12.2)
 │   │   ├── AlbumDetail.tsx          Cover, facts, ordered tracks, service editions (v0.12.2)
