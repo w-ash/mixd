@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    false,
     text,
     true,
 )
@@ -378,6 +379,8 @@ class DBPlaylistAssignment(BaseEntity):
         String(64)
     )  # a PreferenceState, or normalized tag
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The first run stores the members, and gives them nothing.
+    only_songs_added_later: Mapped[bool] = mapped_column(server_default=false())
 
     members: Mapped[list[DBPlaylistAssignmentMember]] = relationship(
         back_populates="assignment",

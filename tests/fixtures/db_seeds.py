@@ -152,6 +152,8 @@ async def commit_playlist_rule(
     connector_playlist_id: UUID,
     action_type: AssignmentActionType,
     value: str,
+    *,
+    only_later: bool = False,
 ) -> UUID:
     """Commit a rule on a cached playlist, and give its id."""
     rule = PlaylistAssignment.create(
@@ -159,6 +161,7 @@ async def commit_playlist_rule(
         connector_playlist_id=connector_playlist_id,
         action_type=action_type,
         raw_action_value=value,
+        only_songs_added_later=only_later,
     )
 
     async def _save(uow: UnitOfWorkProtocol) -> None:

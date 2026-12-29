@@ -93,6 +93,27 @@ async def test_one_rule_for_several_playlists_starts_the_sync(signed_in):
     }
 
 
+async def test_the_request_can_leave_the_songs_that_are_there(signed_in):
+    playlist = await _seen(TEST_USER_ID, "a")
+
+    for later in (True, False):
+        value = "star" if later else "yah"
+        response = await signed_in.post(
+            _RULES,
+            json=_body(playlist, value=value) | {"only_songs_added_later": later},
+        )
+        assert response.status_code == 202
+
+        async def read(uow: UnitOfWorkProtocol) -> list[bool]:
+            async with uow:
+                rules = await uow.get_playlist_assignment_repository().list_for_user(
+                    user_id=TEST_USER_ID
+                )
+                return [rule.only_songs_added_later for rule in rules]
+
+        assert await execute_use_case(read, user_id=TEST_USER_ID) == [later]
+
+
 async def test_a_rule_that_is_there_stays_and_another_rating_replaces_it(signed_in):
     playlist = await _seen(TEST_USER_ID, "a")
     first = (await signed_in.post(_RULES, json=_body(playlist))).json()

@@ -62,6 +62,7 @@ async def create_assignments(
             body.connector_playlist_ids,
             body.action_type,
             body.action_value,
+            only_songs_added_later=body.only_songs_added_later,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

@@ -56,6 +56,8 @@ async def _rule(
     playlist: str,
     action_type: AssignmentActionType,
     value: str,
+    *,
+    only_later: bool = False,
 ) -> UUID:
     async def cache(uow: UnitOfWorkProtocol) -> UUID:
         [listed] = [
@@ -69,7 +71,11 @@ async def _rule(
         return stored.id
 
     return await commit_playlist_rule(
-        TEST_USER_ID, await _in_uow(cache), action_type, value
+        TEST_USER_ID,
+        await _in_uow(cache),
+        action_type,
+        value,
+        only_later=only_later,
     )
 
 
@@ -371,6 +377,47 @@ async def test_removing_a_rule_keeps_what_it_gave(new_fm):
     _ = await _run()
 
     assert (await _rating("A"), await _tags("A")) == (STAR, [])
+
+
+async def test_a_rule_that_comes_back_leaves_the_songs_that_are_there(monkeypatch):
+    """The user changed their mind about removing it, and about two songs before."""
+    service = _Refusing(RemotePlaylists({"p1": ["A", "B", "C"], "p2": [], "p3": []}))
+    registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
+    monkeypatch.setattr(discovery, "_connectors_cache", registry)
+    rules = [
+        await _rule(service, "p1", "set_preference", "star"),
+        await _rule(service, "p1", "add_tag", "mood:late"),
+    ]
+    _ = await _run()
+    await _rate_by_hand("A", "yah", datetime.now(UTC))
+    await _untag_by_hand("A", "mood:late")
+
+    async def remove(uow: UnitOfWorkProtocol) -> None:
+        for rule in rules:
+            _ = await uow.get_playlist_assignment_repository().delete_assignment(
+                rule, user_id=TEST_USER_ID
+            )
+
+    await _in_uow(remove)
+    _ = await _rule(service, "p1", "set_preference", "star", only_later=True)
+    _ = await _rule(service, "p1", "add_tag", "mood:late", only_later=True)
+
+    # The service is down at first, so this run learns nothing.
+    service.silent = frozenset({"p1"})
+    _ = await _run()
+    service.silent = frozenset()
+    back = await _run()
+    assert (back.preferences_applied, back.tags_applied) == (0, 0)
+    assert (await _rating("A"), await _tags("A")) == (("yah", "manual"), [])
+
+    service.remote.songs["p1"] = ["A", "C", "D"]
+    _ = await _run()
+
+    assert (await _rating("A"), await _tags("A")) == (("yah", "manual"), [])
+    assert (await _rating("C"), await _tags("C")) == (STAR, ["mood:late"])
+    assert (await _rating("D"), await _tags("D")) == (STAR, ["mood:late"])
+    # It left, and the rule is what gave it both.
+    assert (await _rating("B"), await _tags("B")) == (None, [])
 
 
 async def test_without_a_rule_the_service_is_asked_nothing(new_fm):

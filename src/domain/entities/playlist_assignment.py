@@ -67,6 +67,8 @@ class PlaylistAssignment:
     action_value: str
     # When it last read its playlist. A run that got no answer doesn't count.
     last_run_at: datetime | None = None
+    # The first run gives nothing: it takes the songs that it finds for handled.
+    only_songs_added_later: bool = False
     id: UUID = field(factory=uuid7)
 
     def __attrs_post_init__(self) -> None:
@@ -82,6 +84,7 @@ class PlaylistAssignment:
         connector_playlist_id: UUID,
         action_type: AssignmentActionType,
         raw_action_value: str,
+        only_songs_added_later: bool = False,
         id: UUID | None = None,
     ) -> PlaylistAssignment:
         """Build from a raw action value. Equivalent to direct construction
@@ -91,6 +94,7 @@ class PlaylistAssignment:
             connector_playlist_id=connector_playlist_id,
             action_type=action_type,
             action_value=raw_action_value,
+            only_songs_added_later=only_songs_added_later,
             id=id if id is not None else uuid7(),
         )
 

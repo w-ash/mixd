@@ -1,4 +1,6 @@
-"""Let a playlist have one rating rule, and keep when each rule last ran.
+"""Let a playlist have one rating rule, and keep what a run needs to know of each.
+
+That is when it last ran, and if it leaves the songs that its first run finds.
 
 A playlist could have two rules with different ratings. The stronger rating won on
 each run, so that rule stays.
@@ -60,6 +62,15 @@ def upgrade() -> None:
         sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.execute(sa.text(_FILL_LAST_RUN))
+    op.add_column(
+        "playlist_assignments",
+        sa.Column(
+            "only_songs_added_later",
+            sa.Boolean(),
+            server_default=sa.false(),
+            nullable=False,
+        ),
+    )
     op.create_index(
         _INDEX,
         "playlist_assignments",
@@ -71,4 +82,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index(_INDEX, table_name="playlist_assignments")
+    op.drop_column("playlist_assignments", "only_songs_added_later")
     op.drop_column("playlist_assignments", "last_run_at")

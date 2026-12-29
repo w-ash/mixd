@@ -187,6 +187,7 @@ class PlaylistAssignmentRepository(
                 "connector_playlist_id": a.connector_playlist_id,
                 "action_type": a.action_type,
                 "action_value": a.action_value,
+                "only_songs_added_later": a.only_songs_added_later,
             }
             for a in assignments
         ]

@@ -28,6 +28,8 @@ class CreatePlaylistAssignmentsCommand:
     connector_playlist_ids: Sequence[UUID]
     action_type: AssignmentActionType
     raw_action_value: str
+    # Leave the songs that are in the playlists already as they are.
+    only_songs_added_later: bool = False
 
 
 @define(frozen=True, slots=True)
@@ -61,6 +63,7 @@ class CreatePlaylistAssignmentsUseCase:
                 connector_playlist_id=playlist_id,
                 action_type=command.action_type,
                 raw_action_value=command.raw_action_value,
+                only_songs_added_later=command.only_songs_added_later,
             )
             for playlist_id in playlist_ids
         ]
@@ -104,6 +107,8 @@ async def run_create_playlist_assignments(
     connector_playlist_ids: Sequence[UUID],
     action_type: AssignmentActionType,
     raw_action_value: str,
+    *,
+    only_songs_added_later: bool = False,
 ) -> CreatePlaylistAssignmentsResult:
     """Convenience wrapper for CLI / API handlers."""
     from src.application.runner import execute_use_case
@@ -113,6 +118,7 @@ async def run_create_playlist_assignments(
         connector_playlist_ids=connector_playlist_ids,
         action_type=action_type,
         raw_action_value=raw_action_value,
+        only_songs_added_later=only_songs_added_later,
     )
     return await execute_use_case(
         lambda uow: CreatePlaylistAssignmentsUseCase().execute(command, uow),

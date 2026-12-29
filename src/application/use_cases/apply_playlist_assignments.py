@@ -160,7 +160,8 @@ def _compare(
 ) -> _Changes:
     """Compare what each rule handled before with what its playlist holds now.
 
-    A rule whose playlist wasn't read still holds what it held.
+    A rule whose playlist wasn't read still holds what it held. One that is only for
+    songs added later takes what its first read finds for handled.
     """
     changes = _Changes()
     for rule in rules:
@@ -168,6 +169,7 @@ def _compare(
         songs = found.get(rule.connector_playlist_id)
         kept = before
         if songs is not None:
+            leaves_songs = rule.only_songs_added_later and rule.last_run_at is None
             kept = {t: m for t, m in before.items() if t in songs}
             for track_id in songs.keys() - before.keys():
                 member = PlaylistAssignmentMember(
@@ -177,7 +179,11 @@ def _compare(
                     synced_at=now,
                 )
                 changes.joined.append(member)
-                changes.new.setdefault(track_id, []).append((rule, songs[track_id]))
+                if not leaves_songs:
+                    changes.new.setdefault(track_id, []).append((
+                        rule,
+                        songs[track_id],
+                    ))
                 kept[track_id] = member
             for track_id in before.keys() - songs.keys():
                 changes.gone.append(before[track_id])
