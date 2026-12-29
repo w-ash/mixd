@@ -813,7 +813,7 @@ class TrackPlayRepository(BaseRepository[DBTrackPlay, TrackPlay]):
         track_id: UUID | None = None,
         tz: str = "UTC",
     ) -> list[tuple[datetime, int]]:
-        """Play counts per ``bucket``, ascending; bin starts are ``tz``-local."""
+        """Play counts per ``bucket`` with a play, ascending; starts are ``tz``-local."""
         bucket_start = func.date_trunc(
             bucket, func.timezone(tz, DBTrackPlay.played_at)
         ).label("bucket_start")

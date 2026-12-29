@@ -94,7 +94,6 @@ class TestMergeTrackAndFetchDetails:
         details = TrackDetailsResult(
             track=make_track(id=1, title="Winner"),
             connector_mappings=[],
-            like_status={},
             play_summary=PlaySummary(
                 total_plays=0, first_played=None, last_played=None
             ),

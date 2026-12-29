@@ -11,7 +11,7 @@ from uuid import UUID
 from attrs import Factory, define, field
 
 from src.application.use_cases._shared.track_annotations import read_track_annotations
-from src.domain.entities import Playlist, Track, TrackLike
+from src.domain.entities import Playlist, Track
 from src.domain.entities.preference import PreferenceState
 from src.domain.repositories.connector import FullMappingInfo
 from src.domain.repositories.play import PlayAggregationResult
@@ -40,13 +40,6 @@ class ConnectorMappingInfo:
 
 
 @define(frozen=True, slots=True)
-class LikeInfo:
-    """A like on a single service; present only for services the track is liked on."""
-
-    liked_at: datetime | None
-
-
-@define(frozen=True, slots=True)
 class PlaySummary:
     """Aggregated play statistics."""
 
@@ -70,9 +63,10 @@ class TrackDetailsResult:
 
     track: Track
     connector_mappings: list[ConnectorMappingInfo]
-    like_status: dict[str, LikeInfo]
     play_summary: PlaySummary
     playlists: list[PlaylistSummary]
+    # The cover of its album. None while no service has stated one.
+    cover_url: str | None = None
     # No counted play, like, playlist, preference or tag.
     outside_library: bool = False
     preference: PreferenceState | None = None
@@ -99,11 +93,6 @@ def _build_connector_mappings(
     ]
 
 
-def _build_like_status(likes: list[TrackLike]) -> dict[str, LikeInfo]:
-    """Build per-service like status from like records."""
-    return {like.service: LikeInfo(liked_at=like.liked_at) for like in likes}
-
-
 def _build_play_summary(play_agg: PlayAggregationResult, track_id: UUID) -> PlaySummary:
     """Build play summary from aggregation data."""
     return PlaySummary(
@@ -128,14 +117,14 @@ class GetTrackDetailsUseCase:
     async def execute(
         self, command: GetTrackDetailsCommand, uow: UnitOfWorkProtocol
     ) -> TrackDetailsResult:
-        """Fetch track with likes, play stats, and playlist memberships.
+        """Fetch track with its cover, play stats, and playlist memberships.
 
         Args:
             command: Contains track_id to look up.
             uow: Unit of work for repository access.
 
         Returns:
-            TrackDetailsResult with assembled metadata from 4 repositories.
+            TrackDetailsResult with the metadata of all of them.
         """
         track_id = command.track_id
         async with uow:
@@ -147,16 +136,14 @@ class GetTrackDetailsUseCase:
                 [track_id], user_id=command.user_id
             )
 
-            # Sequential: overhead of TaskGroup not justified for 4 small queries
+            # Sequential: overhead of TaskGroup not justified for a few small queries
             connector_repo = uow.get_connector_repository()
-            like_repo = uow.get_like_repository()
             plays_repo = uow.get_plays_repository()
             playlist_repo = uow.get_playlist_repository()
 
             full_mappings = await connector_repo.get_full_mappings_for_track(
                 track_id, user_id=command.user_id
             )
-            likes = await like_repo.get_track_likes(track_id, user_id=command.user_id)
             play_agg = await plays_repo.get_play_aggregations(
                 [track_id],
                 ["total_plays", "last_played_dates", "first_played_dates"],
@@ -166,6 +153,13 @@ class GetTrackDetailsUseCase:
                 track_id, user_id=command.user_id
             )
 
+            covers = (
+                await uow.get_album_repository().get_cover_urls(
+                    [track.album_id], user_id=command.user_id
+                )
+                if track.album_id is not None
+                else {}
+            )
             annotations = await read_track_annotations(
                 [track_id], uow, user_id=command.user_id
             )
@@ -173,9 +167,9 @@ class GetTrackDetailsUseCase:
             return TrackDetailsResult(
                 track=track,
                 connector_mappings=_build_connector_mappings(full_mappings),
-                like_status=_build_like_status(likes),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
+                cover_url=covers.get(track.album_id) if track.album_id else None,
                 outside_library=track_id in outside_library,
                 preference=annotations.preferences.get(track_id),
                 tags=annotations.tags.get(track_id, []),

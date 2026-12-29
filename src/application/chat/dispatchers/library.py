@@ -645,7 +645,6 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
             "track_number": entry.track_number,
             **project_track(
                 entry.track,
-                liked=entry.track.id in result.liked_track_ids,
                 outside_library=entry.track.id in result.outside_library_ids,
                 preference=result.annotations.preferences.get(entry.track.id),
                 tags=result.annotations.tags.get(entry.track.id),

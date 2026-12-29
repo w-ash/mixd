@@ -290,7 +290,6 @@ class TestScopeAllDetail:
                     connector_track_artists=["Home"],
                 )
             ],
-            like_status={},
             play_summary=PlaySummary(
                 total_plays=7, first_played=None, last_played=played
             ),
@@ -566,7 +565,6 @@ class TestAlbumEntity:
             album=album,
             tracks=[AlbumTrack(track, disc_number=1, track_number=3)],
             outside_library_ids=set(),
-            liked_track_ids={track.id},
             annotations=TrackAnnotations(preferences={track.id: "star"}, tags={}),
             cover_url=None,
             connector_mappings=[
@@ -591,7 +589,7 @@ class TestAlbumEntity:
         (listed,) = out["tracks"]
         assert (listed["disc_number"], listed["track_number"]) == (1, 3)
         assert listed["title"] == wrap("Odessa")
-        assert (listed["liked"], listed["preference"]) == (True, "star")
+        assert listed["preference"] == "star"
         (edition,) = out["connectors"]
         assert edition["title"] == wrap("Swim (Deluxe)")
         assert edition["url"] == "https://open.spotify.com/album/al-1"

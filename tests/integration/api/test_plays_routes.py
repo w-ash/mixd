@@ -114,6 +114,23 @@ class TestPlaysHistogramEndpoint:
             ("2026-06-02", 1),
         ]
 
+    async def test_an_empty_day_is_one_of_the_users_days(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        """Noon in UTC is the next day already in Auckland."""
+        await _seed_track_with_plays([0, 2 * 24 * 60])
+
+        response = await client.get(
+            "/api/v1/plays/histogram?since=2026-06-01T00:00:00Z"
+            "&until=2026-06-05T00:00:00Z&tz=Pacific/Auckland"
+        )
+
+        assert [(b["bucket_start"], b["count"]) for b in response.json()["bins"]] == [
+            ("2026-06-02T00:00:00", 1),
+            ("2026-06-03T00:00:00", 0),
+            ("2026-06-04T00:00:00", 1),
+        ]
+
     async def test_unknown_timezone_is_rejected_not_a_500(
         self, client: httpx2.AsyncClient
     ) -> None:

@@ -57,8 +57,6 @@ async def test_each_track_carries_what_the_user_wrote_on_it(uow) -> None:
         AlbumTrack(sun, 1, 2),
     ]
     albums.get_cover_urls.return_value = {album.id: "https://img/640"}
-    # A like on one service is enough.
-    uow.get_like_repository().get_liked_status_batch.return_value = {sun.id: {"lastfm"}}
     uow.get_preference_repository().get_preferences.return_value = {
         odessa.id: make_track_preference(track_id=odessa.id, state="star")
     }
@@ -69,7 +67,6 @@ async def test_each_track_carries_what_the_user_wrote_on_it(uow) -> None:
     result = await _detail(uow, album)
 
     assert [entry.track.title for entry in result.tracks] == ["Odessa", "Sun"]
-    assert result.liked_track_ids == {sun.id}
     assert result.annotations.preferences == {odessa.id: "star"}
     assert result.annotations.tags == {sun.id: ["mood:warm"]}
     assert result.cover_url == "https://img/640"

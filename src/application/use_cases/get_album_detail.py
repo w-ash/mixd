@@ -57,8 +57,6 @@ class GetAlbumDetailResult:
     tracks: list[AlbumTrack]
     # The tracks that are not in the library: none of them, or all.
     outside_library_ids: set[UUID]
-    # Liked on any service.
-    liked_track_ids: set[UUID]
     annotations: TrackAnnotations
     cover_url: str | None
     connector_mappings: list[AlbumConnectorMappingInfo]
@@ -142,9 +140,6 @@ class GetAlbumDetailUseCase:
                     album_id, user_id=user_id, library="out"
                 )
             track_ids = [entry.track.id for entry in tracks]
-            likes = await uow.get_like_repository().get_liked_status_batch(
-                track_ids, user_id=user_id
-            )
             annotations = await read_track_annotations(track_ids, uow, user_id=user_id)
             covers = await albums.get_cover_urls([album_id], user_id=user_id)
             connectors = uow.get_album_connector_repository()
@@ -154,7 +149,6 @@ class GetAlbumDetailUseCase:
                 album=album,
                 tracks=tracks,
                 outside_library_ids=set(track_ids) if outside_library else set(),
-                liked_track_ids=set(likes),
                 annotations=annotations,
                 cover_url=covers.get(album_id),
                 connector_mappings=[

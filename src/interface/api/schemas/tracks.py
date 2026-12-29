@@ -357,6 +357,7 @@ def to_track_detail(result: TrackDetailsResult) -> TrackDetailSchema:
         connector_mappings=[
             _to_connector_mapping_schema(m) for m in result.connector_mappings
         ],
+        cover_url=result.cover_url,
         play_summary=_to_play_summary_schema(result.play_summary),
         playlists=[_to_playlist_brief_schema(p) for p in result.playlists],
         outside_library=result.outside_library,

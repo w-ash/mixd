@@ -228,18 +228,6 @@ def show_track(
                 mapping_table.add_row(m.connector_name, m.connector_track_id)
             console.print(mapping_table)
 
-        # Like status
-        if result.like_status:
-            like_table = Table(title="Liked On")
-            like_table.add_column("Service", style="cyan")
-            like_table.add_column("Liked At", style="dim")
-            for service, info in result.like_status.items():
-                like_table.add_row(
-                    service,
-                    str(info.liked_at) if info.liked_at else "—",
-                )
-            console.print(like_table)
-
         # Play summary
         play = result.play_summary
         if play.total_plays > 0:

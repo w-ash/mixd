@@ -320,7 +320,7 @@ GET    /plays/histogram
 ```
 - **Use case**: `GetPlaysHistogramUseCase`
 - **Status**: ✅ Implemented (v0.10.4)
-- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit).
+- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit). Every bin between the first and the last with a play is there, also with a count of 0.
 
 ---
 

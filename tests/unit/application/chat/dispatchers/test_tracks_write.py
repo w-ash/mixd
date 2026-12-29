@@ -54,7 +54,6 @@ def _details_result(track_id: UUID) -> TrackDetailsResult:
     return TrackDetailsResult(
         track=make_track(id=track_id, title="Winner"),
         connector_mappings=[],
-        like_status={},
         play_summary=PlaySummary(total_plays=0, first_played=None, last_played=None),
         playlists=[],
     )
