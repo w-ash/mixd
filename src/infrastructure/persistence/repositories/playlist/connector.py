@@ -62,7 +62,7 @@ def _busy_if_locked() -> Generator[None]:
         raise
 
 
-def _seen_by(user_id: str, *conditions: ColumnElement[bool]) -> ColumnElement[bool]:
+def seen_by(user_id: str, *conditions: ColumnElement[bool]) -> ColumnElement[bool]:
     """Match the cached playlists that the user's own account has shown them."""
     return exists().where(
         DBUserConnectorPlaylist.connector_playlist_id == DBConnectorPlaylist.id,
@@ -407,7 +407,7 @@ class ConnectorPlaylistRepository(
                 DBConnectorPlaylist.last_updated,
                 item_count.label("item_count"),
             )
-            .where(DBConnectorPlaylist.connector_name == connector, _seen_by(user_id))
+            .where(DBConnectorPlaylist.connector_name == connector, seen_by(user_id))
             .order_by(DBConnectorPlaylist.name)
         )
         rows = (await self.session.execute(stmt)).all()
@@ -423,7 +423,7 @@ class ConnectorPlaylistRepository(
         stmt = self.select().where(
             self.model_class.connector_name == connector,
             self.model_class.connector_playlist_identifier.in_(identifiers),
-            _seen_by(
+            seen_by(
                 user_id,
                 DBUserConnectorPlaylist.tracks_snapshot_id
                 == DBConnectorPlaylist.snapshot_id,
@@ -455,7 +455,7 @@ class ConnectorPlaylistRepository(
             DBConnectorPlaylist.id,
             DBConnectorPlaylist.connector_name,
             DBConnectorPlaylist.connector_playlist_identifier,
-            case((_seen_by(user_id), DBConnectorPlaylist.name)),
+            case((seen_by(user_id), DBConnectorPlaylist.name)),
         ).where(DBConnectorPlaylist.id.in_(ids))
         rows = (await self.session.execute(stmt)).all()
         return {
@@ -473,7 +473,7 @@ class ConnectorPlaylistRepository(
         ).where(
             DBConnectorPlaylist.connector_name == connector,
             DBConnectorPlaylist.connector_playlist_identifier.in_(identifiers),
-            _seen_by(user_id),
+            seen_by(user_id),
         )
         rows = (await self.session.execute(stmt)).all()
         return dict(rows)

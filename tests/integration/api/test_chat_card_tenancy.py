@@ -16,12 +16,10 @@ from src.application.chat.dispatchers._targets import (
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import strip_tags
 from src.application.runner import execute_use_case
-from src.application.use_cases.create_playlist_assignment import (
-    run_create_playlist_assignment,
-)
 from src.domain.exceptions import ToolExecutionError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from tests.fixtures import make_connector_playlist
+from tests.fixtures.db_seeds import commit_playlist_rule
 
 _OWNER = ToolContext(user_id="owner")
 _STRANGER = ToolContext(user_id="stranger")
@@ -75,8 +73,7 @@ async def test_only_a_user_who_has_seen_a_playlist_gets_its_name(
 
 async def test_a_rule_on_a_playlist_that_the_user_lost_goes_by_the_identifier() -> None:
     cached = await _list_as_owner()
-    created = await run_create_playlist_assignment("owner", cached, "add_tag", "gym")
-    rule_id = created.assignment.id
+    rule_id = await commit_playlist_rule("owner", cached, "add_tag", "gym")
 
     async def _lose(uow: UnitOfWorkProtocol) -> None:
         async with uow:

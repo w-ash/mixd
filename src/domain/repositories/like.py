@@ -76,6 +76,12 @@ class LikeRepositoryProtocol(Protocol):
         """
         ...
 
+    def get_likes(
+        self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str
+    ) -> Awaitable[list[TrackLike]]:
+        """The likes of these songs on the given services, with their dates."""
+        ...
+
     def get_liked_status_batch(
         self,
         track_ids: list[UUID],

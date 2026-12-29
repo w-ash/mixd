@@ -334,11 +334,10 @@ class DBPlaylistSyncBase(BaseEntity):
 class DBPlaylistAssignment(BaseEntity):
     """One metadata action bound to a cached connector playlist.
 
-    Applied to every track in the playlist on the next assignment apply —
-    either a preference state ("star", "nah", ...) or a normalized tag.
-    One connector playlist can carry multiple assignments (a "Workout
-    Starred" playlist might assign BOTH ``set_preference=star`` AND
-    ``add_tag=context:workout``).
+    Each song that appears in the playlist gets it once: a preference state
+    ("star", "nah", ...) or a normalized tag. One connector playlist can carry one
+    rating and several tags (a "Workout Starred" playlist might assign BOTH
+    ``set_preference=star`` AND ``add_tag=context:workout``).
 
     FKs to ``connector_playlists.id`` (the cached connector playlist),
     NOT to a canonical Mixd ``Playlist`` — canonical playlists and
@@ -356,6 +355,13 @@ class DBPlaylistAssignment(BaseEntity):
             name="uq_playlist_assignments_action",
         ),
         Index(
+            "uq_playlist_assignments_one_rating",
+            "connector_playlist_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("action_type = 'set_preference'"),
+        ),
+        Index(
             "ix_playlist_assignments_user_id",
             "user_id",
         ),
@@ -370,7 +376,8 @@ class DBPlaylistAssignment(BaseEntity):
     action_type: Mapped[str] = mapped_column(String(16))  # set_preference, add_tag
     action_value: Mapped[str] = mapped_column(
         String(64)
-    )  # hmm/nah/yah/star, or normalized tag
+    )  # a PreferenceState, or normalized tag
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     members: Mapped[list[DBPlaylistAssignmentMember]] = relationship(
         back_populates="assignment",
@@ -381,12 +388,11 @@ class DBPlaylistAssignment(BaseEntity):
 
 
 class DBPlaylistAssignmentMember(BaseEntity):
-    """Snapshot of which canonical tracks matched an assignment on last apply.
+    """A canonical track that an assignment has handled and last found in its playlist.
 
-    Replaced (DELETE + INSERT) on every apply so membership diffs —
-    "this track was in the Starred playlist last time, now it's not" —
-    are computable without accumulation errors. ``synced_at`` carries the
-    apply timestamp for conflict-detection tiebreakers.
+    The next run compares the playlist with these rows: only a track without one gets
+    the rating or tag, and a row whose track is gone from the playlist takes it back.
+    ``synced_at`` says when the assignment handled the track.
 
     ``user_id`` is denormalized from the parent assignment so RLS isolates
     direct queries against this table (matches the 015 child-table RLS

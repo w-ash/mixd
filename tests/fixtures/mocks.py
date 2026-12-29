@@ -682,10 +682,6 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     repo.get_members_for_assignments.return_value = overrides.pop(
         "get_members_for_assignments", {}
     )
-    repo.replace_members_for_assignments.side_effect = overrides.pop(
-        "replace_members_for_assignments",
-        lambda snapshots, **kw: sum(len(m) for m in snapshots.values()),
-    )
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo

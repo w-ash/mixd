@@ -106,6 +106,17 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
 
         return await self.find_by(conditions)
 
+    @db_operation("get_likes")
+    async def get_likes(
+        self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str
+    ) -> list[TrackLike]:
+        """The likes of these songs on the given services, with their dates."""
+        return await self.find_by([
+            self.model_class.track_id.in_(track_ids),
+            self.model_class.user_id == user_id,
+            self.model_class.service.in_(services),
+        ])
+
     @db_operation("get_liked_status_batch")
     async def get_liked_status_batch(
         self,

@@ -234,16 +234,15 @@ async def test_assignment_members(
         user_id=TEST_USER_ID,
     )
 
-    await repo.replace_members_for_assignments(
-        {
-            assignment.id: [
-                PlaylistAssignmentMember(
-                    user_id=TEST_USER_ID, assignment_id=assignment.id, track_id=tid
-                )
-                for tid in ids
-            ]
-        },
-        user_id=TEST_USER_ID,
+    joined = [
+        PlaylistAssignmentMember(
+            user_id=TEST_USER_ID, assignment_id=assignment.id, track_id=tid
+        )
+        for tid in ids
+    ]
+    now = datetime.now(UTC)
+    await repo.record_run(
+        [assignment.id], joined=joined, left=[], at=now, user_id=TEST_USER_ID
     )
 
     members = await repo.get_members_for_assignments(

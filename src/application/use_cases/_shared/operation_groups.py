@@ -17,16 +17,13 @@ SYNC_GROUPS: Final[Mapping[SyncKind, OperationGroup]] = {
     "plays": "plays",
     "likes": "likes",
     "likes_export": "likes",
+    "playlist_rules": "playlists",
 }
 
 _OTHER_WORK: Final[Mapping[OperationGroup, tuple[str, ...]]] = {
     "plays": ("import_play_file", "rebuild_play_history"),
     "likes": (),
-    "playlists": (
-        "import_connector_playlists",
-        "apply_assignments_bulk",
-        "sync_playlist_link",
-    ),
+    "playlists": ("import_connector_playlists", "sync_playlist_link"),
     "artists": ("artist_minting",),
     "workflows": (WORKFLOW_RUN_OPERATION_TYPE,),
 }

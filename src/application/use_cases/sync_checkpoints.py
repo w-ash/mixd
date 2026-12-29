@@ -1,6 +1,7 @@
 """Where each sync target stands, for the Sync page, the CLI and the assistant."""
 
 from datetime import UTC, datetime
+from typing import Final
 
 from attrs import define
 
@@ -16,13 +17,15 @@ from src.application.use_cases._shared.sync_targets import (
 from src.application.use_cases.export_likes import count_likes_to_send
 from src.domain.entities import SyncCheckpoint, SyncCheckpointStatus
 from src.domain.entities.connector import PlayPolling
-from src.domain.entities.operations import PollHealth
+from src.domain.entities.operations import PollHealth, SyncKind
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.domain.services.play_poll_decision import (
     PollState,
     cap_for,
     poll_health,
 )
+
+_LIKES: Final[frozenset[SyncKind]] = frozenset({"likes", "likes_export"})
 
 
 @define(frozen=True, slots=True)
@@ -57,7 +60,7 @@ class GetSyncCheckpointStatusUseCase:
             by_key = {(c.service, c.entity_type): c for c in checkpoints}
             last_scrobble = newest_scrobble(checkpoints)
             liked_on = sorted({
-                spec.service for spec in targets.values() if spec.kind != "plays"
+                spec.service for spec in targets.values() if spec.kind in _LIKES
             })
             like_repo = uow.get_like_repository()
             counts = await like_repo.count_liked_tracks_by_service(
@@ -74,7 +77,7 @@ class GetSyncCheckpointStatusUseCase:
                     spec,
                     checkpoint := by_key.get((spec.service, spec.kind)),
                     local_count=counts.get(spec.service, 0)
-                    if spec.kind != "plays" and checkpoint is not None
+                    if spec.kind in _LIKES and checkpoint is not None
                     else None,
                     unsent_count=unsent[spec.service]
                     if spec.kind == "likes_export"

@@ -1,22 +1,29 @@
-"""Playlist assignment domain entities.
+"""Playlist assignment domain entities. The interfaces call an assignment a rule.
 
 An assignment binds a cached connector playlist to a metadata action
-(``set_preference`` or ``add_tag``). One ConnectorPlaylist can carry
-multiple assignments — e.g. a "Workout Starred" playlist might assign
-both ``set_preference=star`` AND ``add_tag=context:workout``.
+(``set_preference`` or ``add_tag``). One ConnectorPlaylist can carry one rating
+and several tags: a "Workout Starred" playlist might assign both
+``set_preference=star`` AND ``add_tag=context:workout``.
 
 Assignments target the cached connector playlist directly so users can
 declare meaning without forking into a canonical Mixd Playlist.
 """
 
+from collections.abc import Mapping, Set as AbstractSet
 from datetime import datetime
 from typing import Final, Literal, cast
 from uuid import UUID, uuid7
 
 from attrs import define, field
 
-from .preference import PREFERENCE_STATES, PreferenceState
+from .preference import (
+    PREFERENCE_STATES,
+    PreferenceEvent,
+    PreferenceState,
+    TrackPreference,
+)
 from .shared import utc_now_factory
+from .sourced_metadata import MetadataSource
 from .tag import normalize_tag
 
 type AssignmentActionType = Literal["set_preference", "add_tag"]
@@ -58,6 +65,8 @@ class PlaylistAssignment:
     connector_playlist_id: UUID
     action_type: AssignmentActionType
     action_value: str
+    # When it last read its playlist. A run that got no answer doesn't count.
+    last_run_at: datetime | None = None
     id: UUID = field(factory=uuid7)
 
     def __attrs_post_init__(self) -> None:
@@ -107,7 +116,10 @@ class PlaylistAssignment:
 
 @define(frozen=True, slots=True)
 class PlaylistAssignmentMember:
-    """One (assignment, track) pair from the last apply's membership snapshot.
+    """A song that a rule has handled and last found in its playlist.
+
+    A rule handles a song once. So this is what tells an entry that is new from one
+    whose rating or tag the user has changed since.
 
     ``user_id`` is denormalized from the parent assignment for direct-query
     RLS isolation.
@@ -116,5 +128,87 @@ class PlaylistAssignmentMember:
     user_id: str
     assignment_id: UUID
     track_id: UUID
+    # When the rule handled the song.
     synced_at: datetime = field(factory=utc_now_factory)
     id: UUID = field(factory=uuid7)
+
+
+@define(frozen=True, slots=True, kw_only=True)
+class PlaylistRuleSummary:
+    """One rule, with what a list of rules shows of its playlist."""
+
+    id: UUID
+    connector_name: str
+    connector_playlist_id: UUID
+    playlist_name: str
+    image_url: str | None
+    action_type: AssignmentActionType
+    action_value: str
+    song_count: int
+    last_run_at: datetime | None
+    # False: the user's account no longer shows the playlist.
+    accessible: bool
+
+
+type DatedRating = tuple[PreferenceState, datetime]
+
+
+def plan_ratings_after_leaving(
+    left: Mapping[UUID, AbstractSet[PreferenceState]],
+    current: Mapping[UUID, TrackPreference],
+    *,
+    held: Mapping[UUID, DatedRating],
+    liked: Mapping[UUID, DatedRating],
+    user_id: str,
+    now: datetime,
+) -> tuple[list[TrackPreference], list[PreferenceEvent]]:
+    """Give the ratings to store, and one event per change, for songs that left.
+
+    ``left`` maps each song to the ratings of the rules whose playlist it left.
+    ``held`` is the strongest rating among the rules that still hold it, and ``liked``
+    what its likes are worth.
+
+    Only a rating that such a rule gave changes: not one by hand, and not one that a
+    removed rule gave. It becomes that of ``held``, else that of ``liked``, which also
+    goes before an ``hmm``. Without either, the song loses its rating: the event has no
+    ``new_state``, and there is nothing to store.
+    """
+    to_set: list[TrackPreference] = []
+    events: list[PreferenceEvent] = []
+    for track_id, ratings in left.items():
+        rated = current.get(track_id)
+        if (
+            rated is None
+            or rated.source != "playlist_assignment"
+            or rated.state not in ratings
+        ):
+            continue
+        rule, like = held.get(track_id), liked.get(track_id)
+        source: MetadataSource = "playlist_assignment"
+        new = rule
+        if like is not None and (rule is None or rule[0] == "hmm"):
+            new, source = like, "service_import"
+        if new is not None and new[0] == rated.state and new is rule:
+            continue
+        state, preferred_at = new or (None, now)
+        if state is not None:
+            to_set.append(
+                TrackPreference(
+                    user_id=user_id,
+                    track_id=track_id,
+                    state=state,
+                    source=source,
+                    preferred_at=preferred_at,
+                )
+            )
+        events.append(
+            PreferenceEvent(
+                user_id=user_id,
+                track_id=track_id,
+                old_state=rated.state,
+                new_state=state,
+                source=source,
+                preferred_at=preferred_at,
+            )
+        )
+    return to_set, events

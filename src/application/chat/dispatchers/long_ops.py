@@ -1,7 +1,6 @@
 """Long-running operation tools (Epic 3) — propose half only.
 
-These tools start background operations (imports, playlist sync, bulk
-assignment apply, workflow runs). Launching an operation is interface-layer work
+These tools start background operations (imports, syncs, workflow runs). Launching an operation is interface-layer work
 (``launch_sse_operation`` needs the operation registry, progress broker, and
 background dispatch), so these tools carry no application-layer ``executor``;
 they are ``launches_operation`` writes. Confirmation runs them through the
@@ -14,7 +13,6 @@ The ``details`` contract each propose stores (consumed by the interface launcher
 
 - ``run_workflow`` — ``{operation, workflow_id}``
 - ``import_connector_playlists`` — ``{operation, connector_name, identifiers, sync_direction, force}``
-- ``apply_playlist_assignments`` — ``{operation, assignment_ids?}``
 - ``sync_playlist_link`` — ``{operation, link_id, direction_override?, confirm_token?}``
 - ``run_sync`` — ``{operation, target, limit?, force?}``
 - ``rebuild_play_history`` — ``{operation, dry_run}``
@@ -35,16 +33,13 @@ from src.application.chat.dispatchers._common import (
     require_str,
     require_str_list,
     require_uuid,
-    require_uuid_list,
 )
 from src.application.chat.dispatchers._targets import (
     FORCED_FETCH,
-    assignment_text,
     connector_label,
     connector_playlist_names,
     direction_text,
     likes_to_send,
-    load_assignments,
     load_link,
     load_workflow,
     name_lines,
@@ -152,55 +147,6 @@ async def handle_import_connector_playlists(
     )
 
 
-# --- apply_playlist_assignments ---------------------------------------------
-
-APPLY_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
-    "type": "object",
-    "properties": {
-        "assignment_ids": {
-            "type": "array",
-            "items": {"type": "string"},
-            "description": "Specific assignment UUIDs to apply; omit to apply all.",
-        },
-    },
-    "additionalProperties": False,
-}
-
-
-async def handle_apply_playlist_assignments(
-    tool_input: Mapping[str, JsonValue], ctx: ToolContext
-) -> JsonValue:
-    raw_ids = tool_input.get("assignment_ids")
-    assignment_ids = (
-        require_uuid_list(tool_input, "assignment_ids") if raw_ids is not None else None
-    )
-    if assignment_ids:
-        count = len(assignment_ids)
-        rows = await load_assignments(ctx, assignment_ids)
-        description = f"Apply {count} playlist rule{plural(count)}"
-        changes = name_lines([
-            f"{quoted(playlist.display_name)} "
-            f"{assignment_text(row.action_type, row.action_value)}"
-            for row, playlist in rows
-        ])
-    else:
-        description = "Apply all your playlist rules"
-        changes = ["Each one tags or rates the tracks of its playlist"]
-    details: JsonDict = {
-        "operation": "apply_playlist_assignments",
-        "assignment_ids": [str(i) for i in assignment_ids] if assignment_ids else None,
-        "changes": changes,
-    }
-    return await propose_action(
-        ctx,
-        "apply_playlist_assignments",
-        tool_input,
-        description,
-        details,
-        label="Apply rules",
-    )
-
-
 # --- sync_playlist_link -----------------------------------------------------
 
 SYNC_PLAYLIST_LINK_INPUT_SCHEMA: JsonDict = {
@@ -268,7 +214,9 @@ RUN_SYNC_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "What to sync: '<service>:plays' brings in listening history, "
                 "'<service>:likes' brings in liked songs, "
-                "'<service>:likes_export' likes the user's songs on that service."
+                "'<service>:likes_export' likes the user's songs on that service, "
+                "'<service>:playlist_rules' rates and tags the songs that were "
+                "added to playlists with a rule."
             ),
         },
         "limit": {
@@ -297,9 +245,15 @@ async def handle_run_sync(
         spec.check(SyncOptions(limit=limit or None, force=force))
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
-    changes = await likes_to_send(ctx, spec) or [
-        "It starts from the beginning" if force else "It adds what is new"
-    ]
+    if spec.kind == "playlist_rules":
+        changes = [
+            "Songs that are new in a playlist get its rating or tag",
+            "Songs that left lose what no other rule gives them",
+        ]
+    else:
+        changes = await likes_to_send(ctx, spec) or [
+            "It starts from the beginning" if force else "It adds what is new"
+        ]
     if limit:
         changes.append(f"It stops after {limit:,}")
     if spec.note:
@@ -437,20 +391,6 @@ SPECS: list[dict[str, object]] = [
         "launches_operation": True,
     },
     {
-        "name": "apply_playlist_assignments",
-        "description": (
-            "Call this to apply tag/preference assignment rules across the "
-            "library, populating playlists in bulk — omit assignment_ids to apply "
-            "all, or pass specific ones. It runs in the background with "
-            "progress."
-        ),
-        "input_schema": APPLY_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA,
-        "dispatch": handle_apply_playlist_assignments,
-        "use_cases": ("ApplyPlaylistAssignmentsUseCase",),
-        "kind": "write",
-        "launches_operation": True,
-    },
-    {
         "name": "sync_playlist_link",
         "description": (
             "Call this to run a playlist sync link now — pass its link_id from "
@@ -467,9 +407,9 @@ SPECS: list[dict[str, object]] = [
     {
         "name": "run_sync",
         "description": (
-            "Call this to sync plays or likes with one of the user's services "
-            "now, for example to bring in today's listening or to like their "
-            "songs elsewhere. Pass the target. It runs in the background with "
+            "Call this to sync plays or likes with one of the user's services, or "
+            "to apply their playlist rules, now: for example to bring in today's "
+            "listening or to like their songs elsewhere. Pass the target. It runs in the background with "
             "progress."
         ),
         "input_schema": RUN_SYNC_INPUT_SCHEMA,
@@ -478,6 +418,7 @@ SPECS: list[dict[str, object]] = [
             "ImportTracksUseCase",
             "ImportLikesUseCase",
             "ExportLikesUseCase",
+            "ApplyPlaylistAssignmentsUseCase",
         ),
         "kind": "write",
         "launches_operation": True,

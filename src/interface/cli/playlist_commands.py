@@ -1146,7 +1146,7 @@ def refresh_playlist(
 
 
 # ---------------------------------------------------------------------------
-# Playlist assignment commands (v0.7.4 epic 4)
+# Playlist rules
 # ---------------------------------------------------------------------------
 
 
@@ -1164,7 +1164,7 @@ def assign_playlist(
     value: Annotated[
         str,
         typer.Option(
-            "--value", "-v", help="hmm/nah/yah/star (preference) or tag string"
+            "--value", "-v", help="star/yah/hmm/skip/nah (preference) or tag string"
         ),
     ],
     connector: Annotated[
@@ -1174,10 +1174,11 @@ def assign_playlist(
         ),
     ] = None,
 ) -> None:
-    """Assign a tag or rating to all tracks in a playlist on a service.
+    """Give a playlist on a service a rule: its songs get a tag or a rating.
 
-    The assignment is applied to all the playlist's tracks on the next
-    ``mixd playlist apply-assignments`` run.
+    ``mixd sync run <service>:playlist_rules`` applies it, to the songs that are
+    there and to those that you add later. A new rating takes the place of the
+    playlist's old one.
 
     Examples:
         mixd playlist assign "Chill Vibes" --action add_tag --value "mood:chill"
@@ -1193,30 +1194,31 @@ def assign_playlist(
 
     cp_id = _resolve_connector_playlist_id(playlist_ref, connector)
 
-    from src.application.use_cases.create_playlist_assignment import (
-        run_create_playlist_assignment,
+    from src.application.use_cases.create_playlist_assignments import (
+        run_create_playlist_assignments,
     )
 
     try:
         result = run_async(
-            run_create_playlist_assignment(
+            run_create_playlist_assignments(
                 user_id=get_cli_user_id(),
-                connector_playlist_id=cp_id,
+                connector_playlist_ids=[cp_id],
                 action_type=action_type,
                 raw_action_value=canonical_value,
             )
         )
     except Exception as e:
-        handle_cli_error(e, "Failed to create assignment")
+        handle_cli_error(e, "Failed to add the rule")
 
     if result.created:
         console.print(
-            f"[green]Assigned[/green] {playlist_ref} → {action_type}={canonical_value} "
-            f"(assignment id: {result.assignment.id})"
+            f"[green]Added the rule[/green] {playlist_ref} → "
+            f"{action_type}={canonical_value}. Run "
+            f"`mixd sync run {result.service}:playlist_rules` to apply it."
         )
     else:
         console.print(
-            f"[dim]Assignment already exists for {action_type}={canonical_value}[/dim]"
+            f"[dim]The rule {action_type}={canonical_value} is there already[/dim]"
         )
 
 
@@ -1238,11 +1240,9 @@ def unassign_playlist(
         ),
     ] = None,
 ) -> None:
-    """Remove an assignment from a playlist on a service.
+    """Remove a rule from a playlist on a service.
 
-    Does NOT clear preferences/tags already written by past applies.
-    Re-run ``apply-assignments`` to clear assignment-sourced metadata for
-    tracks no longer covered by any assignment.
+    The ratings and tags that it gave stay.
 
     Examples:
         mixd playlist unassign "Chill Vibes" --action add_tag --value "mood:chill"
@@ -1292,69 +1292,15 @@ def unassign_playlist(
             execute_use_case(_find_and_delete, user_id=user_id)
         )
     except Exception as e:
-        handle_cli_error(e, "Failed to remove assignment")
+        handle_cli_error(e, "Failed to remove the rule")
 
     if deleted:
         console.print(
-            f"[green]Removed assignment[/green] {action_type}={canonical_value} "
+            f"[green]Removed the rule[/green] {action_type}={canonical_value} "
             f"({assignment_id})"
         )
     else:
-        console.print(
-            f"[yellow]No assignment found[/yellow] for {action_type}={canonical_value}"
-        )
-
-
-@app.command(name="apply-assignments")
-def apply_assignments() -> None:
-    """Apply all configured playlist assignments.
-
-    For each assignment, walks the cached connector playlist's tracks and
-    applies the action (set_preference / add_tag). Manual preferences
-    are never overwritten. Tracks removed from a playlist since the
-    last run have their assignment-sourced metadata cleared (manual stays).
-
-    Re-running on unchanged playlists is idempotent — re-applies use
-    ON CONFLICT DO NOTHING so duplicates are silent.
-    """
-    from src.application.use_cases.apply_playlist_assignments import (
-        run_apply_playlist_assignments,
-    )
-
-    try:
-        result = run_async(run_apply_playlist_assignments(user_id=get_cli_user_id()))
-    except Exception as e:
-        handle_cli_error(e, "Apply assignments failed")
-
-    if result.assignments_processed == 0 and not result.skipped:
-        console.print(
-            "[yellow]No active assignments to apply. "
-            "Use `mixd playlist assign` to create one.[/yellow]"
-        )
-        return
-
-    table = Table(
-        title="Playlist Assignments Applied", show_header=False, header_style="bold"
-    )
-    table.add_column("", style="bold")
-    table.add_column("", justify="right")
-    table.add_row("Assignments processed", str(result.assignments_processed))
-    table.add_row("Preferences applied", str(result.preferences_applied))
-    table.add_row("Preferences cleared", str(result.preferences_cleared))
-    table.add_row("Tags applied", str(result.tags_applied))
-    table.add_row("Tags cleared", str(result.tags_cleared))
-    if result.conflicts_logged:
-        table.add_row(
-            "Conflicts (logged)", str(result.conflicts_logged), style="yellow"
-        )
-    for skip in result.skipped:
-        err_console.print(
-            f"[yellow]Skipped:[/yellow] {skip.connector_playlist_identifier} — "
-            f"{skip.message}. What it applied earlier stays."
-        )
-    console.print(table)
-    if not result.assignments_processed:
-        raise typer.Exit(1)
+        console.print(f"[yellow]No such rule:[/yellow] {action_type}={canonical_value}")
 
 
 def _resolve_connector_playlist_id(ref: str, connector: str | None) -> UUID:
