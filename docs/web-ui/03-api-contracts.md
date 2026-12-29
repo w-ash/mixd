@@ -274,16 +274,13 @@ Defined in `src/interface/api/schemas/tracks.py`.
   "title": "string",
   "artists": [{ "name": "string", "artist_id": "uuid | null" }],
   "album": "string | null",
+  "cover_url": "string | null",
   "duration_ms": 180000,
   "release_date": "YYYY-MM-DD | null",
   "isrc": "string | null",
   "connector_mappings": [
-    { "connector_name": "spotify", "connector_track_id": "string" }
+    { "connector_name": "spotify", "connector_track_id": "string", "external_url": "string | null" }
   ],
-  "like_status": {
-    "spotify": { "is_liked": true, "liked_at": "ISO8601 | null" },
-    "lastfm": { "is_liked": false, "liked_at": null }
-  },
   "play_summary": {
     "total_plays": 42,
     "first_played": "ISO8601 | null",
@@ -455,6 +452,31 @@ POST   /playlists/{id}/links/{link_id}/sync
 ```
 - **Use case**: `SyncPlaylistLinkUseCase`
 - **Status**: ✅ Implemented (v0.4.4)
+
+### Playlist Rules (v0.13.4)
+
+A rule gives each song that is added to a service's playlist a rating or a tag, once. The code calls it a `PlaylistAssignment`.
+
+```
+GET    /playlist-assignments
+       → { data: Assignment[] }     by service and playlist name
+
+POST   /playlist-assignments
+       body: { connector_playlist_ids: uuid[], action_type: "set_preference" | "add_tag",
+               action_value: str, only_songs_added_later?: bool }
+       → 202 { assignments: Assignment[], operation: { operation_id, run_id } }
+
+DELETE /playlist-assignments/{id}   → 204
+```
+- **All or none**: `404` where the user's account has not shown one of the playlists, `422` where they are on several services, `409` where the user has to sign in first.
+- A rule that is there already stays as it is. A playlist has one rating rule, so a new rating takes the place of the old rule.
+- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. A song that left the playlist loses what the rule gave, unless another rule still gives it. A playlist that gives no answer changes nothing, and the run says so.
+- `only_songs_added_later` (Undo of a removed rule): the first run that can read the playlist takes its songs for handled, and gives them nothing.
+- Removing a rule keeps what it gave.
+
+### Links to a Service (v0.13.4)
+
+A playlist's link, its row in `GET /connectors/{service}/playlists`, and `playlist_changes` of a run have `open_url`, which opens the playlist for others too. Where there is no link, `open_hint` says in the service's words where the user finds it.
 
 ### Playlist Object Schemas
 
@@ -844,14 +866,14 @@ GET    /sync/targets
        → { data: SyncTarget[] }
 
 SyncTarget { id, label, service, kind, modes, note?, self_managed, connection }
-kind: "plays" | "likes" | "likes_export"
+kind: "plays" | "likes" | "likes_export" | "playlist_rules"
 
 POST   /sync/targets/{target}/run
        body: { mode?: "incremental" | "full", since?: str, until?: str, limit?: int, force?: bool }
        → { operation_id: str, run_id: str }
 ```
-- **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
-- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`
+- **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`, `playlist_import`). Nothing lists them by hand.
+- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`, `ApplyPlaylistAssignmentsUseCase`
 - **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it, and `409 SYNC_RUNNING` where mixd syncs the target already, by itself or by hand. Nothing starts.
 - **Background**: returns at once; progress comes over SSE. The run is listed as `sync:<target>`, like a scheduled one.
 - **Status**: ✅ Implemented (v0.13.0)
@@ -1249,6 +1271,8 @@ POST   /now-playing/track
 | *(no use case)* | `POST /account/address/check`, `POST /account/address` | `routes/account.py` | v0.13.1.1 |
 | `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
 | `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
+| `ApplyPlaylistAssignmentsUseCase` | `POST /sync/targets/{service}:playlist_rules/run` | `routes/sync.py` | v0.13.4 |
+| `ListPlaylistAssignmentsUseCase`, `CreatePlaylistAssignmentsUseCase`, `DeletePlaylistAssignmentUseCase` | `/playlist-assignments` | `routes/playlist_assignments.py` | v0.13.4 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |
 | SSE progress streaming | `GET /operations/{id}/progress` | `routes/operations.py` | v0.3.1 |
 | `ListTracksUseCase` | `GET /tracks` | `routes/tracks.py` | v0.3.2 |
