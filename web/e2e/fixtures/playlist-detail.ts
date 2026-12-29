@@ -142,7 +142,9 @@ const syncDialog = (
 
 // ─── States ──────────────────────────────────────────────────────────────────
 
-export const playlistDetailMocks = playlistDetail([makeLink(SYNCED)]);
+export const playlistDetailMocks = playlistDetail([
+  makeLink({ ...SYNCED, open_url: "https://open.example/playlist/1" }),
+]);
 
 export const LONG_NAME =
   "Songs to Play While Watching the City Lights Blur Past at 2 A.M. — Vol. III";

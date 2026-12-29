@@ -99,6 +99,14 @@ describe("read dependencies", () => {
     expect(tagsForPath("/api/v1/sync/targets")).toEqual(["connectors"]);
     expect(writeTags("/api/v1/sync/targets")).toEqual(["connectors"]);
   });
+
+  it("reads the waiting likes again after a rating or a new setting", () => {
+    expect(tagsForPath("/api/v1/imports/checkpoints")).toEqual([
+      "checkpoints",
+      "tracks",
+      "settings",
+    ]);
+  });
 });
 
 describe("write tags", () => {
@@ -111,7 +119,6 @@ describe("write tags", () => {
     "/api/v1/sync/targets/{target}/run",
     "/api/v1/imports/spotify/history",
     "/api/v1/connectors/{service}/playlists/import",
-    "/api/v1/playlist-assignments/apply-bulk",
     "/api/v1/playlists/{playlist_id}/links/{link_id}/sync",
     "/api/v1/operation-runs/{run_id}/retry-failed",
   ])("puts the run that %s starts on the activity list", (route) => {

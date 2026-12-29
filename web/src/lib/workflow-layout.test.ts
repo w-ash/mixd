@@ -144,7 +144,14 @@ describe("measuredSizes", () => {
 describe("layoutWorkflow", () => {
   it("keeps each node's measured size, for what is placed by it later", async () => {
     const { nodes } = await layoutWorkflow(
-      [{ id: "src", type: "source.liked_tracks", config: {}, upstream: [] }],
+      [
+        {
+          id: "src",
+          type: "source.preferred_tracks",
+          config: {},
+          upstream: [],
+        },
+      ],
       new Map([["src", { width: 310, height: 96 }]]),
     );
 

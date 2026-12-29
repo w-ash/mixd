@@ -71,7 +71,7 @@ function seedNode(id = "n1") {
     id,
     type: "source",
     position: { x: 0, y: 0 },
-    data: { taskId: id, nodeType: "source.liked_tracks", config: {} },
+    data: { taskId: id, nodeType: "source.preferred_tracks", config: {} },
   };
 }
 
@@ -218,7 +218,7 @@ describe("EditorToolbar", () => {
         description: null,
         definition_version: 2,
         task_count: 4,
-        node_types: ["source.liked_tracks"],
+        node_types: ["source.preferred_tracks"],
         created_at: "2026-05-30T00:00:00Z",
         updated_at: "2026-06-01T00:00:00Z",
         last_run: null,

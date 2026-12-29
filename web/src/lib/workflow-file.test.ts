@@ -32,7 +32,7 @@ const VALID_DEF: WorkflowDefSchemaInput = {
   description: "8+ plays in 30 days",
   version: "1.0",
   tasks: [
-    { id: "src", type: "source.liked_tracks", config: {}, upstream: [] },
+    { id: "src", type: "source.preferred_tracks", config: {}, upstream: [] },
     {
       id: "dst",
       type: "destination.create_playlist",
@@ -114,7 +114,10 @@ describe("parseWorkflowFile", () => {
     // A valid type but no id would otherwise seed a node with id=undefined.
     expect(() =>
       parseWorkflowFile(
-        JSON.stringify({ name: "X", tasks: [{ type: "source.liked_tracks" }] }),
+        JSON.stringify({
+          name: "X",
+          tasks: [{ type: "source.preferred_tracks" }],
+        }),
       ),
     ).toThrow(/every task needs a string id and type/);
     expect(() =>

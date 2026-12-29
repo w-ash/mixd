@@ -1,4 +1,4 @@
-import { Heart, MoreHorizontal } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { Fragment, memo } from "react";
 import { Link } from "react-router";
 
@@ -201,12 +201,6 @@ const TrackCard = memo(function TrackCard({
         >
           {track.title}
         </TitleLink>
-        {track.is_liked && (
-          <Heart
-            className="size-3.5 shrink-0 text-status-liked"
-            aria-label="Liked"
-          />
-        )}
       </div>
       <p className="truncate text-sm text-text-muted">
         <ArtistCredits artists={track.artists} />
@@ -281,22 +275,14 @@ const TrackRow = memo(function TrackRow({
       )}
       {/* Number */}
       {hasNumber && (
-        <TableCell className="text-right tabular-nums text-text-muted text-sm">
+        <TableCell className="relative text-right tabular-nums text-text-muted text-sm">
+          {!onToggle && <RowHoverAccent />}
           {place?.number ?? "—"}
         </TableCell>
       )}
-      {/* Liked */}
-      <TableCell className="relative w-8 text-center">
-        {!onToggle && <RowHoverAccent />}
-        {track.is_liked && (
-          <Heart
-            className="mx-auto size-3.5 text-status-liked -translate-y-px"
-            aria-label="Liked"
-          />
-        )}
-      </TableCell>
       {/* Title */}
-      <TableCell fit="flex" className="w-3/5" title={track.title}>
+      <TableCell fit="flex" className="relative w-3/5" title={track.title}>
+        {!onToggle && !hasNumber && <RowHoverAccent />}
         <Link
           to={`/library/${track.id}`}
           state={backLinkState}
@@ -397,7 +383,7 @@ interface TrackTableProps {
 }
 
 /** Covers every column, shown or not. */
-const ALL_COLUMNS = 12;
+const ALL_COLUMNS = 11;
 
 /**
  * Canonical track result list: a full column table on wide content areas, a
@@ -454,9 +440,6 @@ export function TrackTable({
                 </TableHead>
               )}
               {hasNumbers && <TableHead className="text-right">#</TableHead>}
-              <TableHead className="w-8">
-                <span className="sr-only">Liked</span>
-              </TableHead>
               <SortableHead
                 field="title"
                 sort={sort}
@@ -478,7 +461,7 @@ export function TrackTable({
               <SortableHead field="last_played" sort={sort}>
                 Last Played
               </SortableHead>
-              <TableHead className="text-center">Pref</TableHead>
+              <TableHead className="text-center">Rating</TableHead>
               <TableHead fit="hide-middle">Tags</TableHead>
               <TableHead fit="hide-second" className="text-center">
                 Sources

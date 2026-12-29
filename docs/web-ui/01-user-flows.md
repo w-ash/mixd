@@ -195,7 +195,7 @@ With database-backed credential storage, Settings handles the Last.fm web auth f
 **Edge cases**:
 - Disconnecting a connector that was never connected: the delete is a no-op (204), no error.
 - A non-credentialed connector (MusicBrainz, `coming_soon` stubs): disconnect is not offered — there's no credential to remove.
-- Track detail pages and playlists that reference the disconnected service keep showing the data mixd already imported; only the "Edit mapping" affordance disables until reconnect (Flow 2.3).
+- Track detail pages and playlists that reference the disconnected service keep showing the data mixd already imported.
 
 ---
 
@@ -284,9 +284,9 @@ Until step 2 is right, the account keeps the old address.
 5. **Selection**: Clicking a track's title navigates to the track detail page (`/library/{id}`). The back link returns to the list with its search, filters, sort and page.
 
 6. **Acting on tracks** (v0.12.1.5):
-   - **Preference**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
+   - **Rating**: Set, change or clear it in the row. An Undo toast restores the previous value; Cmd/Ctrl+Z runs it.
    - **Row menu**: **Edit tags** and **Add to playlist**. Phone cards carry the same menu.
-   - **Selected tracks**: **Add tags**, **Set preference** and **Add to playlist** in the selection bar.
+   - **Selected tracks**: **Add tags**, **Set rating** and **Add to playlist** in the selection bar.
 
 **Backend calls**:
 | Action | Endpoint | Use Case | Status |
@@ -297,7 +297,7 @@ Until step 2 is right, the account keeps the old address.
 | Sort | `GET /tracks?sort=last_played_desc` | `ListTracksUseCase` (with sort param) | ✅ Implemented (v0.3.2; play sorts v0.10.4) |
 | Play filters | `GET /tracks?min_plays=10`, `?never_played=true`, `?played_within=7`, `?not_played_within=730` | `ListTracksUseCase` | ✅ Implemented (v0.10.4) |
 | Not in library | `GET /tracks?library=out`; the header's count asks for `limit=1` | `ListTracksUseCase` | ✅ Implemented |
-| Set preferences | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
+| Rate | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` | ✅ Implemented (v0.12.1.5) |
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` | ✅ Implemented (v0.8.11) |
 
 **Edge cases**:
@@ -310,69 +310,66 @@ Until step 2 is right, the account keeps the old address.
 
 ### 2.2 Track Detail
 
-**Trigger**: User clicks a track row in the library list.
+**Trigger**: User clicks a track's title in the Library, a playlist, Plays, or an artist's or album's track list.
 
 **Steps**:
 
-1. Track detail page (`/library/{id}`) loads with:
-   - **Header**: cover, title, artists, album, year, duration, then the rating (Star, Yah, Hmm, Skip, Nah) and the tags
-   - **Listening**: total plays, last and first played, a bar chart (hidden below 5 plays), the last 10 plays with their services, and **View all plays** → `/library/plays?track_id={id}`
-   - **Playlists** that hold the song, and **Listen on**, a link for each service
-   - **Matching details**, closed: ISRC, and for each service its title, match method, confidence, and Relink, Unlink and Make primary (Flow 2.3). It opens by itself when a service's title differs or a match is below 80 %.
+1. Track detail page (`/library/{id}`) loads with, in this order:
+   - **Header**: cover, title, artists, album, year and duration; the rating (Star, Yah, Hmm, Skip, Nah) with its meaning in words; the tags; and **Listen on**, a link for each streaming service that has the song
+   - **Listening**: total plays, last and first played, a bar chart (hidden below 5 plays), the last 5 days with a play, how often and at which service, and **View all plays** → `/library/plays?track_id={id}`
+   - **Playlists** that hold the song: 8, then **Show N more**
+   - **Matching details**, closed: how each service was matched, ISRC, and the repairs (Flow 2.3)
 
-2. **Actions**: change the rating, add or remove tags, **Add to playlist**, and in the "…" menu **Merge with…**.
+2. **Actions**: change the rating, add or remove tags, and **Add to playlist**.
+
+3. The back link returns to the page that the user came from: Library, Plays, the playlist, the album or the artist.
 
 **Backend calls**:
 | Action | Endpoint | Use Case |
 |--------|----------|----------|
 | Load detail | `GET /tracks/{id}` | `GetTrackDetailsUseCase` |
-| Recent plays | `GET /plays?track_id={id}&limit=10` | `ListPlaysUseCase` |
+| Which services play music | `GET /connectors` | Connector registry |
+| Recent plays | `GET /plays?track_id={id}&limit=50` | `ListPlaysUseCase` |
 | Play chart | `GET /plays/histogram?track_id={id}&tz=...` | `GetPlaysHistogramUseCase` |
-| Rate | `PUT /tracks/{id}/preference` | `SetTrackPreferencesUseCase` |
+| Rate | `POST /tracks/preferences/batch` | `SetTrackPreferencesUseCase` |
 | Add to playlist | `POST /playlists/{id}/tracks` | `AddPlaylistTracksUseCase` |
 
 **Edge cases**:
 - Track is not in the library (Flow 2.1): The page opens as any other, with the line "Not in your library: you haven't played, liked, rated, tagged or saved it."
-- Track has no connector mappings: Show "Not mapped to any services. This track exists only in your Mixd library."
-- Track has no play history: Show "No play data. Import your listening history to see plays."
+- A match is doubtful: Matching details opens by itself, and a line under the header says why ("Apple Music has this as 'Glass Harbour (Live at Vega)'.") and leads there. **This is right** beside it confirms the match. With several doubtful matches the line says how many, and each is confirmed in its own row. A match is doubtful below 80 %, or when the service's title differs in more than spelling (case, accents, punctuation, "Pt." for "Part"), a guest credit, or words for the same recording ("Remastered", "Album Version", "Single Version", "Original Mix", "Bonus Track"). A match that the user made or confirmed never is.
+- Track has no connector mappings: no **Listen on**, and Matching details says "No service has this song".
+- Track has no play history: "No plays yet. They show here after the next import."
+- Cover, album, year or duration not known: placeholder art for the cover; the others are left out.
 - Track was deleted: 404 response. Show "Track not found" with link back to library.
 
 ---
 
-### 2.3 Correcting a Bad Connector Mapping
+### 2.3 Repairing a Match
 
-**Trigger**: User notices wrong album art or metadata on a track, indicating a bad mapping. Clicks "Edit" on a connector mapping row.
+**Trigger**: User sees the line about a doubtful match, or finds that a song is wrong or in the library twice, and opens **Matching details** on its page.
 
 **Steps**:
 
-1. A **search modal** opens:
-   - Header: "Find the correct Spotify track" (or whichever connector)
-   - Pre-filled search: current track's "Artist - Title"
-   - Search results show external tracks with: title, artist(s), album, duration, preview button (if available)
+1. Each service's record shows the service's own title, which opens the song there, how it was matched and how sure mixd is. Doubtful ones come first.
 
-2. User searches, browses results, and identifies the correct track.
-   - Each result has a **Select** button.
+2. The user confirms a doubtful record or repairs it:
+   - **This is right**: the match is confirmed, and the warning goes. There is no Undo.
+   - **Move to another song…**: the record belongs to another song in the library. A dialog searches the library, shows the picked song, and **Move** confirms.
+   - **Unlink**: the record is a song of its own. A confirmation says that this can't be undone. A record that no other song has becomes a new track, and the toast links to it.
+   - **Make primary**: only where one service has several records.
+   - **Merge with…**: the song is in the library twice. A dialog finds the other one and shows both; the merge can't be undone.
 
-3. User clicks **Select** on the correct result.
-   - Confirmation dialog: "Replace mapping for 'Track Title' on Spotify?"
-     - Shows old: "Current: external_id_123 (Confidence: 45%)"
-     - Shows new: "New: external_id_456 - 'Correct Album' by Artist"
-   - User confirms.
-
-4. Frontend calls `PATCH /tracks/{id}/mappings/{mapping_id}` with `{ connector_track_id: "new_id" }`.
-   - Success: toast "Mapping updated." Track detail refreshes.
-   - The new mapping gets confidence: 100%, match_method: "manual".
+3. The page refreshes. A record that the user confirmed or moved says "Confirmed by you", and later imports leave it there.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
 |------|----------|----------|--------|
-| 1 | `GET /connectors/{connector}/search?q=...` | Connector search | Needs implementation |
-| 4 | `PATCH /tracks/{id}/mappings/{mapping_id}` | Manual mapping correction | ✅ Implemented |
-
-**Edge cases**:
-- Connector search API rate limited: Show "Search temporarily unavailable. Try again in a moment."
-- User selects a track that's already mapped to another canonical track: Warning dialog "This Spotify track is already linked to 'Other Track'. Proceed anyway?" (could indicate a merge candidate).
-- Connector is disconnected: "Edit" button disabled with tooltip "Reconnect Spotify to fix mappings."
+| Search the library | `GET /tracks?q=...` | `ListTracksUseCase` | ✅ Implemented |
+| Move | `PATCH /tracks/{id}/mappings/{mapping_id}` | `RelinkConnectorTrackUseCase` | ✅ Implemented |
+| This is right | `PATCH /tracks/{id}/mappings/{mapping_id}/confirm` | — | 🔜 v0.13.4 |
+| Unlink | `DELETE /tracks/{id}/mappings/{mapping_id}` | `UnlinkConnectorTrackUseCase` | ✅ Implemented |
+| Make primary | `PATCH /tracks/{id}/mappings/{mapping_id}/primary` | `SetPrimaryMappingUseCase` | ✅ Implemented |
+| Merge | `POST /tracks/{id}/merge` | `MergeTracksUseCase` | ✅ Implemented |
 
 ---
 
@@ -751,16 +748,17 @@ No confirmation dialog — removal is **optimistic with an Undo snackbar** (the 
 **Steps**:
 
 1. The card says what it will do:
-   - From which rating mixd loves a song there: "Star only", or "Yah and Star".
-   - Both counts: "142 likes to send, 3 to take back". Only a rating that the user lowered by hand takes a like back.
+   - "Keep your likes on Last.fm in step with your ratings."
+   - The choice "Yah and Star" or "Star only", with one line on what it does. Last.fm starts at "Star only".
+   - Both counts: "142 likes to send, 4 to take back". A like is taken back only after the user rates the song lower by hand.
 
-2. User clicks **Export**.
+2. User clicks **Update likes**.
    - Calls `POST /sync/targets/lastfm:likes_export/run`.
    - Returns `{ operation_id }`. Progress view shows.
 
 3. Progress: "Sending like 101 of 142..."
 
-4. Completion: "Exported 139 likes, took back 3". The run in Activity says that 3 failed, and why. The next export sends those again.
+4. Completion: "Sent 139 likes, took back 4 likes". The run in Activity says that 3 failed, and why. The next export sends those again.
 
 **Backend calls**:
 | Step | Endpoint | Use Case | Status |
@@ -832,8 +830,8 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. The page has one card for each thing a connected service can sync: likes in, likes out, plays.
-2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. Export then asks how many to send now, with 100 filled in, and a schedule repeats the number and the note before it is saved. An export without such a side effect starts with one click.
+1. The page has one card for each thing a connected service can sync, in the order in which a song's rating comes about: listening history, "Likes Become Ratings", "Playlist Rules" (Flow 4.8), "Ratings Become Likes".
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, and says how many it takes back; 0 only takes likes back. This holds for every service. The first schedule repeats the numbers and the note before it is saved. If the numbers don't load, the card says so and nothing starts.
 3. "Likes from Apple Music" brings hearts in. Each rates its song at least `yah`, and goes on to the other services whose setting takes that rating.
 4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
@@ -848,6 +846,32 @@ With one operation running, the badge leads straight to that run.
 - An Apple Music account without a favorites playlist has no hearts. If mixd can't tell which playlist holds them, the import stops and says so.
 - Taking a like back on one service changes neither the rating nor the other services. Rating the song lower in mixd takes the like back on each.
 - A song the service doesn't have is looked for again later, less often each time.
+
+### 4.8 Playlist Rules (v0.13.4)
+
+**Trigger**: User keeps playlists on a service that mean something, such as "the best ones", and opens Settings → Sync.
+
+**Steps**:
+
+1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. A rule never lowers a rating that a song has.
+2. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
+3. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist.
+4. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got, and Undo leaves them as they are now. If a playlist is no longer in the account, its rule can't be made again, so the user confirms first.
+
+The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule" too.
+
+**Backend calls**:
+| Action | Endpoint |
+|--------|----------|
+| List the rules | `GET /playlist-assignments` |
+| Make a rule for several playlists | `POST /playlist-assignments` |
+| Remove one | `DELETE /playlist-assignments/{id}` |
+| Run now | `POST /sync/targets/{service}:playlist_rules/run` |
+
+**Edge cases**:
+- A playlist has one rating rule, so a new one takes the place of the old, and the dialog says so.
+- A song that leaves a playlist loses what the rule gave it. Its rating falls back to that of another rule, to the one that the user gave it by hand before, or to Yah if it is liked on a service. The section and the rule dialog say so. The section says to remove the rule before you empty a playlist.
+- A playlist that the account no longer shows stays in the list and says so. Its rule can only be removed.
 
 ---
 
@@ -1414,7 +1438,7 @@ The assistant is a persistent right-panel chat over a shared, parity-classified 
 1. Dashboard shows **stat cards** at the top:
    - Total Tracks in the library (Flow 2.1), with breakdown by connector
    - Total Plays (all time)
-   - Ratings (Star, Yah, Hmm, Skip, Nah)
+   - Rated Tracks (with a count for each rating)
    - Playlists (canonical count)
    - Workflows (count, last run status)
 

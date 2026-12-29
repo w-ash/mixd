@@ -56,9 +56,9 @@ const TEST_NODE_TYPES: NodeTypeInfoSchema[] = [
     ],
   },
   {
-    type: "source.liked_tracks",
+    type: "source.preferred_tracks",
     category: "source",
-    description: "Fetch liked tracks from a connector",
+    description: "Fetch rated tracks from a connector",
     output_type: "tracklist",
     config_fields: [],
   },
@@ -124,7 +124,7 @@ describe("useNodeSchemas", () => {
     expect(registered.get("filter.play_count")).toBe(
       result.current.getSchema("filter.play_count"),
     );
-    expect(registered.get("source.liked_tracks")).toEqual([]);
+    expect(registered.get("source.preferred_tracks")).toEqual([]);
   });
 
   it("returns empty schema for unknown node types", async () => {
@@ -274,7 +274,7 @@ describe("useNodeSchemas", () => {
     });
 
     // A source declares no input; nothing consumes a destination's output.
-    expect(result.current.getHandles("source.liked_tracks")).toEqual({
+    expect(result.current.getHandles("source.preferred_tracks")).toEqual({
       input: false,
       output: true,
     });
@@ -299,7 +299,7 @@ describe("useNodeSchemas", () => {
     });
 
     expect(result.current.isLoading).toBe(true);
-    expect(result.current.getHandles("source.liked_tracks")).toEqual({
+    expect(result.current.getHandles("source.preferred_tracks")).toEqual({
       input: false,
       output: true,
     });

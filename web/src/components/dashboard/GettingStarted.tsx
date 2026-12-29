@@ -29,7 +29,7 @@ function StepCard({ step, title, description, to, done, icon }: StepCardProps) {
         className={cn(
           "flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
           done
-            ? "bg-status-liked/15 text-status-liked"
+            ? "bg-status-success/15 text-status-success"
             : "bg-primary/10 text-primary",
         )}
       >
@@ -86,7 +86,7 @@ export function GettingStarted({
           step={2}
           icon={<Upload className="size-4" />}
           title="Import your music"
-          description="Sync liked tracks and listening history."
+          description="Bring in your likes and listening history."
           to="/settings/sync"
           done={hasData}
         />

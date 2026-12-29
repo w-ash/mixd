@@ -51,7 +51,10 @@ export async function openPage(
 ) {
   await page.clock.setFixedTime(FIXED_NOW);
   const api = await installApi(page, {
-    "GET /settings": json({ theme_mode: theme } satisfies UserSettingsResponse),
+    "GET /settings": json({
+      theme_mode: theme,
+      likes_from: { apple: "yah", lastfm: "star", spotify: "yah" },
+    } satisfies UserSettingsResponse),
     ...mocks,
   });
   const settle = async () => {

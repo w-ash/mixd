@@ -92,10 +92,6 @@ const RULES: readonly Rule[] = [
     owns: "operation-runs",
   },
   {
-    match: /^\/api\/v1\/playlist-assignments\/apply-bulk/,
-    owns: "operation-runs",
-  },
-  {
     match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync/,
     owns: "operation-runs",
   },
@@ -117,7 +113,13 @@ const RULES: readonly Rule[] = [
     scoped: true,
   },
   { match: /^\/api\/v1\/assistant\//, owns: "assistant" },
-  { match: /^\/api\/v1\/imports\/checkpoints/, owns: "checkpoints" },
+  // How many likes wait to be sent follows from the ratings and from the rating
+  // that each service takes.
+  {
+    match: /^\/api\/v1\/imports\/checkpoints/,
+    owns: "checkpoints",
+    alsoReads: ["tracks", "settings"],
+  },
   // Proxies the live Spotify/Tidal API — split out of `connectors` so a play
   // import never speculatively refetches it and burns rate limit.
   {

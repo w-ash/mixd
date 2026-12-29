@@ -2,7 +2,7 @@ import { cn } from "#/lib/utils";
 import { findNodeCategory, getNodeCategoryName } from "#/lib/workflow-config";
 
 interface NodeTypeBadgeProps {
-  /** Node type string like "source.liked_tracks" — the category is its prefix. */
+  /** Node type string like "source.preferred_tracks" — the category is its prefix. */
   nodeType: string;
 }
 

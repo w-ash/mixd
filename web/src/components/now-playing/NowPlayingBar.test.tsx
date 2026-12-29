@@ -436,7 +436,7 @@ describe("a seek that comes too late", () => {
 });
 
 const rate = async (name: RegExp) => {
-  await userEvent.click(await findButton(/^Preference for/));
+  await userEvent.click(await findButton(/^Rating for/));
   await userEvent.click(await screen.findByRole("menuitemradio", { name }));
 };
 
@@ -468,7 +468,7 @@ describe("marks", () => {
     const { play } = show(nowPlaying());
 
     expect(
-      await findButton("Preference for Harbor Lights: Yah"),
+      await findButton("Rating for Harbor Lights: Yah"),
     ).toBeInTheDocument();
     expect(button("1 tag for Harbor Lights: dusk")).toBeInTheDocument();
     await play(nowPlaying({ progress_ms: 52_000 }));
@@ -480,12 +480,12 @@ describe("marks", () => {
     hasFocus.mockReturnValue(false);
     api.library["song-a"] = { ...TRACK, preference: "star" };
     show(nowPlaying());
-    await findButton("Preference for Harbor Lights: not set");
+    await findButton("Rating for Harbor Lights: not set");
     expect(api.lookups).toEqual([]);
 
     hasFocus.mockReturnValue(true);
     fireEvent.focus(window);
-    await findButton("Preference for Harbor Lights: Star");
+    await findButton("Rating for Harbor Lights: Star");
     hasFocus.mockReturnValue(false);
     fireEvent.blur(window);
     hasFocus.mockReturnValue(true);
@@ -510,7 +510,7 @@ describe("marks", () => {
     const { queryClient } = show(nowPlaying());
     seedQuery(queryClient, ["/api/v1/tracks"]);
     await rate(/Star/);
-    await findButton("Preference for Harbor Lights: Star");
+    await findButton("Rating for Harbor Lights: Star");
     await screen.findByText("Harbor Lights set to Star");
     expect(wasInvalidated(queryClient, ["/api/v1/tracks"])).toBe(true);
     expect(api.firstMarks).toEqual([
@@ -601,16 +601,16 @@ describe("marks", () => {
     const { play } = show(nowPlaying());
     await rate(/Star/);
     await play(SONG_B);
-    await findButton("Preference for Low Tide: not set");
+    await findButton("Rating for Low Tide: not set");
     // Two services can give the same id to different songs.
     await play(
       nowPlaying({ service: "tidal", item: { title: "Night Ferry" } }),
     );
-    await findButton("Preference for Night Ferry: not set");
+    await findButton("Rating for Night Ferry: not set");
 
     await play(nowPlaying());
     expect(
-      await findButton("Preference for Harbor Lights: Star"),
+      await findButton("Rating for Harbor Lights: Star"),
     ).toBeInTheDocument();
   });
 
@@ -630,11 +630,9 @@ describe("marks", () => {
     await typeTag("dusk");
     await userEvent.click(await findButton("Remove dusk"));
     await userEvent.keyboard("{Escape}");
+    await userEvent.click(await findButton("Rating for Harbor Lights: Star"));
     await userEvent.click(
-      await findButton("Preference for Harbor Lights: Star"),
-    );
-    await userEvent.click(
-      await screen.findByRole("menuitem", { name: "Clear preference" }),
+      await screen.findByRole("menuitem", { name: "Clear rating" }),
     );
     held.resolve();
     await screen.findByText("Failed to add tag");
@@ -646,7 +644,7 @@ describe("marks", () => {
     ]);
     expect(toastTitles()).toEqual([
       "Failed to add tag",
-      "Failed to set preference",
+      "Failed to set rating",
     ]);
   });
 
@@ -689,7 +687,7 @@ describe("marks", () => {
 
   it("stays while the page saves something else", async () => {
     const { queryClient } = show(nowPlaying());
-    await findButton("Preference for Harbor Lights: not set");
+    await findButton("Rating for Harbor Lights: not set");
     act(() => {
       void queryClient
         .getMutationCache()
@@ -701,13 +699,13 @@ describe("marks", () => {
     });
     await pass(50);
 
-    expect(button("Preference for Harbor Lights: not set")).toBeInTheDocument();
+    expect(button("Rating for Harbor Lights: not set")).toBeInTheDocument();
   });
 
   it("lets a page without tracks finish its read while a tag is saved", async () => {
     api.library["song-a"] = { ...TRACK, preference: "yah" };
     const { queryClient } = show(nowPlaying());
-    await findButton("Preference for Harbor Lights: Yah");
+    await findButton("Rating for Harbor Lights: Yah");
     seedQuery(queryClient, ["/api/v1/workflows"], "old");
     const page = Promise.withResolvers<string>();
     const loading = queryClient.fetchQuery({
@@ -727,13 +725,13 @@ describe("marks", () => {
     await rate(/Yah/);
     await userEvent.click(await findButton("Undo"));
 
-    await findButton("Preference for Harbor Lights: not set");
+    await findButton("Rating for Harbor Lights: not set");
     expect(api.rated).toEqual([{ track_id: TRACK.id, state: null }]);
   });
 
   /** Marks the song on another device, after the bar has asked about it. */
   const markElsewhere = async () => {
-    await findButton("Preference for Harbor Lights: not set");
+    await findButton("Rating for Harbor Lights: not set");
     await waitFor(() => expect(api.lookups).toHaveLength(1));
     await pass(50);
     api.library["song-a"] = { ...TRACK, preference: "star", tags: ["dusk"] };
@@ -745,7 +743,7 @@ describe("marks", () => {
     await rate(/Nah/);
     await userEvent.click(await findButton("Undo"));
 
-    await findButton("Preference for Harbor Lights: Star");
+    await findButton("Rating for Harbor Lights: Star");
     expect(api.rated).toEqual([{ track_id: TRACK.id, state: "star" }]);
   });
 
@@ -755,7 +753,7 @@ describe("marks", () => {
     await userEvent.click(button("Add tags to Harbor Lights"));
     await typeTag("Dusk");
     await userEvent.keyboard("{Escape}");
-    await findButton("Preference for Harbor Lights: Star");
+    await findButton("Rating for Harbor Lights: Star");
 
     expect(button("1 tag for Harbor Lights: dusk")).toBeInTheDocument();
     expect(toastTitles()).toEqual([]);
@@ -791,7 +789,7 @@ describe("marks", () => {
     expect(api.lookups).toHaveLength(1);
     await comeBack();
 
-    await findButton("Preference for Harbor Lights: Star");
+    await findButton("Rating for Harbor Lights: Star");
     expect(api.lookups).toHaveLength(2);
   });
 
@@ -834,7 +832,7 @@ describe("marks", () => {
 
   it("rates the song that was playing when the menu opened", async () => {
     const { play } = show(nowPlaying());
-    await userEvent.click(await findButton(/^Preference for/));
+    await userEvent.click(await findButton(/^Rating for/));
     await play(SONG_B);
     expect(await bar()).toHaveTextContent("Harbor Lights");
     await userEvent.click(screen.getByRole("menuitemradio", { name: /Nah/ }));
@@ -845,7 +843,7 @@ describe("marks", () => {
       ]),
     );
     expect(
-      await findButton("Preference for Low Tide: not set"),
+      await findButton("Rating for Low Tide: not set"),
     ).toBeInTheDocument();
   });
 });

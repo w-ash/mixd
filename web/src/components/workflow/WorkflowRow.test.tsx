@@ -17,7 +17,7 @@ const wf: WorkflowSummarySchema = {
   description: "A pipeline",
   definition_version: 1,
   task_count: 3,
-  node_types: ["source.liked_tracks"],
+  node_types: ["source.preferred_tracks"],
   updated_at: "2026-05-30T00:00:00Z",
 };
 

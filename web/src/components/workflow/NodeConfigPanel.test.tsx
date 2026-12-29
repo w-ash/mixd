@@ -93,9 +93,27 @@ const NODE_TYPES: NodeTypeInfoSchema[] = [
     ],
   },
   {
-    type: "source.liked_tracks",
+    type: "destination.create_playlist",
+    category: "destination",
+    description: "Make a playlist",
+    config_fields: [
+      SERVICE_AND_PLAYLIST[1],
+      {
+        key: "public",
+        label: "Public, with a link",
+        field_type: "boolean",
+        required: false,
+        default: false,
+        description: "It shows on your profile, with your name.",
+        options: [],
+        visible_when: { connector: ["apple"] },
+      },
+    ],
+  },
+  {
+    type: "source.preferred_tracks",
     category: "source",
-    description: "Fetch liked tracks",
+    description: "Fetch rated tracks",
     config_fields: [],
   },
   {
@@ -194,7 +212,7 @@ describe("NodeConfigPanel", () => {
     const user = userEvent.setup();
     useEditorStore.setState({
       selectedNodeId: "src_1",
-      nodes: [makeNode("src_1", "source.liked_tracks")],
+      nodes: [makeNode("src_1", "source.preferred_tracks")],
       edges: [],
     });
 
@@ -217,7 +235,7 @@ describe("NodeConfigPanel", () => {
           position: { x: 0, y: 0 },
           data: {
             taskId: "src_1",
-            nodeType: "source.liked_tracks",
+            nodeType: "source.preferred_tracks",
             config: {},
           },
         },
@@ -227,6 +245,37 @@ describe("NodeConfigPanel", () => {
 
     renderWithProviders(<NodeConfigPanel />);
     expect(screen.getByText("No configuration needed")).toBeInTheDocument();
+  });
+
+  it("shows a field only for the choices it goes with, and drops what it hides", async () => {
+    useEditorStore.setState({
+      selectedNodeId: "save",
+      nodes: [
+        makeNode("save", "destination.create_playlist", {
+          connector: "apple",
+          public: true,
+        }),
+      ],
+      edges: [],
+    });
+    renderWithProviders(<NodeConfigPanel />);
+
+    expect(
+      await screen.findByRole("switch", { name: "Public, with a link" }),
+    ).toBeChecked();
+    expect(
+      screen.getByText("It shows on your profile, with your name."),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Service" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Spotify" }),
+    );
+
+    expect(selectedConfig()).toEqual({ connector: "spotify" });
+    expect(
+      screen.queryByRole("switch", { name: "Public, with a link" }),
+    ).not.toBeInTheDocument();
   });
 
   describe("task_ref fields", () => {
@@ -249,8 +298,8 @@ describe("NodeConfigPanel", () => {
       useEditorStore.setState({
         selectedNodeId: "filter_1",
         nodes: [
-          makeNode("src_1", "source.liked_tracks"),
-          makeNode("src_2", "source.liked_tracks"),
+          makeNode("src_1", "source.preferred_tracks"),
+          makeNode("src_2", "source.preferred_tracks"),
           makeNode("filter_1", "filter.by_tracks"),
         ],
         edges: [edge("src_1", "filter_1"), edge("src_2", "filter_1")],
@@ -270,8 +319,8 @@ describe("NodeConfigPanel", () => {
       useEditorStore.setState({
         selectedNodeId: "filter_1",
         nodes: [
-          makeNode("src_1", "source.liked_tracks"),
-          makeNode("src_2", "source.liked_tracks"),
+          makeNode("src_1", "source.preferred_tracks"),
+          makeNode("src_2", "source.preferred_tracks"),
           makeNode("filter_1", "filter.by_tracks"),
         ],
         edges: [edge("src_1", "filter_1")],

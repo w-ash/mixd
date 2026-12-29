@@ -65,7 +65,7 @@ describe("Activity", () => {
       }),
       makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000003",
-        operation_type: "apply_assignments_bulk",
+        operation_type: "sync:spotify:playlist_rules",
         status: "error",
       }),
     ]);
@@ -75,7 +75,7 @@ describe("Activity", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Spotify likes"),
       expect.stringContaining("Play file import"),
-      expect.stringContaining("Apply all assignments"),
+      expect.stringContaining("Spotify playlist rules"),
     ]);
     // A partial run is told apart from both a clean and a failed one.
     expect(within(rows[0]).getByText("Complete")).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("Activity", () => {
       }),
       makeOperationRunSummary({
         id: "00000000-0000-0000-0000-000000000002",
-        operation_type: "apply_assignments_bulk",
+        operation_type: "sync:spotify:playlist_rules",
         initiated_by: "manual",
       }),
     ]);

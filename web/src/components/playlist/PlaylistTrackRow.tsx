@@ -15,6 +15,7 @@ import { Link } from "react-router";
 
 import type { PlaylistEntrySchema } from "#/api/generated/model";
 import { AlbumLink } from "#/components/shared/AlbumLink";
+import { useBackLinkState } from "#/components/shared/BackLink";
 import { GoToAlbumItem } from "#/components/shared/GoToAlbumItem";
 import { TableCard } from "#/components/shared/TableCard";
 import { TitleLink } from "#/components/shared/TitleLink";
@@ -354,6 +355,7 @@ const RowCells = memo(function RowCells(props: ContentProps) {
   const { track } = entry;
   const artists = formatArtists(track.artists);
   const { select, reorder, menu, remove } = controlsOf(props);
+  const backLinkState = useBackLinkState();
   return (
     <>
       <TableCell className="w-8">{select}</TableCell>
@@ -369,6 +371,7 @@ const RowCells = memo(function RowCells(props: ContentProps) {
         <EntryTitle entry={entry}>
           <Link
             to={`/library/${track.id}`}
+            state={backLinkState}
             className="transition-colors hover:text-primary"
           >
             {track.title}
@@ -436,6 +439,7 @@ const CardContent = memo(function CardContent(props: ContentProps) {
   const { track } = entry;
   const artists = formatArtists(track.artists);
   const { select, reorder, menu, remove } = controlsOf(props);
+  const backLinkState = useBackLinkState();
   return (
     <TableCard
       className={props.isDragging ? "bg-surface-elevated" : undefined}
@@ -456,7 +460,9 @@ const CardContent = memo(function CardContent(props: ContentProps) {
     >
       <div className="font-display text-sm font-medium">
         <EntryTitle entry={entry}>
-          <TitleLink to={`/library/${track.id}`}>{track.title}</TitleLink>
+          <TitleLink to={`/library/${track.id}`} state={backLinkState}>
+            {track.title}
+          </TitleLink>
         </EntryTitle>
       </div>
       <p className="truncate text-sm text-text-muted">

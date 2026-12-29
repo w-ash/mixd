@@ -30,11 +30,9 @@ import {
   DetailHeaderSkeleton,
 } from "#/components/shared/skeletons";
 import { useSelectionSet } from "#/hooks/useSelectionSet";
-import { albumPlaces, albumTypeLabel } from "#/lib/album";
+import { albumPlaces, albumTypeLabel, HERO_COVER_SIZE } from "#/lib/album";
 import { formatReleaseYear, formatTotalDuration } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
-
-const COVER_SIZE = "size-40 sm:size-48";
 
 /** What is known of the album. A fact that no service states yet is left out. */
 function AlbumFacts({ album }: { album: AlbumDetailSchema }) {
@@ -85,7 +83,7 @@ function LoadedAlbum({ album }: { album: AlbumDetailSchema }) {
   return (
     <>
       <PageHeader
-        art={<AlbumCover album={album} hero className={COVER_SIZE} />}
+        art={<AlbumCover album={album} hero className={HERO_COVER_SIZE} />}
         title={album.title}
         description={<AlbumArtists album={album} />}
       />
@@ -148,7 +146,7 @@ export function AlbumDetail() {
         back={back}
         skeleton={
           <>
-            <DetailHeaderSkeleton art={COVER_SIZE} subtitleWidth="w-48" />
+            <DetailHeaderSkeleton art={HERO_COVER_SIZE} subtitleWidth="w-48" />
             <BlocksSkeleton count={1} className="mb-6 h-10 w-80" />
             <BlocksSkeleton count={1} className="h-96 w-full rounded-lg" />
           </>

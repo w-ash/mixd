@@ -1,8 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll } from "vitest";
+
+// The first render of a file takes about a second on a busy machine, which is the
+// whole default wait.
+configure({ asyncUtilTimeout: 3_000 });
 
 // jsdom polyfills — APIs missing from jsdom that components rely on
 // ResizeObserver stub reports a desktop-width box on observe() so container

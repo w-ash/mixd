@@ -147,7 +147,9 @@ const ANSWERS: Record<string, object[]> = {
     ),
   ],
   [ASK.draft]: [
-    reply("It starts from your liked tracks and keeps the 25 you play most."),
+    reply(
+      "It starts from the tracks you rated Yah or Star and keeps the 25 you play most.",
+    ),
     ...toolCall(
       { id: "draft", name: "generate_workflow_def", kind: "read" },
       {
@@ -168,6 +170,8 @@ const ANSWERS: Record<string, object[]> = {
         task_count: draftTasks.length,
         changes: [`It has ${draftTasks.length} steps`],
         definition: draft,
+        warning:
+          "This workflow makes a public playlist on Apple Music. Anyone with the link can see it, with your name.",
       },
     ),
   ],
@@ -188,9 +192,7 @@ const ANSWERS: Record<string, object[]> = {
       return_code: 0,
     },
   ],
-  [ASK.thanks]: [
-    reply("Any time. Want the same view for the tracks you have liked?"),
-  ],
+  [ASK.thanks]: [reply("Any time. Want the same view for your Stars?")],
   [ASK.sync]: [
     reply("I can import everything since your last scrobble."),
     ...proposal("sync", "run_sync", "Sync Last.fm plays", "Start sync", {

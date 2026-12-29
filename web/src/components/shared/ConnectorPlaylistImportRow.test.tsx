@@ -41,17 +41,17 @@ const CHILL = makeConnectorPlaylistBrowse({
 
 function setup(playlist: ConnectorPlaylistBrowseSchema = CHILL) {
   const onSelectedChange = vi.fn();
-  const onAssign = vi.fn();
+  const onAddRule = vi.fn();
   renderWithProviders(
     <ConnectorPlaylistImportRow
       playlist={playlist}
       connectorName="spotify"
       selected={false}
       onSelectedChange={onSelectedChange}
-      onAssign={onAssign}
+      onAddRule={onAddRule}
     />,
   );
-  return { onSelectedChange, onAssign };
+  return { onSelectedChange, onAddRule };
 }
 
 const openMenu = () =>
@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("ConnectorPlaylistImportRow", () => {
-  it("renders the playlist, its meta line and its assignment chips", () => {
+  it("renders the playlist, its meta line and what its rules give", () => {
     setup(
       makeConnectorPlaylistBrowse({ ...CHILL, current_assignments: [TAG] }),
     );
@@ -84,28 +84,45 @@ describe("ConnectorPlaylistImportRow", () => {
     expect(onSelectedChange).toHaveBeenCalledWith(true);
   });
 
-  it("offers only tag/rate actions when the playlist has no assignments", async () => {
-    const { onAssign } = setup();
+  it("offers a new rule, and no remove without one", async () => {
+    const { onAddRule } = setup();
 
     await openMenu();
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Add a rule…",
+    ]);
 
-    expect(
-      screen.getByRole("menuitem", { name: "Rate tracks…" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("menuitem", { name: "Re-apply" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("menuitem", { name: /Remove/ }),
-    ).not.toBeInTheDocument();
-
-    await userEvent.click(
-      screen.getByRole("menuitem", { name: "Tag tracks…" }),
-    );
-    expect(onAssign).toHaveBeenCalledWith("tag", CHILL);
+    await userEvent.click(screen.getByRole("menuitem"));
+    expect(onAddRule).toHaveBeenCalledWith(CHILL);
   });
 
-  it("offers re-apply and a remove item per assignment when mapped", async () => {
+  it("opens the playlist at the service, or says where it is", async () => {
+    setup(
+      makeConnectorPlaylistBrowse({
+        ...CHILL,
+        open_url: "https://open.example/playlist/1",
+        open_hint: "In Your Library",
+      }),
+    );
+    await openMenu();
+    expect(
+      screen.getByRole("menuitem", { name: "Open in Spotify" }),
+    ).toHaveAttribute("href", "https://open.example/playlist/1");
+    expect(screen.queryByText("In Your Library")).not.toBeInTheDocument();
+  });
+
+  it("says where a playlist without a link is", async () => {
+    setup(
+      makeConnectorPlaylistBrowse({ ...CHILL, open_hint: "In Your Library" }),
+    );
+    await openMenu();
+    expect(screen.getByText("In Your Library")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: /^Open in/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers to remove each rule", async () => {
     setup(
       makeConnectorPlaylistBrowse({
         ...CHILL,
@@ -114,23 +131,14 @@ describe("ConnectorPlaylistImportRow", () => {
     );
 
     await openMenu();
-
-    expect(
-      screen.getByRole("menuitem", { name: "Re-apply" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("menuitem", { name: "Remove rating" }),
-    ).toBeInTheDocument();
-    // A rating already set reads as an update, not a fresh rating.
-    expect(
-      screen.getByRole("menuitem", { name: "Update rating…" }),
-    ).toBeInTheDocument();
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Add a rule…",
+      "Remove rule: mood:chill",
+      "Remove rule: Star",
+    ]);
   });
 
-  it("DELETEs the assignment behind the Remove item", async () => {
+  it("DELETEs the rule behind the Remove item", async () => {
     const deleteSpy = vi.fn(() => HttpResponse.json({}, { status: 204 }));
     server.use(
       http.delete(`*/api/v1/playlist-assignments/${TAG_ASSIGN_ID}`, deleteSpy),
@@ -141,36 +149,13 @@ describe("ConnectorPlaylistImportRow", () => {
 
     await openMenu();
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
+      screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
     );
 
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledOnce());
   });
 
-  it("applies every assignment when Re-apply is chosen", async () => {
-    const appliedIds: string[] = [];
-    server.use(
-      http.post("*/api/v1/playlist-assignments/:id/apply", ({ params }) => {
-        appliedIds.push(String(params.id));
-        return HttpResponse.json({ tags_applied: 3, preferences_applied: 1 });
-      }),
-    );
-    setup(
-      makeConnectorPlaylistBrowse({
-        ...CHILL,
-        current_assignments: [TAG, RATING],
-      }),
-    );
-
-    await openMenu();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Re-apply" }));
-
-    await waitFor(() =>
-      expect(appliedIds.sort()).toEqual([TAG_ASSIGN_ID, RATING_ASSIGN_ID]),
-    );
-  });
-
-  it("Undo assigns a removed tag again", async () => {
+  it("Undo makes a removed rule again", async () => {
     const created: unknown[] = [];
     server.use(
       http.delete(
@@ -179,7 +164,7 @@ describe("ConnectorPlaylistImportRow", () => {
       ),
       http.post("*/api/v1/playlist-assignments", async ({ request }) => {
         created.push(await request.json());
-        return HttpResponse.json({}, { status: 201 });
+        return HttpResponse.json({}, { status: 202 });
       }),
     );
     renderWithProviders(<Toaster />);
@@ -193,22 +178,23 @@ describe("ConnectorPlaylistImportRow", () => {
 
     await openMenu();
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
+      screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
     );
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
 
     await waitFor(() =>
       expect(created).toEqual([
         {
-          connector_playlist_id: "db-1",
+          connector_playlist_ids: ["db-1"],
           action_type: "add_tag",
           action_value: "mood:chill",
+          only_songs_added_later: true,
         },
       ]),
     );
   });
 
-  it("offers only re-apply and a final remove for a playlist not in the account", async () => {
+  it("offers only a final remove for a playlist not in the account", async () => {
     const deleted: string[] = [];
     server.use(
       http.delete("*/api/v1/playlist-assignments/:id", ({ params }) => {
@@ -227,16 +213,20 @@ describe("ConnectorPlaylistImportRow", () => {
 
     await openMenu();
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Re-apply",
-      "Remove tag: mood:chill",
+      "Remove rule: mood:chill",
     ]);
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Remove tag: mood:chill" }),
+      screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
     );
 
-    // The assignment can't be made again, so there is no Undo to offer.
+    // The rule can't be made again, so the user confirms, and gets no Undo.
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "'Chill Vibes' is no longer in your account, so you can't make this rule again.",
+    );
+    expect(deleted).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove rule" }));
     expect(
-      await screen.findByText("mood:chill removed from 'Chill Vibes'"),
+      await screen.findByText("Removed the mood:chill rule from 'Chill Vibes'"),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Undo" }),

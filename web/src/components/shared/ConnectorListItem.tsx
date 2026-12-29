@@ -11,6 +11,8 @@ interface ConnectorListItemProps {
   muted?: boolean;
   /** In a list of several services, start the content after the longest name. */
   aligned?: boolean;
+  /** Where the item is narrow, the service's name stands above the content. */
+  stacked?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export function ConnectorListItem({
   actions,
   muted = false,
   aligned = false,
+  stacked = false,
 }: ConnectorListItemProps) {
   return (
     <div
@@ -34,15 +37,27 @@ export function ConnectorListItem({
       )}
     >
       <div className="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 gap-3",
+            stacked
+              ? "flex-col gap-1 @lg:flex-row @lg:items-center @lg:gap-3"
+              : "items-center",
+          )}
+        >
           <span className={cn("flex shrink-0", aligned && "@lg:min-w-28")}>
             <ConnectorIcon name={connectorName} />
           </span>
           <div className="min-w-0 flex-1">{children}</div>
         </div>
         {actions && (
-          // Narrow: actions take their own line, indented past the icon.
-          <div className="flex flex-wrap items-center gap-1 pl-9 @lg:pl-0">
+          // Narrow: actions take their own line, level with the content.
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-1",
+              stacked ? "-ml-2 @lg:ml-0" : "pl-9 @lg:pl-0",
+            )}
+          >
             {actions}
           </div>
         )}

@@ -468,6 +468,14 @@ describe("PlaylistDetail — linked services row", () => {
     return renderPlaylistDetail();
   }
 
+  it("opens the linked playlist at its service", async () => {
+    renderWithLink({ open_url: "https://open.example/playlist/1" });
+
+    expect(
+      await screen.findByRole("link", { name: /^Open in/ }),
+    ).toHaveAttribute("href", "https://open.example/playlist/1");
+  });
+
   it("renders a single direction-free 'Sync' action (direction lives in the chip)", async () => {
     renderWithLink({ sync_direction: "pull" });
 

@@ -10,7 +10,6 @@ const STATS: DashboardStatsSchema = {
   total_tracks: 18_412,
   total_plays: 96_250,
   total_playlists: 15,
-  total_liked: 4_307,
   total_favorite_artists: 86,
   tracks_by_connector: {
     spotify: 15_120,
@@ -19,9 +18,8 @@ const STATS: DashboardStatsSchema = {
     musicbrainz: 9_771,
   },
   plays_by_connector: { spotify: 41_038, lastfm: 55_212 },
-  liked_by_connector: { spotify: 4_190, lastfm: 1_522 },
   playlists_by_connector: { spotify: 9, apple: 2 },
-  preference_counts: { star: 212, yah: 840, hmm: 317, nah: 95 },
+  preference_counts: { star: 212, yah: 840, hmm: 317, skip: 58, nah: 95 },
 };
 
 /** A new account, which gets the first-steps cards in place of the statistics. */
@@ -29,11 +27,9 @@ const NO_STATS: DashboardStatsSchema = {
   total_tracks: 0,
   total_plays: 0,
   total_playlists: 0,
-  total_liked: 0,
   total_favorite_artists: 0,
   tracks_by_connector: {},
   plays_by_connector: {},
-  liked_by_connector: {},
   playlists_by_connector: {},
   preference_counts: {},
 };

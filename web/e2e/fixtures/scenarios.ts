@@ -41,6 +41,8 @@ import {
 import { emptyPlays, playMocks } from "./plays";
 import { type ApiMocks, errorRes, json, paged, pending } from "./route-mock";
 import {
+  noCounts,
+  noRules,
   PARTIAL_RUN_ID,
   queueStates,
   runningActivity,
@@ -49,13 +51,19 @@ import {
 import {
   albumIdOf,
   LIBRARY,
-  makeTrackDetail,
-  OUTSIDE_LIBRARY,
   outsideLibraryMatches,
   trackMocks,
+  trackStates,
   writableLibrary,
 } from "./tracks";
-import { appleStep, manyMetricsRun, RUN_ID, WF_A, workflowMocks } from "./workflows";
+import {
+  appleStep,
+  manyMetricsRun,
+  publicStep,
+  RUN_ID,
+  WF_A,
+  workflowMocks,
+} from "./workflows";
 
 /** The whole API for a user with a full library. Every page renders from it. */
 export const populatedApp: ApiMocks = {
@@ -190,6 +198,11 @@ const openStep = async (page: Page) => {
   await page.getByLabel("Most new songs").waitFor();
 };
 
+const openPublicStep = async (page: Page) => {
+  await page.locator('.react-flow__node[data-id="save"]').click();
+  await page.getByLabel("Public, with a link").waitFor();
+};
+
 const browseForStep = async (page: Page) => {
   await openStep(page);
   await openDialog("Browse Apple Music playlists")(page);
@@ -211,10 +224,44 @@ const openImportRowMenu = async (page: Page, name: string | RegExp) => {
   await page.getByRole("button", { name }).first().click();
 };
 
-const removeAssignedTag = async (page: Page) => {
+const removeTagRule = async (page: Page) => {
   await openImportRowMenu(page, /^More actions/);
-  await page.getByRole("menuitem", { name: /^Remove tag/ }).click();
+  await page.getByRole("menuitem", { name: /^Remove rule/ }).click();
   await page.getByRole("button", { name: "Undo" }).waitFor();
+};
+
+const pickRulePlaylists = async (page: Page) => {
+  await page.getByRole("button", { name: "Add a rule" }).click();
+  // Asked only where several services have playlists.
+  await page.getByRole("menuitem", { name: "Spotify playlists" }).click();
+  await page.getByLabel("Select all visible playlists").click();
+  await page.getByRole("button", { name: /^Continue with/ }).waitFor();
+};
+
+const chooseRuleRating = async (page: Page) => {
+  await pickRulePlaylists(page);
+  await page.getByRole("button", { name: /^Continue with/ }).click();
+  await page.getByRole("button", { name: /^Star/ }).click();
+};
+
+const removeLostRule = async (page: Page) => {
+  await page
+    .getByRole("button", { name: "Remove the context:driving rule" })
+    .click();
+  await dialog(page).waitFor();
+};
+
+const scheduleExport = async (page: Page) => {
+  const card = page
+    .getByText("Likes to Last.fm")
+    .locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+  await card.getByRole("button", { name: "Schedule", exact: true }).click();
+  await dialog(page).waitFor();
+};
+
+const askBeforeExport = async (page: Page) => {
+  await page.getByRole("button", { name: "Update likes" }).first().click();
+  await page.getByLabel("How many to send now").waitFor();
 };
 
 const selectEveryImport = async (page: Page) => {
@@ -225,11 +272,11 @@ const selectEveryImport = async (page: Page) => {
 
 const openLostPlaylistMenu = async (page: Page) => {
   await openImportRowMenu(page, "More actions for Unavailable playlist");
-  await page.getByRole("menuitem", { name: /^Remove tag/ }).waitFor();
+  await page.getByRole("menuitem", { name: /^Remove rule/ }).waitFor();
 };
 
 const focusUndo = async (page: Page) => {
-  await removeAssignedTag(page);
+  await removeTagRule(page);
   // An open menu hides the dialog from `getByRole`.
   await page.getByRole("menu").waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
@@ -248,11 +295,11 @@ const selectTwoTracks = async (page: Page) => {
 };
 
 /** A row control of the first track, in the table or on its card. */
-const rowButton = (page: Page, name: "Preference for" | "More actions for") =>
+const rowButton = (page: Page, name: "Rating for" | "More actions for") =>
   page.getByRole("button", { name: `${name} ${LIBRARY[0].title}` });
 
 const openRowMenu =
-  (name: "Preference for" | "More actions for") => async (page: Page) => {
+  (name: "Rating for" | "More actions for") => async (page: Page) => {
     await rowButton(page, name).click();
     await page.getByRole("menu").waitFor();
   };
@@ -264,12 +311,12 @@ const pickRowAction = (item: string) => async (page: Page) => {
 };
 
 const hoverRow = async (page: Page) => {
-  await rowButton(page, "Preference for").hover();
+  await rowButton(page, "Rating for").hover();
   await page.getByRole("tooltip").waitFor();
 };
 
 const setPreference = async (page: Page) => {
-  await openRowMenu("Preference for")(page);
+  await openRowMenu("Rating for")(page);
   await page.getByRole("menuitemradio", { name: /^Yah/ }).click();
   await page.getByRole("button", { name: "Undo" }).waitFor();
 };
@@ -287,12 +334,16 @@ const answerSameName = (button: string) => async (page: Page) => {
 
 const openBulkPreference = async (page: Page) => {
   await selectTwoTracks(page);
-  await page.getByRole("button", { name: "Set preference" }).click();
+  await page.getByRole("button", { name: "Set rating" }).click();
   await page.getByRole("menu").waitFor();
 };
 
-const searchForDuplicate = async (page: Page) => {
-  await openDialog(/^Merge with/)(page);
+const openMatching = (page: Page) => page.getByText("Matching details").click();
+
+/** Open one of the repairs, and look for the other song. */
+const searchFrom = (repair: RegExp) => async (page: Page) => {
+  await openMatching(page);
+  await openDialog(repair)(page);
   await page.keyboard.type("elevator");
   await page.getByRole("option").first().waitFor();
 };
@@ -479,7 +530,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/preference-menu",
     path: "/library",
-    act: openRowMenu("Preference for"),
+    act: openRowMenu("Rating for"),
   },
   {
     name: "library/row-menu",
@@ -490,7 +541,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "library/focus-preference",
     path: "/library",
-    act: (page) => focusByKeyboard(page, rowButton(page, "Preference for")),
+    act: (page) => focusByKeyboard(page, rowButton(page, "Rating for")),
   },
   {
     name: "library/focus-row-menu",
@@ -558,34 +609,29 @@ export const SCENARIOS: Scenario[] = [
   },
 
   ...readStates("track-detail", TRACK, "GET /tracks/{track_id}"),
+  ...eachState("track-detail/", trackStates, { path: TRACK }),
+  { name: "track-detail/matching-open", path: TRACK, act: openMatching },
   {
-    name: "track-detail/outside-library",
+    name: "track-detail/dialog-move",
     path: TRACK,
-    mocks: {
-      "GET /tracks/{track_id}": json(
-        makeTrackDetail({
-          ...OUTSIDE_LIBRARY[0],
-          like_status: {},
-          play_summary: { total_plays: 0 },
-          playlists: [],
-        }),
-      ),
-    },
+    act: searchFrom(/^Move to another song/),
+    region: dialog,
   },
   {
-    name: "track-detail/few-plays",
+    name: "track-detail/dialog-tags",
     path: TRACK,
-    mocks: {
-      "GET /tracks/{track_id}": json(
-        makeTrackDetail({ play_summary: { total_plays: 3 } }),
-      ),
-    },
+    act: openDialog("Add tag"),
+    region: dialog,
   },
-
+  {
+    name: "track-detail/song-playing",
+    path: TRACK,
+    mocks: playingMocks(),
+  },
   {
     name: "track-detail/dialog-merge",
     path: TRACK,
-    act: searchForDuplicate,
+    act: searchFrom(/^Merge with/),
     region: dialog,
   },
   {
@@ -815,10 +861,16 @@ export const SCENARIOS: Scenario[] = [
     region: dialog,
   },
   {
+    name: "playlists/import-picker-row-menu",
+    path: "/playlists",
+    mocks: taggedImport,
+    act: (page) => openImportRowMenu(page, /^More actions/),
+  },
+  {
     name: "playlists/undo-showing",
     path: "/playlists",
     mocks: taggedImport,
-    act: removeAssignedTag,
+    act: removeTagRule,
   },
   {
     name: "playlists/undo-focused",
@@ -958,6 +1010,13 @@ export const SCENARIOS: Scenario[] = [
     mocks: appleStep,
     act,
   })),
+  {
+    name: "workflow-editor/step-public",
+    path: `${WORKFLOW}/edit`,
+    widths: DESKTOP,
+    mocks: publicStep,
+    act: openPublicStep,
+  },
   ...readStates(
     "workflow-run",
     `${WORKFLOW}/runs/${RUN_ID}`,
@@ -983,6 +1042,42 @@ export const SCENARIOS: Scenario[] = [
   ),
   { name: "settings-assistant/full", path: "/settings/assistant" },
   { name: "settings-sync/full", path: "/settings/sync" },
+  { name: "settings-sync/no-rules", path: "/settings/sync", mocks: noRules },
+  {
+    name: "settings-sync/rule-playlists",
+    path: "/settings/sync",
+    act: pickRulePlaylists,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/rule-rating",
+    path: "/settings/sync",
+    act: chooseRuleRating,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-both",
+    path: "/settings/sync",
+    act: askBeforeExport,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-schedule",
+    path: "/settings/sync",
+    act: scheduleExport,
+    region: dialog,
+  },
+  {
+    name: "settings-sync/export-not-counted",
+    path: "/settings/sync",
+    mocks: noCounts,
+  },
+  {
+    name: "settings-sync/remove-lost-rule",
+    path: "/settings/sync",
+    act: removeLostRule,
+    region: dialog,
+  },
   ...eachState("settings-sync/queue-", queueStates, {
     path: "/settings/sync",
     region: exportCard,
@@ -1016,14 +1111,19 @@ export const SCENARIOS: Scenario[] = [
     mocks: playingMocks(),
     widths: MOBILE_SHELL,
   },
-  { name: "now-playing/song", path: "/library", region: playerBar,
-    mocks: playingMocks() },
+  {
+    name: "now-playing/song",
+    path: "/library",
+    region: playerBar,
+    mocks: playingMocks(),
+  },
   {
     name: "now-playing/folded",
     path: "/library",
     region: playerBar,
     mocks: playingMocks(),
-    act: (page) => page.getByRole("button", { name: "Fold the player" }).click(),
+    act: (page) =>
+      page.getByRole("button", { name: "Fold the player" }).click(),
   },
   {
     name: "now-playing/podcast",
@@ -1042,7 +1142,7 @@ export const SCENARIOS: Scenario[] = [
     path: "/chat",
     mocks: playingMocks(),
     act: async (page) => {
-      await page.getByRole("button", { name: /^Preference for/ }).click();
+      await page.getByRole("button", { name: /^Rating for/ }).click();
       await page.getByRole("menu").waitFor();
     },
     widths: MOBILE_SHELL,

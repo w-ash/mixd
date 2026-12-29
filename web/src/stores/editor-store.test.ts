@@ -41,7 +41,7 @@ function edge(source: string, target: string): Edge {
 
 describe("selectIncomingUpstreams", () => {
   const nodes = [
-    node("src_1", "source.liked_tracks"),
+    node("src_1", "source.preferred_tracks"),
     node("src_2", "source.played_tracks"),
     node("merge_1", "combiner.merge_playlists"),
   ];
@@ -53,7 +53,7 @@ describe("selectIncomingUpstreams", () => {
 
   it("returns incoming edge sources with display labels, in edge order", () => {
     expect(selectIncomingUpstreams(nodes, edges, "merge_1")).toEqual([
-      { id: "src_1", label: "liked tracks" },
+      { id: "src_1", label: "preferred tracks" },
       { id: "src_2", label: "played tracks" },
     ]);
   });
@@ -100,7 +100,7 @@ describe("task_ref upkeep on structural edits", () => {
     useEditorStore.setState({
       nodeSchemas: SCHEMAS,
       nodes: [
-        node("src_1", "source.liked_tracks"),
+        node("src_1", "source.preferred_tracks"),
         node("src_2", "source.played_tracks"),
         node("filter_1", "filter.by_tracks", {
           primary_input: "src_1",

@@ -3,6 +3,7 @@ import type { ConnectorMappingSchema } from "#/api/generated/model";
 import { useUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDelete } from "#/api/generated/tracks/tracks";
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { MappingInfoCard } from "#/components/shared/MappingInfoCard";
+import { getConnectorLabel } from "#/lib/connector-brand";
 import { toasts } from "#/lib/toasts";
 
 interface UnlinkMappingDialogProps {
@@ -24,16 +25,16 @@ export function UnlinkMappingDialog({
         onSuccess: (response) => {
           const orphanId =
             response.status === 200 ? response.data.orphan_track_id : null;
-          toasts.success("Mapping unlinked", {
+          toasts.success("Record unlinked", {
             description: orphanId ? (
               <span>
-                An orphan track was created.{" "}
+                It is a song of its own now.{" "}
                 <Link to={`/library/${orphanId}`} className="underline">
                   View it
                 </Link>
               </span>
             ) : (
-              "The mapping has been removed."
+              "It no longer counts as this song."
             ),
           });
           onOpenChange(false);
@@ -46,8 +47,8 @@ export function UnlinkMappingDialog({
     <ConfirmationDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Unlink Mapping"
-      description={`Remove this ${mapping.connector_name} mapping from the track.`}
+      title={`Unlink the ${getConnectorLabel(mapping.connector_name)} record`}
+      description="mixd stops counting this record as the song."
       confirmLabel={unlinkMutation.isPending ? "Unlinking..." : "Unlink"}
       destructive
       isPending={unlinkMutation.isPending}
@@ -58,10 +59,8 @@ export function UnlinkMappingDialog({
       <MappingInfoCard mapping={mapping} />
 
       <div className="rounded-md bg-status-error/10 p-3 text-sm text-text-muted">
-        <strong className="text-text">This cannot be undone.</strong> The
-        mapping will be permanently removed from this track. If no other
-        mappings reference this external track, an orphan track will be
-        auto-created.
+        <strong className="text-text">You can't undo this.</strong> If the
+        record belongs to no other song, it becomes a song of its own in mixd.
       </div>
     </ConfirmationDialog>
   );

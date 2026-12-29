@@ -1,5 +1,9 @@
 import type { WorkflowTaskDefSchemaInput } from "#/api/generated/model";
-import type { ToolCall } from "#/stores/chat-store";
+import {
+  type SaveProposal,
+  saveProposalOf,
+  type ToolCall,
+} from "#/stores/chat-store";
 
 // The save_workflow knowledge (proposal detection, definition-stripping) that
 // ToolResultCard's dispatcher and the preview card share.
@@ -44,12 +48,6 @@ export function isGenerateWorkflowResult(
   );
 }
 
-/** The save proposal a preview card's Save button confirms. */
-export interface SaveProposal {
-  actionId: string;
-  mode: "create" | "update";
-}
-
 // --- save_workflow proposal helpers (used by the ToolResultCard dispatcher) ---
 
 interface PendingConfirmationResult {
@@ -72,12 +70,8 @@ export function findSaveProposal(
   siblings: ToolCall[] | undefined,
 ): SaveProposal | undefined {
   for (const sibling of siblings ?? []) {
-    if (sibling.name !== "save_workflow" || sibling.isError) continue;
-    if (!isPendingConfirmation(sibling.result)) continue;
-    return {
-      actionId: sibling.result.action_id,
-      mode: sibling.result.details.mode === "update" ? "update" : "create",
-    };
+    const proposal = saveProposalOf(sibling);
+    if (proposal) return proposal;
   }
   return undefined;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConnectorMappingSchema } from "#/api/generated/model";
-import { renderWithProviders, screen } from "#/test/test-utils";
+import { renderWithProviders, screen, within } from "#/test/test-utils";
 
 import { MappingList } from "./MappingList";
 
@@ -23,40 +23,65 @@ function makeMapping(
   };
 }
 
-describe("MappingList", () => {
-  it("renders an Open link from mapping.external_url when present", () => {
-    renderWithProviders(
-      <MappingList
-        trackId="t1"
-        trackTitle="Paranoid Android"
-        mappings={[makeMapping()]}
-      />,
-    );
+function renderRows(connector_mappings: ConnectorMappingSchema[]) {
+  renderWithProviders(
+    <MappingList
+      track={{ id: "t1", title: "Paranoid Android", connector_mappings }}
+      confirmation={{ confirm: () => {}, isPending: false }}
+    />,
+  );
+  return screen.getAllByRole("listitem");
+}
 
-    const link = screen.getByRole("link", { name: /Open/ });
-    expect(link).toHaveAttribute(
-      "href",
-      "https://open.spotify.com/track/sp-123",
-    );
+const lastfm = (overrides: Partial<ConnectorMappingSchema> = {}) =>
+  makeMapping({
+    mapping_id: "m2",
+    connector_name: "lastfm",
+    connector_track_id: "lf-456",
+    external_url: null,
+    ...overrides,
   });
 
-  it("omits the Open link when mapping.external_url is null", () => {
-    renderWithProviders(
-      <MappingList
-        trackId="t1"
-        trackTitle="Some Track"
-        mappings={[
-          makeMapping({
-            connector_name: "lastfm",
-            connector_track_id: "lf-456",
-            external_url: null,
-          }),
-        ]}
-      />,
-    );
+describe("MappingList", () => {
+  it("opens the song at its service from the title, where there is a page", () => {
+    const [spotify, other] = renderRows([makeMapping(), lastfm()]);
 
     expect(
-      screen.queryByRole("link", { name: /Open/ }),
-    ).not.toBeInTheDocument();
+      within(spotify).getByRole("link", { name: "Paranoid Android" }),
+    ).toHaveAttribute("href", "https://open.spotify.com/track/sp-123");
+    expect(within(other).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("puts a doubtful record first and says why it is one", () => {
+    const [first, second] = renderRows([
+      makeMapping(),
+      lastfm({ connector_track_title: "Paranoid Android (Live)" }),
+    ]);
+
+    expect(first).toHaveTextContent("Different title");
+    expect(second).not.toHaveTextContent("Different title");
+  });
+
+  it("calls a record that the user chose theirs, with no percentage", () => {
+    const [row] = renderRows([
+      makeMapping({ origin: "manual_override", confidence: 62 }),
+    ]);
+
+    expect(row).toHaveTextContent("Confirmed by you");
+    expect(row).not.toHaveTextContent("62%");
+  });
+
+  it("speaks of a primary record only where a service has several", () => {
+    const [main, spare, alone] = renderRows([
+      makeMapping(),
+      makeMapping({ mapping_id: "m3", is_primary: false }),
+      lastfm(),
+    ]);
+
+    expect(within(main).getByText("Primary")).toBeInTheDocument();
+    expect(
+      within(spare).getByRole("button", { name: "Make primary" }),
+    ).toBeInTheDocument();
+    expect(alone).not.toHaveTextContent(/primary/i);
   });
 });

@@ -1,12 +1,14 @@
 import { ChatCard } from "#/components/chat/ChatCard";
-import { ChatNotice } from "#/components/chat/ChatNotice";
 import {
   ConfirmationControls,
   type ConfirmationWords,
 } from "#/components/chat/ConfirmationControls";
+import {
+  ProposalChanges,
+  ProposalWarning,
+} from "#/components/chat/ProposalNotes";
 import { GenericToolResultCard } from "#/components/chat/ToolResultCard";
-import { cn } from "#/lib/utils";
-import { isSettled, useChatStore } from "#/stores/chat-store";
+import { isSettled, proposalNotes, useChatStore } from "#/stores/chat-store";
 
 const words = (confirmLabel: string): ConfirmationWords => ({
   confirm: confirmLabel,
@@ -26,19 +28,6 @@ interface ConfirmationCardProps {
   toolName: string;
   onConfirm: (actionId: string) => void;
   onCancel: (actionId: string) => void;
-}
-
-/** Narrow an unknown detail value to `string[]` (the before/after lines). */
-function asChanges(value: unknown): string[] | undefined {
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
-    return value as string[];
-  }
-  return undefined;
-}
-
-/** Narrow an unknown detail value to a non-empty string. */
-function asString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 /**
@@ -66,12 +55,8 @@ export function ConfirmationCard({
     (s) => s.confirmationStates[actionId] ?? "pending",
   );
 
-  // A change that only repeats the title says nothing more.
-  const changes = asChanges(details.changes)?.filter(
-    (line) => line !== description,
-  );
-  const isDestructive = asString(details.severity) === "destructive";
-  const warning = asString(details.warning);
+  const { changes, warning } = proposalNotes(details);
+  const isDestructive = details.severity === "destructive";
 
   return (
     <ChatCard
@@ -80,36 +65,16 @@ export function ConfirmationCard({
       title={description}
     >
       {changes ? (
-        <ul className="space-y-1 font-body text-sm text-text-muted">
-          {changes.map((line, index) => (
-            <li
-              // biome-ignore lint/suspicious/noArrayIndexKey: changes are static render-once lines that may repeat
-              key={index}
-              className="flex gap-2"
-            >
-              <span
-                aria-hidden="true"
-                className="mt-2 size-1 shrink-0 rounded-full bg-text-faint"
-              />
-              <span className="min-w-0 break-words">{line}</span>
-            </li>
-          ))}
-        </ul>
+        // A change that only repeats the title says nothing more.
+        <ProposalChanges
+          changes={changes.filter((line) => line !== description)}
+        />
       ) : (
         <GenericToolResultCard result={details} />
       )}
 
       {warning && !isSettled(state) && (
-        <ChatNotice
-          role="alert"
-          isError={isDestructive}
-          className={cn(
-            "mt-3 rounded-md px-3 py-2",
-            isDestructive ? "bg-destructive/10 text-text" : "bg-text-faint/10",
-          )}
-        >
-          {warning}
-        </ChatNotice>
+        <ProposalWarning warning={warning} isDestructive={isDestructive} />
       )}
 
       <ConfirmationControls

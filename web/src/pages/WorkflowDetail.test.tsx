@@ -27,7 +27,7 @@ const mockWorkflow = {
   definition_version: 3,
   task_count: 3,
   node_types: [
-    "source.liked_tracks",
+    "source.preferred_tracks",
     "filter.play_count",
     "destination.playlist",
   ],
@@ -48,7 +48,7 @@ const mockWorkflow = {
     tasks: [
       {
         id: "source",
-        type: "source.liked_tracks",
+        type: "source.preferred_tracks",
         config: { service: "spotify" },
         upstream: [],
       },

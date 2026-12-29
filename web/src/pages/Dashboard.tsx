@@ -1,11 +1,4 @@
-import {
-  Headphones,
-  Heart,
-  ListMusic,
-  Music,
-  Sparkles,
-  Users,
-} from "lucide-react";
+import { Headphones, ListMusic, Music, Sparkles, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { DashboardStatsSchema } from "#/api/generated/model";
@@ -29,6 +22,7 @@ import { useConnectors } from "#/hooks/useConnectors";
 import { isConnectable } from "#/lib/connectors";
 import { formatCount } from "#/lib/format";
 import { pluralize } from "#/lib/pluralize";
+import { PREFERENCES } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
 /* ── Stat card ───────────────────────────────────────────── */
@@ -101,9 +95,7 @@ function StatCard({
   );
 }
 
-/* ── Preference stat card ────────────────────────────────── */
-
-const PREFERENCE_ORDER = ["star", "yah", "hmm", "nah"] as const;
+/* ── Rating stat card ────────────────────────────────── */
 
 function PreferenceStatCard({
   counts,
@@ -117,7 +109,7 @@ function PreferenceStatCard({
 
   return (
     <article
-      className="animate-fade-up rounded-xl border border-border-muted bg-surface p-5 space-y-1"
+      className="animate-fade-up rounded-xl border border-border-muted bg-surface p-5 space-y-1 sm:col-span-2"
       style={delay ? { animationDelay: delay } : undefined}
     >
       <span className="text-text-faint">
@@ -132,7 +124,7 @@ function PreferenceStatCard({
 
       {hasAny && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 border-t border-border-muted mt-3">
-          {PREFERENCE_ORDER.map((state) => {
+          {PREFERENCES.map(({ value: state, name }) => {
             const count = counts[state] ?? 0;
             if (count === 0) return null;
             return (
@@ -140,8 +132,10 @@ function PreferenceStatCard({
                 key={state}
                 className="flex items-center gap-1.5 text-xs text-text-faint"
               >
-                <PreferenceBadge state={state} />
-                <span className="font-mono">{formatCount(count)}</span>
+                <PreferenceBadge state={state} decorative />
+                <span>
+                  {name} <span className="font-mono">{formatCount(count)}</span>
+                </span>
               </span>
             );
           })}
@@ -184,27 +178,20 @@ function StatsGrid({ stats }: { stats: DashboardStatsSchema }) {
         delay="50ms"
       />
       <StatCard
-        icon={<Heart className="size-5" />}
-        label="Liked Tracks"
-        value={stats.total_liked}
-        breakdown={stats.liked_by_connector}
-        delay="100ms"
-      />
-      <StatCard
         icon={<ListMusic className="size-5" />}
         label={playlistsLabel}
         value={stats.total_playlists}
         breakdown={stats.playlists_by_connector}
-        delay="150ms"
+        delay="100ms"
       />
       <StatCard
         icon={<Users className="size-5" />}
         label="Favorite Artists"
         value={stats.total_favorite_artists}
-        delay="200ms"
+        delay="150ms"
         to="/artists?favorites=1"
       />
-      <PreferenceStatCard counts={stats.preference_counts} delay="250ms" />
+      <PreferenceStatCard counts={stats.preference_counts} delay="200ms" />
     </div>
   );
 }
@@ -245,7 +232,7 @@ export function Dashboard() {
         errorHeading="Failed to load statistics"
         skeleton={
           <CardGridSkeleton
-            count={6}
+            count={5}
             gridClassName="sm:grid-cols-2 lg:grid-cols-3"
             bars={["size-5", "h-8 w-24", "h-3 w-16"]}
           />

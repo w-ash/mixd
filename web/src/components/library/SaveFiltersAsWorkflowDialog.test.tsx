@@ -126,18 +126,34 @@ describe("SaveFiltersAsWorkflowDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it("surfaces the narrows-to-liked note when set", () => {
+  it("says where the workflow starts, and that the other filters stay behind", () => {
     renderWithProviders(
       <SaveFiltersAsWorkflowDialog
         open
         onOpenChange={vi.fn()}
         filters={{ tags: ["mood:chill"] }}
-        narrowsToLiked
+        isPartial
       />,
     );
     expect(
-      screen.getByText(/start from your liked tracks/),
+      screen.getByText(
+        /search, source and play filters are not part of it.*starts from the songs you rated Yah or Star/,
+      ),
     ).toBeInTheDocument();
+  });
+
+  it("says how many songs the workflow takes, and which ones", () => {
+    renderWithProviders(
+      <SaveFiltersAsWorkflowDialog
+        open
+        onOpenChange={vi.fn()}
+        filters={{ preference: "star" }}
+      />,
+    );
+
+    expect(
+      screen.getByText(/It takes the 100 songs that you rated last\./),
+    ).toHaveTextContent("Saved filter: rating=star.");
   });
 
   it("asks for the service of the new playlists where there is a choice", async () => {

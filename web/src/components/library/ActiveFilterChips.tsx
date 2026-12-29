@@ -1,5 +1,4 @@
 import { DismissibleChip } from "#/components/shared/DismissibleChip";
-import { preferenceName } from "#/components/shared/PreferenceToggle";
 import { TagChip } from "#/components/shared/TagChip";
 import type {
   LibraryFilters,
@@ -7,6 +6,7 @@ import type {
 } from "#/hooks/useLibraryFilters";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { recencyLabel } from "#/lib/play-filters";
+import { preferenceName } from "#/lib/preferences";
 
 interface ActiveFilterChipsProps {
   filters: LibraryFilters;
@@ -42,18 +42,8 @@ export function ActiveFilterChips({
     chips.push(
       <DismissibleChip
         key="preference"
-        label={`Preference: ${preferenceName(filters.preference)}`}
+        label={`Rating: ${preferenceName(filters.preference)}`}
         onRemove={() => setFilter("preference", null)}
-      />,
-    );
-  }
-
-  if (filters.liked) {
-    chips.push(
-      <DismissibleChip
-        key="liked"
-        label={filters.liked === "true" ? "Liked" : "Not liked"}
-        onRemove={() => setFilter("liked", null)}
       />,
     );
   }

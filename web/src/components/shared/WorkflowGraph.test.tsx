@@ -21,7 +21,7 @@ import { renderWithProviders, screen, userEvent } from "#/test/test-utils";
 import { WorkflowGraph } from "./WorkflowGraph";
 
 const sampleTasks: WorkflowTaskDefSchemaInput[] = [
-  { id: "src", type: "source.liked_tracks", config: {}, upstream: [] },
+  { id: "src", type: "source.preferred_tracks", config: {}, upstream: [] },
   {
     id: "flt",
     type: "filter.play_count",

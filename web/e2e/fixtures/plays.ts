@@ -59,6 +59,19 @@ const HISTOGRAM: PlayHistogramResponse = {
   })),
 };
 
+/** One song over three years, with the months in which it was not played. */
+const MONTHLY_PLAYS = [
+  ...[2, 9, 14, 11, 6, 4, 3, 0, 1, 5, 7, 4, 2, 2, 0, 0, 0, 1, 0, 3],
+  ...[8, 6, 4, 2, 1, 0, 0, 0, 0, 2, 3, 1, 0, 5, 9, 7, 4, 6, 3, 8],
+];
+const TRACK_HISTOGRAM: PlayHistogramResponse = {
+  bucket: "month",
+  bins: MONTHLY_PLAYS.map((count, i) => ({
+    bucket_start: new Date(Date.UTC(2023, 4 + i)).toISOString(),
+    count,
+  })),
+};
+
 /** `track_id` narrows the feed, as Track Detail asks for one track's plays. */
 const feed: Mock = ({ query }) => {
   const trackId = query.get("track_id");
@@ -71,7 +84,8 @@ const feed: Mock = ({ query }) => {
 
 export const playMocks: ApiMocks = {
   "GET /plays": feed,
-  "GET /plays/histogram": json(HISTOGRAM),
+  "GET /plays/histogram": ({ query }) =>
+    json(query.has("track_id") ? TRACK_HISTOGRAM : HISTOGRAM),
 };
 
 export const emptyPlays: ApiMocks = {
