@@ -47,9 +47,7 @@ class SpotifyConstants:
 
     SEARCH_DEFAULT_LIMIT: Final = 5  # candidates a caller gets without asking
     SEARCH_MAX_LIMIT: Final = 10  # max results per search query (Feb 2026 API)
-    LIBRARY_CONTAINS_BATCH_SIZE: Final = (
-        40  # /me/library/contains max per request (Feb 2026 API)
-    )
+    LIBRARY_BATCH_SIZE: Final = 40  # /me/library, and its /contains: max per request
     TRACKS_BATCH_SIZE: Final = 50  # GET /tracks?ids= max ids per request
     ALBUMS_BATCH_SIZE: Final = 20  # GET /albums?ids= max ids per request
     FALLBACK_SIMILARITY_THRESHOLD: Final[float] = 0.7

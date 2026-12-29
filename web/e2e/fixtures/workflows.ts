@@ -46,7 +46,7 @@ export function runToCompletion(nodeIds: string[]): SSEFrame[] {
     ...nodeIds.map((nodeId, index) =>
       frame("node_status", {
         node_id: nodeId,
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: index + 1,
         total_nodes: nodeIds.length,
@@ -62,7 +62,7 @@ export function runToCompletion(nodeIds: string[]): SSEFrame[] {
 
 /** A six-step pipeline: one node of each kind that a linear workflow uses. */
 const TASKS: WorkflowTaskDefSchemaOutput[] = [
-  { id: "liked", type: "source.liked_tracks", config: {}, upstream: [] },
+  { id: "liked", type: "source.preferred_tracks", config: {}, upstream: [] },
   {
     id: "plays",
     type: "enricher.play_history",
@@ -201,7 +201,7 @@ const WORKFLOWS: WorkflowSummarySchema[] = [
     name: "New Draft",
     description: null,
     task_count: 1,
-    node_types: ["source.liked_tracks"],
+    node_types: ["source.preferred_tracks"],
     updated_at: daysAgo(200),
   }),
 ];
@@ -279,6 +279,7 @@ const RUNS: WorkflowRunSummarySchema[] = (
 );
 
 const PLAYLIST_CHANGES: PlaylistChanges = {
+  open_url: "https://open.example/playlist/1",
   tracks_added: [
     {
       track_id: fixtureId("track", 1),
@@ -377,7 +378,7 @@ const VERSIONS: WorkflowVersionSchema[] = [2, 1].map((version) => ({
 }));
 
 const NODE_TYPES: NodeTypeInfoSchema[] = [
-  ["source.liked_tracks", "source", "Tracks you liked on a service"],
+  ["source.preferred_tracks", "source", "Tracks you liked on a service"],
   ["source.playlist", "source", "Every track in one playlist"],
   ["enricher.play_history", "enricher", "Add play counts and dates"],
   ["filter.by_play_history", "filter", "Keep tracks by plays or recency"],
@@ -468,6 +469,63 @@ export const appleStep: ApiMocks = {
   ] satisfies NodeTypeInfoSchema[]),
 };
 
+/** The last step makes a playlist where the user can choose to have a link. */
+export const publicStep: ApiMocks = {
+  "GET /workflows/{workflow_id}": json({
+    ...workflowDetail(),
+    definition: {
+      ...workflowDetail().definition,
+      tasks: [
+        ...TASKS.slice(0, -1),
+        {
+          id: "save",
+          type: "destination.create_playlist",
+          config: { name: "Hidden Gems {date}", connector: "apple" },
+          upstream: ["top_25"],
+        },
+      ],
+    },
+  }),
+  "GET /workflows/nodes": json([
+    ...NODE_TYPES.filter(
+      ({ type }) => type !== "destination.create_playlist",
+    ),
+    {
+      type: "destination.create_playlist",
+      category: "destination",
+      description: "Make a new playlist",
+      input_type: "tracklist",
+      output_type: "playlist_id",
+      config_fields: [
+        field({
+          key: "name",
+          label: "Name",
+          field_type: "string",
+          required: true,
+        }),
+        field({
+          key: "connector",
+          label: "Service",
+          field_type: "select",
+          options: [
+            { value: "apple", label: "Apple Music" },
+            { value: "spotify", label: "Spotify" },
+          ],
+        }),
+        field({
+          key: "public",
+          label: "Public, with a link",
+          field_type: "boolean",
+          description:
+            "A public playlist shows on your Apple Music profile and in search, with your name. Only a public one has a link.",
+          default: false,
+          visible_when: { connector: ["apple"] },
+        }),
+      ],
+    },
+  ] satisfies NodeTypeInfoSchema[]),
+};
+
 const TEMPLATES: WorkflowTemplateSchema[] = [
   {
     id: "hidden_gems",
@@ -481,7 +539,7 @@ const TEMPLATES: WorkflowTemplateSchema[] = [
     name: "Current Obsessions",
     description: "What you play most right now.",
     task_count: 4,
-    node_types: ["source.liked_tracks", "enricher.play_history"],
+    node_types: ["source.preferred_tracks", "enricher.play_history"],
   },
 ];
 

@@ -53,7 +53,10 @@ class TestLoadWorkflowDef:
 
     def test_defaults_id_from_stem(self, tmp_path):
         """If JSON has no 'id' field, uses filename stem."""
-        data = {"name": "No ID", "tasks": [{"id": "t1", "type": "source.liked_tracks"}]}
+        data = {
+            "name": "No ID",
+            "tasks": [{"id": "t1", "type": "source.played_tracks"}],
+        }
         path = tmp_path / "my_workflow.json"
         path.write_text(json.dumps(data))
 
@@ -96,7 +99,7 @@ class TestListWorkflowDefs:
         for i in range(3):
             data = {
                 "name": f"WF {i}",
-                "tasks": [{"id": "t1", "type": "source.liked_tracks"}],
+                "tasks": [{"id": "t1", "type": "source.played_tracks"}],
             }
             (tmp_path / f"wf_{i}.json").write_text(json.dumps(data))
 
@@ -109,7 +112,7 @@ class TestListWorkflowDefs:
         (tmp_path / "good.json").write_text(
             json.dumps({
                 "name": "Good",
-                "tasks": [{"id": "t1", "type": "source.liked_tracks"}],
+                "tasks": [{"id": "t1", "type": "source.played_tracks"}],
             })
         )
         (tmp_path / "bad.json").write_text("not json")

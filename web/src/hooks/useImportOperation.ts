@@ -39,6 +39,8 @@ export interface ImportOperation<TVariables> {
   isPending: boolean;
   /** Fire the mutation. `onStarted` runs only for an accepted start. */
   trigger: (variables: TVariables, onStarted?: () => void) => void;
+  /** Follow a run that something else started. */
+  attach: (started: OperationStartedResponse) => void;
 }
 
 /** Statuses that mean "the run is now the server's problem". */
@@ -51,6 +53,11 @@ export function useImportOperation<TVariables>(
   const [operationId, setOperationId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
 
+  const attach = (started: OperationStartedResponse) => {
+    setOperationId(started.operation_id);
+    setRunId(started.run_id ?? null);
+  };
+
   const trigger = (variables: TVariables, onStarted?: () => void) => {
     mutation.mutate(variables, {
       onSuccess: (response) => {
@@ -62,9 +69,7 @@ export function useImportOperation<TVariables>(
         }
         // Every accepted start shares this body; the envelope is widened to
         // `unknown` so one hook can serve mutations with different error shapes.
-        const started = response.data as OperationStartedResponse;
-        setOperationId(started.operation_id);
-        setRunId(started.run_id ?? null);
+        attach(response.data as OperationStartedResponse);
         onStarted?.();
       },
       onError: (error) => {
@@ -73,5 +78,5 @@ export function useImportOperation<TVariables>(
     });
   };
 
-  return { operationId, runId, trigger, isPending: mutation.isPending };
+  return { operationId, runId, trigger, attach, isPending: mutation.isPending };
 }

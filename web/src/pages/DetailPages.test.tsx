@@ -74,7 +74,6 @@ const PAGES: DetailPage[] = [
       title: "Saltmarsh",
       artists: [{ name: "Halden Fjord" }],
       connector_mappings: [],
-      like_status: {},
       play_summary: { total_plays: 0 },
       playlists: [],
     },

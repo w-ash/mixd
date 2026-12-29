@@ -20,7 +20,7 @@ from collections.abc import (
 )
 from http import HTTPStatus
 from itertools import batched
-from typing import ClassVar, Final, cast, override
+from typing import ClassVar, Final, Literal, cast, override
 
 from attrs import define, field
 import httpx2
@@ -749,8 +749,10 @@ class SpotifyAPIClient(BaseAPIClient):
             raise
         return data or {}
 
-    async def create_playlist(self, name: str, description: str) -> SpotifyPlaylist:
-        """Create a new empty, private playlist for the current user.
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> SpotifyPlaylist:
+        """Create a new empty playlist for the current user.
 
         Uses POST /me/playlists — no user ID prefetch required.
         """
@@ -758,7 +760,7 @@ class SpotifyAPIClient(BaseAPIClient):
             "create_spotify_playlist",
             "POST",
             "/me/playlists",
-            {"name": name, "public": False, "description": description},
+            {"name": name, "public": public, "description": description},
         )
         return _validated(SpotifyPlaylist, data, "a playlist")
 
@@ -855,8 +857,8 @@ class SpotifyAPIClient(BaseAPIClient):
             return {}
 
         results: dict[str, bool] = {}
-        for i in range(0, len(uris), SpotifyConstants.LIBRARY_CONTAINS_BATCH_SIZE):
-            batch = uris[i : i + SpotifyConstants.LIBRARY_CONTAINS_BATCH_SIZE]
+        for i in range(0, len(uris), SpotifyConstants.LIBRARY_BATCH_SIZE):
+            batch = uris[i : i + SpotifyConstants.LIBRARY_BATCH_SIZE]
             data = await self._api_call(
                 "check_spotify_library_contains",
                 self._check_library_contains_impl,
@@ -878,6 +880,38 @@ class SpotifyAPIClient(BaseAPIClient):
         )
         _ = response.raise_for_status()
         return cast("list[bool]", response.json())
+
+    async def change_library(self, method: Literal["PUT", "DELETE"], uris: str) -> None:
+        """Save items to the user's library, or remove them, with one request.
+
+        ``uris`` is a comma-separated list of 40 at most. The answer has no body.
+
+        Raises:
+            httpx2.HTTPError: If Spotify refused it or gave no answer.
+        """
+        try:
+            _ = await self._api_call(
+                "save_to_spotify_library"
+                if method == "PUT"
+                else "remove_from_spotify_library",
+                self._change_library_impl,
+                method,
+                uris,
+                suppress=(),
+                repeat=False,
+            )
+        except httpx2.HTTPStatusError as exc:
+            surfaced = self._surface_suppressed_error(exc)
+            if surfaced is not None:
+                raise surfaced from exc
+            raise
+
+    async def _change_library_impl(self, method: str, uris: str) -> None:
+        """Pure implementation without retry logic."""
+        response = await self._client.request(
+            method, "/me/library", params={"uris": uris}
+        )
+        _ = response.raise_for_status()
 
     async def get_saved_tracks(
         self, limit: int = 50, offset: int = 0

@@ -122,6 +122,8 @@ class SyncCheckpointStatus:
     remote_total: int | None = None
     # How many likes an export would send now. None for every other sync.
     unsent_count: int | None = None
+    # How many likes it would take back, because the user rated the song lower since.
+    to_take_back_count: int | None = None
     # Adaptive-polling surface (v0.10.1), populated only for polled checkpoints
     # and left None elsewhere. ``poll_health`` cannot be derived client-side from
     # ``last_polled_at`` alone: under adaptive backoff a 20-hour-old check can be
@@ -307,13 +309,14 @@ class PlaySource:
 #   ``track_plays``  — play import, canonical plays created (orchestrator)
 #   ``resolved``     — play resolution phase, connector plays resolved
 #   ``imported``     — likes import; play import (``domain/results``)
-#   ``exported``     — likes export
-#   ``assignments_processed`` — bulk apply of playlist assignments
+#   ``exported``, ``taken_back`` — likes export
+#   ``assignments_processed`` — playlist rules
 _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
     "track_plays",
     "resolved",
     "imported",
     "exported",
+    "taken_back",
     "assignments_processed",
 })
 

@@ -38,7 +38,7 @@ describe("getNodeCategory", () => {
 
 describe("resolveNodeCategory", () => {
   it("prefers the declared category over the dotted node type", () => {
-    expect(resolveNodeCategory("filter", "source.liked_tracks")).toBe(
+    expect(resolveNodeCategory("filter", "source.preferred_tracks")).toBe(
       NODE_CONFIG.filter,
     );
   });

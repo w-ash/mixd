@@ -106,7 +106,7 @@ describe("Workflows", () => {
             definition_version: 3,
             task_count: 4,
             node_types: [
-              "source.liked_tracks",
+              "source.preferred_tracks",
               "filter.play_count",
               "sorter.play_count",
               "destination.playlist",
@@ -126,7 +126,7 @@ describe("Workflows", () => {
             description: null,
             definition_version: 1,
             task_count: 2,
-            node_types: ["source.liked_tracks", "destination.playlist"],
+            node_types: ["source.preferred_tracks", "destination.playlist"],
             updated_at: "2026-03-01T08:30:00Z",
           },
         ]),

@@ -1,10 +1,7 @@
 import { ChevronDown, X } from "lucide-react";
 import type { ConnectorMetadataSchema } from "#/api/generated/model/connectorMetadataSchema";
 import type { TrackFacetsSchema } from "#/api/generated/model/trackFacetsSchema";
-import {
-  PREFERENCES,
-  PreferenceToggle,
-} from "#/components/shared/PreferenceToggle";
+import { PreferenceToggle } from "#/components/shared/PreferenceToggle";
 import { TagFilter } from "#/components/shared/TagFilter";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -30,6 +27,7 @@ import {
   RECENCY_ANY,
   RECENCY_PRESETS,
 } from "#/lib/play-filters";
+import { PREFERENCES } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
 interface LibraryFilterPanelProps {
@@ -96,12 +94,12 @@ export function LibraryFilterPanel({
 
   // Helper: "(N)" suffix for a facet option, or empty string when no facet
   // data is loaded. Keeps call sites concise.
-  const count = (dim: "preference" | "liked" | "connector", key: string) =>
+  const count = (dim: keyof TrackFacetsSchema, key: string) =>
     facets ? ` (${facets[dim][key] ?? 0})` : "";
 
   const sections = (
     <>
-      <FilterSection label="Preference">
+      <FilterSection label="Rating">
         <div className="flex flex-col items-start gap-1.5">
           <PreferenceToggle
             value={filters.preference}
@@ -218,29 +216,6 @@ export function LibraryFilterPanel({
 
       <FilterSection label="Source">
         <div className="flex flex-wrap items-center gap-3">
-          <Select
-            value={filters.liked ?? "all"}
-            onValueChange={(value) =>
-              setFilter(
-                "liked",
-                value === "all" ? null : (value as "true" | "false"),
-              )
-            }
-          >
-            <SelectTrigger aria-label="Filter by liked status" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All tracks</SelectItem>
-              <SelectItem value="true">
-                Liked{count("liked", "true")}
-              </SelectItem>
-              <SelectItem value="false">
-                Not liked{count("liked", "false")}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
           <Select
             value={filters.connector ?? "all"}
             onValueChange={(value) =>

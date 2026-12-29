@@ -21,6 +21,10 @@ from src.application.use_cases._shared.connector_resolver import (
 from src.application.use_cases._shared.playlist_resolver import (
     require_owned_playlist,
 )
+from src.application.use_cases._shared.service_links import (
+    PlaylistPlace,
+    find_linked_playlists,
+)
 from src.config import get_logger
 from src.domain.entities.playlist_link import PlaylistLink, SyncDirection, SyncStatus
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
@@ -46,9 +50,10 @@ class CreatePlaylistLinkCommand:
 
 @define(frozen=True, slots=True)
 class CreatePlaylistLinkResult:
-    """Output: the created link."""
+    """Output: the created link, and how to open the service's playlist."""
 
     link: PlaylistLink
+    place: PlaylistPlace
 
 
 @define(slots=True)
@@ -118,4 +123,7 @@ class CreatePlaylistLinkUseCase:
                 direction=command.sync_direction.value,
             )
 
-            return CreatePlaylistLinkResult(link=created_link)
+            places = await find_linked_playlists(
+                [created_link], uow, user_id=command.user_id
+            )
+            return CreatePlaylistLinkResult(created_link, places[created_link.id])

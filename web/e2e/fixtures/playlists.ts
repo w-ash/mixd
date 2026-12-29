@@ -116,6 +116,9 @@ const IMPORTABLE: ConnectorPlaylistBrowseResponse = {
       description,
       track_count,
       import_status: i < 2 ? "imported" : "not_imported",
+      open_url: i === 0 ? "https://open.example/playlist/1" : null,
+      open_hint:
+        i === 1 ? "Private, so it has no link. It is in your library." : null,
     }),
   ),
   from_cache: true,
@@ -128,7 +131,7 @@ export const playlistMocks: ApiMocks = {
 };
 
 /** A cover that needs no network. */
-const COVER = `data:image/svg+xml,${encodeURIComponent(
+export const COVER = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#7a4b2a"/><circle cx="20" cy="20" r="12" fill="#e0b04a"/></svg>',
 )}`;
 

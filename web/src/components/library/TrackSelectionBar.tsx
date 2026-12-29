@@ -59,7 +59,7 @@ export function TrackSelectionBar({
           }
         >
           <Button variant="outline" size="sm">
-            Set preference
+            Set rating
           </Button>
         </PreferenceMenu>
         <Button

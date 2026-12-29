@@ -1384,8 +1384,8 @@ class TrackConnectorRepository:
         "append-only" means.
 
         ``user_id`` scopes both lookups the same way ``get_mapping_by_id`` and
-        ``delete_mapping`` are scoped (see ``_live_mapping_row``). The sole
-        caller already validates ownership via ``require_owned_mapping``, so
+        ``delete_mapping`` are scoped (see ``_live_mapping_row``). The callers
+        already validate ownership via ``require_owned_mapping``, so
         this is not the only guard — but RLS is only a backstop, and a move
         that can be issued unscoped should not be reachable just because today's caller happens to check first.
         """
@@ -1681,6 +1681,32 @@ class TrackConnectorRepository:
             )
             for track_id, conn_id, confidence, match_method in result
         }
+
+    @db_operation("get_identifiers_on")
+    async def get_identifiers_on(
+        self, connector: str, track_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, tuple[str, ...]]:
+        """Every id that a service has for each track, the primary one first."""
+        if not track_ids:
+            return {}
+        rows = await self.session.execute(
+            select(DBTrackMapping.track_id, DBConnectorTrack.connector_track_identifier)
+            .join(
+                DBConnectorTrack,
+                DBTrackMapping.connector_track_id == DBConnectorTrack.id,
+            )
+            .where(
+                DBTrackMapping.user_id == user_id,
+                DBTrackMapping.track_id.in_(track_ids),
+                DBConnectorTrack.connector_name == connector,
+                live_only(DBTrackMapping),
+            )
+            .order_by(DBTrackMapping.is_primary.desc(), DBTrackMapping.id)
+        )
+        found: dict[UUID, tuple[str, ...]] = {}
+        for track_id, identifier in rows.tuples():
+            found[track_id] = (*found.get(track_id, ()), identifier)
+        return found
 
     @overload
     async def get_connector_metadata(

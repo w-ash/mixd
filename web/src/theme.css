@@ -103,7 +103,16 @@
   --color-status-info: var(--mixd-info);
   --color-status-syncing: var(--mixd-progress);
   --color-status-error: var(--destructive);
-  --color-status-liked: var(--destructive);
+  /* The heart of a favorite artist, pinker than an error or a Nah */
+  --color-status-liked: var(--mixd-liked);
+
+  /* Ratings, on a surface or on a 15% tint of themselves. Star is the accent, so
+     nothing else on the scale is yellow. */
+  --color-rating-star: var(--primary);
+  --color-rating-yah: var(--mixd-rating-yah);
+  --color-rating-hmm: var(--mixd-rating-hmm);
+  --color-rating-skip: var(--mixd-rating-skip);
+  --color-rating-nah: var(--mixd-rating-nah);
 
   /* Workflow node execution status */
   --color-node-pending: var(--mixd-text-faint);
@@ -213,6 +222,13 @@
   --mixd-caution: oklch(0.47 0.13 45);
   --mixd-info: oklch(0.45 0.1 230);
   --mixd-progress: oklch(0.46 0.14 250);
+  --mixd-liked: oklch(0.48 0.19 0);
+
+  /* Ratings. They differ in lightness too, for eyes that don't tell the hues apart. */
+  --mixd-rating-yah: oklch(0.42 0.11 152);
+  --mixd-rating-hmm: oklch(0.46 0.2 262);
+  --mixd-rating-skip: oklch(0.42 0.005 60);
+  --mixd-rating-nah: oklch(0.45 0.155 35);
 
   /* Lightness limits for the connector shades */
   --mixd-brand-icon-max: 0.59;
@@ -291,6 +307,13 @@
   --mixd-caution: oklch(0.7 0.15 70);
   --mixd-info: oklch(0.69 0.12 230);
   --mixd-progress: oklch(0.7 0.15 250);
+  --mixd-liked: oklch(0.72 0.18 355);
+
+  /* Ratings */
+  --mixd-rating-yah: oklch(0.8 0.19 152);
+  --mixd-rating-hmm: oklch(0.7 0.15 258);
+  --mixd-rating-skip: oklch(0.7 0 0);
+  --mixd-rating-nah: oklch(0.68 0.2 34);
 
   /* Lightness limits for the connector shades */
   --mixd-brand-icon-max: 1;

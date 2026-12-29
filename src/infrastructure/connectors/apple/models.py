@@ -252,6 +252,13 @@ class AppleMusicDescription(AppleMusicBaseModel):
     standard: str | None = Field(default=None)
 
 
+class AppleMusicPlaylistPlayParams(AppleMusicBaseModel):
+    """The part of a playlist's playback parameters that mixd reads."""
+
+    # Only a playlist that others can open has it.
+    global_id: str | None = Field(default=None)
+
+
 class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     """Consumed attributes of a playlist in the user's library."""
 
@@ -262,6 +269,7 @@ class AppleMusicLibraryPlaylistAttributes(AppleMusicBaseModel):
     is_public: bool = Field(default=False)
     description: AppleMusicDescription | None = Field(default=None)
     artwork: AppleMusicArtwork | None = Field(default=None)
+    play_params: AppleMusicPlaylistPlayParams | None = Field(default=None)
 
 
 class AppleMusicLibraryPlaylist(AppleMusicBaseModel):
@@ -277,10 +285,25 @@ class AppleMusicLibraryPlaylistResponse(AppleMusicBaseModel):
     data: list[AppleMusicLibraryPlaylist]
 
 
+class AppleMusicCreatedPlaylistAttributes(AppleMusicBaseModel):
+    """Consumed attributes of a playlist that a create made."""
+
+    play_params: AppleMusicPlaylistPlayParams | None = Field(default=None)
+
+
+class AppleMusicCreatedPlaylist(AppleMusicBaseModel):
+    """The playlist that a create made. Only its id is sure to be there."""
+
+    id: str
+    attributes: AppleMusicCreatedPlaylistAttributes = Field(
+        default_factory=AppleMusicCreatedPlaylistAttributes
+    )
+
+
 class AppleMusicCreatedPlaylistResponse(AppleMusicBaseModel):
     """Envelope for the answer to a create: the one playlist that it made."""
 
-    data: tuple[AppleMusicResourceId]
+    data: tuple[AppleMusicCreatedPlaylist]
 
 
 class AppleMusicLibraryPlaylistsResponse(AppleMusicBaseModel):

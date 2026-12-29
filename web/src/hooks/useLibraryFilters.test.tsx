@@ -20,14 +20,13 @@ function render(url = "/library", onMutate?: () => void) {
 describe("useLibraryFilters — parsing", () => {
   it("coerces every param into the typed filter set", () => {
     const { result } = render(
-      "/library?q=bowie&preference=star&liked=true&connector=spotify" +
+      "/library?q=bowie&preference=star&connector=spotify" +
         "&tag=mood:chill&tag=energy:low&tag_mode=or&min_plays=10" +
         "&played_within=7&sort=title_asc",
     );
 
     expect(result.current.filters).toMatchObject({
       preference: "star",
-      liked: "true",
       connector: "spotify",
       tags: ["mood:chill", "energy:low"],
       tagMode: "or",
@@ -41,11 +40,10 @@ describe("useLibraryFilters — parsing", () => {
 
   it("normalizes garbage values instead of passing them downstream", () => {
     const { result } = render(
-      "/library?preference=garbage&liked=maybe&min_plays=abc&sort=nonsense",
+      "/library?preference=garbage&min_plays=abc&sort=nonsense",
     );
 
     expect(result.current.filters.preference).toBeNull();
-    expect(result.current.filters.liked).toBeNull();
     expect(result.current.filters.minPlays).toBeNull();
     expect(result.current.filters.sort).toEqual({
       field: "last_played",
@@ -66,20 +64,19 @@ describe("useLibraryFilters — parsing", () => {
 describe("useLibraryFilters — counts", () => {
   it("counts each filter group once and tags as one group", () => {
     const { result } = render(
-      "/library?preference=star&liked=false&connector=spotify" +
+      "/library?preference=star&connector=spotify" +
         "&tag=mood:chill&tag=energy:low",
     );
-    expect(result.current.mappableCount).toBe(4);
-    expect(result.current.activeCount).toBe(4);
+    expect(result.current.activeCount).toBe(3);
   });
 
-  it("adds the play filters on top of the workflow-mappable ones", () => {
+  it("adds the source and play filters on top of the workflow-mappable ones", () => {
     // Play count and recency are one group each however they are expressed.
     const { result } = render(
-      "/library?preference=star&min_plays=10&never_played=true&played_within=7",
+      "/library?preference=star&connector=spotify&min_plays=10&never_played=true&played_within=7",
     );
     expect(result.current.mappableCount).toBe(1);
-    expect(result.current.activeCount).toBe(3);
+    expect(result.current.activeCount).toBe(4);
   });
 
   it("is 0 for an unfiltered library", () => {
@@ -115,11 +112,11 @@ describe("useLibraryFilters — writes", () => {
   });
 
   it("clears the tags with null, as it does every other filter", () => {
-    const { result } = render("/library?tag=mood:chill&liked=true");
+    const { result } = render("/library?tag=mood:chill&connector=spotify");
 
     act(() => result.current.setFilter("tags", null));
 
-    expect(result.current.searchParams.toString()).toBe("liked=true");
+    expect(result.current.searchParams.toString()).toBe("connector=spotify");
   });
 
   it("writes tags as repeated params and clears them with an empty list", () => {
@@ -178,14 +175,13 @@ describe("useLibraryFilters — writes", () => {
 describe("useLibraryFilters — toQueryParams", () => {
   it("projects the filter set onto the tracks endpoint's params", () => {
     const { result } = render(
-      "/library?liked=false&connector=spotify&preference=yah" +
+      "/library?connector=spotify&preference=yah" +
         "&tag=mood:chill&tag_mode=or&min_plays=10&not_played_within=730" +
         "&sort=plays_desc",
     );
 
     expect(result.current.toQueryParams()).toEqual({
       q: undefined,
-      liked: false,
       connector: "spotify",
       preference: "yah",
       tag: ["mood:chill"],
@@ -202,7 +198,6 @@ describe("useLibraryFilters — toQueryParams", () => {
     const { result } = render("/library");
     const params = result.current.toQueryParams();
 
-    expect(params.liked).toBeUndefined();
     expect(params.tag).toBeUndefined();
     expect(params.never_played).toBeUndefined();
     // Mode and sort always ride along so the API never guesses.
@@ -210,12 +205,14 @@ describe("useLibraryFilters — toQueryParams", () => {
     expect(params.sort).toBe("last_played_desc");
   });
 
-  it.each([
-    ["true", true],
-    ["false", false],
-  ])("sends liked=%s as a boolean", (param, liked) => {
-    const { result } = render(`/library?liked=${param}`);
-    expect(result.current.toQueryParams().liked).toBe(liked);
+  it.each(["true", "false"])("ignores liked=%s of an old link", (value) => {
+    const { result } = render(`/library?liked=${value}&preference=star`);
+
+    expect(result.current.activeCount).toBe(1);
+    expect(result.current.toQueryParams()).toMatchObject({
+      preference: "star",
+    });
+    expect(result.current.toQueryParams()).not.toHaveProperty("liked");
   });
 
   it("leads out of the library with the filters as they are now", () => {

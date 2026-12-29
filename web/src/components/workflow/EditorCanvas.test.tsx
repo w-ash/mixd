@@ -74,7 +74,7 @@ describe("EditorCanvas", () => {
           position: { x: 0, y: 0 },
           data: {
             taskId: "src_1",
-            nodeType: "source.liked_tracks",
+            nodeType: "source.preferred_tracks",
             config: {},
           },
         },
@@ -104,13 +104,15 @@ describe("EditorCanvas", () => {
     const definition = {
       id: "w",
       name: "W",
-      tasks: [{ id: "a", type: "source.liked_tracks" }],
+      tasks: [{ id: "a", type: "source.preferred_tracks" }],
     };
     useEditorStore.setState({ nodes: [], edges: [] });
     renderWithProviders(<EditorCanvas />);
 
     act(() => {
-      useEditorStore.getState().addNode("source.liked_tracks", { x: 0, y: 0 });
+      useEditorStore
+        .getState()
+        .addNode("source.preferred_tracks", { x: 0, y: 0 });
     });
     expect(setViewport).not.toHaveBeenCalled();
 

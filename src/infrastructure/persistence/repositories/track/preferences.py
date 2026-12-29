@@ -4,13 +4,13 @@ Batch-first: all writes and multi-row reads operate on sequences.
 Single-item callers pass a one-element list.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, literal, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -20,7 +20,9 @@ from src.domain.entities.preference import (
     TrackPreference,
 )
 from src.domain.entities.sourced_metadata import MetadataSource
+from src.domain.repositories.preference import RatedSortBy, RatedTracks
 from src.infrastructure.persistence.database.models import (
+    DBTrack,
     DBTrackPreference,
     DBTrackPreferenceEvent,
 )
@@ -158,6 +160,28 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         await self.session.flush()
         return [await self._event_mapper.to_domain(m) for m in db_events]
 
+    @db_operation("get_last_by_hand")
+    async def get_last_by_hand(
+        self, track_ids: Sequence[UUID], *, user_id: str
+    ) -> dict[UUID, PreferenceEvent]:
+        """The last change by hand of each track. A cleared rating is one too."""
+        if not track_ids:
+            return {}
+        event = DBTrackPreferenceEvent
+        rows = await self.session.scalars(
+            select(event)
+            .ext(distinct_on(event.track_id))
+            .where(
+                event.user_id == user_id,
+                event.track_id.in_(track_ids),
+                event.source == "manual",
+            )
+            .order_by(event.track_id, event.created_at.desc(), event.id.desc())
+        )
+        return {
+            row.track_id: await self._event_mapper.to_domain(row) for row in rows.all()
+        }
+
     @db_operation("list_by_state")
     async def list_by_state(
         self,
@@ -175,6 +199,36 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
             order_by=("preferred_at", False),  # DESC
             limit=limit,
         )
+
+    @db_operation("list_rated")
+    async def list_rated(
+        self,
+        states: Collection[PreferenceState],
+        *,
+        user_id: str,
+        sort_by: RatedSortBy,
+        limit: int,
+    ) -> RatedTracks:
+        """List the tracks that have one of these ratings, up to the limit."""
+        rated = self.model_class
+        stmt = (
+            select(rated.track_id, func.count().over())
+            .join(DBTrack, DBTrack.id == rated.track_id)
+            .where(rated.user_id == user_id, rated.state.in_(states))
+            .limit(limit)
+        )
+        match sort_by:
+            case "rated_at_desc":
+                stmt = stmt.order_by(rated.preferred_at.desc(), rated.track_id.desc())
+            case "rated_at_asc":
+                stmt = stmt.order_by(rated.preferred_at, rated.track_id)
+            case "title_asc":
+                stmt = stmt.order_by(DBTrack.title, rated.track_id)
+            case "random":
+                stmt = stmt.order_by(func.random())
+        rows = await self.session.execute(stmt)
+        found = rows.tuples().all()
+        return RatedTracks([song for song, _ in found], found[0][1] if found else 0)
 
     @db_operation("count_by_state")
     async def count_by_state(self, *, user_id: str) -> dict[PreferenceState, int]:

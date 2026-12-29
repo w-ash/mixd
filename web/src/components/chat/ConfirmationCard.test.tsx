@@ -11,7 +11,7 @@ const BASE_PROPS = {
   details: {
     name: "Friday Mix",
     track_count: 24,
-    source: "liked tracks",
+    source: "rated tracks",
   },
   confirmLabel: "Create playlist",
   toolName: "create_playlist",

@@ -8,7 +8,7 @@ import { PipelineStrip } from "./PipelineStrip";
 const mockTasks: WorkflowTaskDefSchemaInput[] = [
   {
     id: "source",
-    type: "source.liked_tracks",
+    type: "source.preferred_tracks",
     config: { service: "spotify" },
     upstream: [],
   },
@@ -54,7 +54,7 @@ describe("PipelineStrip", () => {
         "source",
         {
           nodeId: "source",
-          nodeType: "source.liked_tracks",
+          nodeType: "source.preferred_tracks",
           status: "completed",
           executionOrder: 1,
           totalNodes: 3,

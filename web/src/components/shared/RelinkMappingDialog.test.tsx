@@ -39,19 +39,19 @@ describe("RelinkMappingDialog", () => {
     renderDialog();
 
     await waitFor(() => {
-      expect(screen.getByText("Relink Mapping")).toBeInTheDocument();
+      expect(screen.getByText("Move to another song")).toBeInTheDocument();
     });
 
     expect(screen.getByText("Paranoid Android")).toBeInTheDocument();
     expect(
-      screen.getByPlaceholderText("Search for the target track..."),
+      screen.getByPlaceholderText("Search for the other song…"),
     ).toBeInTheDocument();
   });
 
   it("does not render content when closed", () => {
     renderDialog(false);
 
-    expect(screen.queryByText("Relink Mapping")).not.toBeInTheDocument();
+    expect(screen.queryByText("Move to another song")).not.toBeInTheDocument();
   });
 
   it("moves the mapping to the picked track on confirm", async () => {
@@ -69,7 +69,6 @@ describe("RelinkMappingDialog", () => {
                 duration_ms: 387_000,
                 isrc: null,
                 connector_names: [],
-                is_liked: false,
               },
             ],
             total: 1,
@@ -105,11 +104,11 @@ describe("RelinkMappingDialog", () => {
     );
 
     await user.type(
-      await screen.findByPlaceholderText("Search for the target track..."),
+      await screen.findByPlaceholderText("Search for the other song…"),
       "paranoid",
     );
     await user.click(await screen.findByText("Paranoid Android (Remastered)"));
-    await user.click(screen.getByRole("button", { name: "Relink" }));
+    await user.click(screen.getByRole("button", { name: "Move" }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(patches).toEqual([

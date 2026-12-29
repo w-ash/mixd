@@ -1,7 +1,8 @@
 """Bring the songs that the user likes on a service into the library.
 
 Works for any connector that declares ``likes_import``. Likes are only added: a
-song that the user no longer likes there keeps its like here.
+song that the user no longer likes there keeps its like here. A new like rates its song
+(``_shared/new_likes.py``).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,7 @@ from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import resolve_likes_reader
+from src.application.use_cases._shared.new_likes import record_new_likes
 from src.config import get_logger
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikesPage
@@ -122,11 +124,10 @@ class ImportLikesUseCase:
             command.connector, command.user_id
         )
         began_at = datetime.now(UTC)
-        read_until = (
-            None
-            if command.force
-            else _last_complete(checkpoint.cursor, connection.account_id, began_at)
+        last_complete = _last_complete(
+            checkpoint.cursor, connection.account_id, began_at
         )
+        read_until = None if command.force else last_complete
 
         tally = _Tally()
         pages = seen = total = 0
@@ -143,7 +144,7 @@ class ImportLikesUseCase:
                 )
             )
             page = await reader.get_likes(cursor)
-            await self._save_page(page, command, uow, tally)
+            await self._save_page(page, command, uow, tally, last_complete)
             await commit_batch(uow)
 
             seen += len(page.songs) + page.empty
@@ -194,8 +195,13 @@ class ImportLikesUseCase:
         command: ImportLikesCommand,
         uow: UnitOfWorkProtocol,
         tally: _Tally,
+        last_complete: datetime | None,
     ) -> None:
-        """Like the songs of one page here."""
+        """Store the likes of one page that are new here.
+
+        A like on a service that was not there at the last complete import was set
+        after it.
+        """
         service, user_id = command.connector, command.user_id
         likes = {like.song.connector_track_identifier: like for like in page.songs}
         found = await uow.get_connector_repository().find_tracks_by_connectors(
@@ -221,21 +227,38 @@ class ImportLikesUseCase:
         tally.failed += page.unreadable + len(likes) - len(tracks)
         tally.empty += page.empty
 
-        # A like that is here already keeps its date.
-        places = [service, "mixd"]
-        like_repo = uow.get_like_repository()
-        liked_on = await like_repo.get_liked_status_batch(
-            [track.id for track in tracks.values()], places, user_id=user_id
-        )
-        rows: list[tuple[UUID, str, datetime | None]] = []
+        liked_at: dict[UUID, datetime | None] = {}
         for identifier, track in tracks.items():
-            missing = [p for p in places if p not in liked_on.get(track.id, ())]
-            rows += [(track.id, place, likes[identifier].liked_at) for place in missing]
-            if missing:
-                tally.imported += 1
-            else:
-                tally.already_liked += 1
-        _ = await like_repo.save_track_likes_batch(rows, user_id=user_id)
+            # Two records of one song: the latest like is what the user said last.
+            dates = [
+                d for d in (liked_at.get(track.id), likes[identifier].liked_at) if d
+            ]
+            liked_at[track.id] = max(dates, default=None)
+        songs = list(liked_at)
+        like_repo = uow.get_like_repository()
+        stored = await like_repo.get_liked_status_batch(
+            songs, [service], user_id=user_id
+        )
+        turned_down = await like_repo.get_asked_removals(
+            songs, service, user_id=user_id
+        )
+        # A like that is here already keeps its date, unless the user turned the song
+        # down and liked it there again.
+        new = {
+            song: at
+            for song, at in liked_at.items()
+            if song not in stored
+            or (at is not None and song in turned_down and at > turned_down[song])
+        }
+        await record_new_likes(
+            new,
+            uow.get_service_connector_provider().describe(service),
+            uow,
+            user_id=user_id,
+            set_after=last_complete,
+        )
+        tally.imported += len(new)
+        tally.already_liked += len(liked_at) - len(new)
 
 
 def _last_complete(

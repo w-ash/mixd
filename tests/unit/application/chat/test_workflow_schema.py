@@ -72,11 +72,15 @@ class TestSchemaShape:
             b["properties"]["type"]["enum"][0]: b
             for b in _branches(build_workflow_def_schema())
         }
-        # source.preferred_tracks: state is a required select, limit is 1-1000000.
         config = by_type["source.preferred_tracks"]["properties"]["config"][
             "properties"
         ]
-        assert set(config["state"]["enum"]) == {"star", "yah", "hmm", "nah"}
+        assert set(config["sort_by"]["enum"]) == {
+            "rated_at_desc",
+            "rated_at_asc",
+            "title_asc",
+            "random",
+        }
         assert "between 1 and 1000000" in config["limit"]["description"]
 
     def test_multi_select_becomes_string_array_with_enum_items(self):

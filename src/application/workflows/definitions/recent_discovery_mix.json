@@ -1,13 +1,15 @@
 {
   "id": "recent_discovery_mix",
   "name": "Recent Discovery Mix",
-  "description": "Fresh finds you're already into — liked tracks first played in the last 30 days that you've already returned to 3+ times.",
+  "description": "Fresh finds you're already into — tracks you rated Yah or Star, first played in the last 30 days that you've already returned to 3+ times.",
   "version": "1.0",
   "tasks": [
     {
-      "id": "source_liked",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "source_rated",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_play_history",
@@ -15,7 +17,7 @@
       "config": {
         "metrics": ["total_plays", "first_played_dates"]
       },
-      "upstream": ["source_liked"]
+      "upstream": ["source_rated"]
     },
     {
       "id": "filter_recently_discovered",

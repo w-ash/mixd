@@ -174,14 +174,12 @@ POST   /account/address
 The Track API object is an **assembled view** composed from:
 - `Track` entity (title, artists, album, duration_ms, release_date, isrc)
 - `track_mappings` (connector linkage with confidence)
-- `track_likes` (per-service like status)
 - `track_metrics` (collected metrics like play counts)
 
 ```
 GET    /tracks
        ?q=<search>                    free-text search on title + artist + album (min 2 chars)
        ?connector=<name>              filter by connector mapping
-       ?liked=<true|false>            filter by canonical liked status (any service)
        ?sort=<field_dir>              title_asc, title_desc, added_asc, added_desc, duration_asc, duration_desc, plays_asc, plays_desc, last_played_asc, last_played_desc (default: last_played_desc; no artist sort until artists are first-class — v0.12.1)
        ?min_plays=<int>               at least N plays (v0.10.4)
        ?never_played=<true>           zero plays (v0.10.4)
@@ -200,7 +198,7 @@ GET    /tracks
 
 ```
 GET    /tracks/{id}
-       → TrackDetailSchema (assembled view with mappings, likes, play summary, playlists)
+       → TrackDetailSchema (assembled view with mappings, play summary, playlists)
 ```
 - **Use case**: `GetTrackDetailsUseCase` (assembles from 4 repositories in single UoW scope). It answers for every track, also one with `outside_library`.
 - **Status**: ✅ Implemented (v0.3.2)
@@ -221,26 +219,17 @@ PATCH  /tracks/{id}/mappings/{mapping_id}
 - **Status**: Needs implementation
 
 ```
+PATCH  /tracks/{id}/mappings/{mapping_id}/confirm
+       → TrackDetailSchema
+```
+- **Use case**: `ConfirmMappingUseCase`. The user checked the match and it is right: its `origin` becomes `manual_override`, so no import changes it. It has a new `mapping_id` then, and keeps its confidence and `is_primary`. An open review of the same pair is accepted.
+- **Status**: ✅ Implemented (v0.13.4)
+
+```
 DELETE /tracks/{id}/mappings/{mapping_id}
        → 204
 ```
 - **Use case**: Remove mapping (new)
-- **Status**: Needs implementation
-
-```
-POST   /tracks/{id}/like
-       body: { connector: str }
-       → TrackLikeStatus
-```
-- **Use case**: `SyncLikesUseCase` (single-track variant)
-- **Status**: Needs implementation
-
-```
-DELETE /tracks/{id}/like
-       body: { connector: str }
-       → 204
-```
-- **Use case**: `SyncLikesUseCase` (single-track variant)
 - **Status**: Needs implementation
 
 ```
@@ -265,7 +254,8 @@ Defined in `src/interface/api/schemas/tracks.py`.
   "duration_ms": 180000,
   "isrc": "string | null",
   "connector_names": ["spotify", "lastfm"],
-  "is_liked": true
+  "preference": "star | yah | hmm | skip | nah | null",
+  "tags": ["string"]
 }
 
 // TrackDetailSchema (full detail view)
@@ -274,16 +264,13 @@ Defined in `src/interface/api/schemas/tracks.py`.
   "title": "string",
   "artists": [{ "name": "string", "artist_id": "uuid | null" }],
   "album": "string | null",
+  "cover_url": "string | null",
   "duration_ms": 180000,
   "release_date": "YYYY-MM-DD | null",
   "isrc": "string | null",
   "connector_mappings": [
-    { "connector_name": "spotify", "connector_track_id": "string" }
+    { "connector_name": "spotify", "connector_track_id": "string", "external_url": "string | null" }
   ],
-  "like_status": {
-    "spotify": { "is_liked": true, "liked_at": "ISO8601 | null" },
-    "lastfm": { "is_liked": false, "liked_at": null }
-  },
   "play_summary": {
     "total_plays": 42,
     "first_played": "ISO8601 | null",
@@ -320,7 +307,7 @@ GET    /plays/histogram
 ```
 - **Use case**: `GetPlaysHistogramUseCase`
 - **Status**: ✅ Implemented (v0.10.4)
-- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit).
+- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit). Every bin between the first and the last with a play is there, also with a count of 0.
 
 ---
 
@@ -455,6 +442,32 @@ POST   /playlists/{id}/links/{link_id}/sync
 ```
 - **Use case**: `SyncPlaylistLinkUseCase`
 - **Status**: ✅ Implemented (v0.4.4)
+
+### Playlist Rules (v0.13.4)
+
+A rule gives each song that is added to a service's playlist a rating or a tag, once. The code calls it a `PlaylistAssignment`.
+
+```
+GET    /playlist-assignments
+       → { data: Assignment[] }     by service and playlist name
+
+POST   /playlist-assignments
+       body: { connector_playlist_ids: uuid[], action_type: "set_preference" | "add_tag",
+               action_value: str, only_songs_added_later?: bool }
+       → 202 { assignments: Assignment[], operation: { operation_id, run_id } | null }
+
+DELETE /playlist-assignments/{id}   → 204
+```
+- **All or none**: `404` where the user's account has not shown one of the playlists, `422` where they are on several services, `409` where the user has to sign in first.
+- A rule that is there already stays as it is. A playlist has one rating rule, so a new rating takes the place of the old rule.
+- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. A song that left the playlist loses what the rule gave, unless another rule still gives it. Its rating becomes the last one that the user gave by hand before, else the one that its likes are worth. A playlist that gives no answer changes nothing, and the run says so.
+- `operation` is null when such a sync runs already or none could start. The rules are saved, and the next run applies them.
+- `only_songs_added_later` (Undo of a removed rule): the first run that can read the playlist takes its songs for handled, and gives them nothing.
+- Removing a rule keeps what it gave.
+
+### Links to a Service (v0.13.4)
+
+A playlist's link, its row in `GET /connectors/{service}/playlists`, and `playlist_changes` of a run have `open_url`, which opens the playlist for others too. Where there is no link, `open_hint` says in the service's words where the user finds it.
 
 ### Playlist Object Schemas
 
@@ -844,14 +857,15 @@ GET    /sync/targets
        → { data: SyncTarget[] }
 
 SyncTarget { id, label, service, kind, modes, note?, self_managed, connection }
-kind: "plays" | "likes" | "likes_export"
+kind: "plays" | "likes" | "likes_export" | "playlist_rules"
 
 POST   /sync/targets/{target}/run
        body: { mode?: "incremental" | "full", since?: str, until?: str, limit?: int, force?: bool }
        → { operation_id: str, run_id: str }
 ```
-- **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`). Nothing lists them by hand.
-- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`
+- **Targets**: `<service>:<kind>`, one for each capability to sync that a connector declares (`history_import_api`, `likes_import`, `likes_export`, `playlist_import`). Nothing lists them by hand.
+- **Use cases**: `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase`, `ApplyPlaylistAssignmentsUseCase`
+- **An export of likes** first takes back the likes of songs that the user rated lower by hand, then sends what is missing. `limit` counts only what it sends, and `0` sends nothing. The run reports `exported` and `taken_back`.
 - **Errors**: `404` for an unknown target, `400` for an option that the target doesn't take, `409` where the user's sign-in can't do it, and `409 SYNC_RUNNING` where mixd syncs the target already, by itself or by hand. Nothing starts.
 - **Background**: returns at once; progress comes over SSE. The run is listed as `sync:<target>`, like a scheduled one.
 - **Status**: ✅ Implemented (v0.13.0)
@@ -899,7 +913,10 @@ Defined in `src/interface/api/schemas/imports.py`.
 {
   "target": "spotify:likes",
   "last_sync_timestamp": "ISO8601 | null",
-  "has_previous_sync": true
+  "has_previous_sync": true,
+  // For an export of likes, what it would do now. Null for every other target.
+  "unsent_count": 142,
+  "to_take_back_count": 3
 }
 ```
 
@@ -1010,8 +1027,6 @@ GET    /stats/dashboard
            total_plays: int,
            total_playlists: int,
            tracks_by_connector: { "spotify": int, "lastfm": int, ... },
-           total_liked: int,
-           liked_by_connector: { "spotify": int, "lastfm": int, ... },
            total_favorite_artists: int
          }
 ```
@@ -1249,6 +1264,8 @@ POST   /now-playing/track
 | *(no use case)* | `POST /account/address/check`, `POST /account/address` | `routes/account.py` | v0.13.1.1 |
 | `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
 | `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
+| `ApplyPlaylistAssignmentsUseCase` | `POST /sync/targets/{service}:playlist_rules/run` | `routes/sync.py` | v0.13.4 |
+| `ListPlaylistAssignmentsUseCase`, `CreatePlaylistAssignmentsUseCase`, `DeletePlaylistAssignmentUseCase` | `/playlist-assignments` | `routes/playlist_assignments.py` | v0.13.4 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |
 | SSE progress streaming | `GET /operations/{id}/progress` | `routes/operations.py` | v0.3.1 |
 | `ListTracksUseCase` | `GET /tracks` | `routes/tracks.py` | v0.3.2 |

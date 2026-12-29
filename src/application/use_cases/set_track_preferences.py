@@ -1,7 +1,8 @@
 """Set or clear the user's preference on a batch of tracks in one transaction.
 
 One track, a selection, and an Undo with mixed old states are the same request.
-``plan_preference_changes()`` in the domain layer decides which changes apply.
+``plan_preference_changes()`` in the domain layer decides which changes apply. A change
+by hand can also ask for likes back at the services (``_shared/likes_from.py``).
 """
 
 from collections.abc import Sequence
@@ -11,6 +12,7 @@ from uuid import UUID
 from attrs import define
 
 from src.application.use_cases._shared.event_log import apply_with_event_log
+from src.application.use_cases._shared.likes_from import follow_ratings_by_hand
 from src.application.use_cases._shared.track_guard import require_owned_tracks
 from src.domain.entities.preference import (
     PreferenceState,
@@ -94,6 +96,8 @@ class SetTrackPreferencesUseCase:
                 await pref_repo.set_preferences(to_set, user_id=command.user_id)
             if to_remove:
                 await pref_repo.remove_preferences(to_remove, user_id=command.user_id)
+            if command.source == "manual":
+                await follow_ratings_by_hand(events, uow, user_id=command.user_id)
             _ = await apply_with_event_log(
                 uow,
                 changed=bool(events),

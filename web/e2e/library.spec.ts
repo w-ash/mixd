@@ -18,7 +18,7 @@ for (const [layout, width] of [
     });
     const content = page.locator("h1, article, article button, tr, th, td");
 
-    for (const name of ["Preference for", "More actions for"]) {
+    for (const name of ["Rating for", "More actions for"]) {
       const control = page.getByRole("button", {
         name: `${name} ${LIBRARY[2].title}`,
       });
@@ -44,10 +44,10 @@ test("a click on a menu item leaves no tooltip, and a dialog takes the focus", a
   });
   const [{ title }] = LIBRARY;
 
-  await page.getByRole("button", { name: `Preference for ${title}` }).click();
+  await page.getByRole("button", { name: `Rating for ${title}` }).click();
   await page.getByRole("menuitemradio", { name: /^Yah/ }).click();
   await expect(
-    page.getByRole("button", { name: `Preference for ${title}: Yah` }),
+    page.getByRole("button", { name: `Rating for ${title}: Yah` }),
   ).toBeFocused();
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 

@@ -150,7 +150,6 @@ class TestListTracksEndpoint:
         assert track["album"] is None
         assert track["duration_ms"] is None
         assert track["connector_names"] == []
-        assert track["is_liked"] is False
         assert track["tags"] == []
         assert track["total_plays"] == 0
 
@@ -202,14 +201,14 @@ class TestGetTrackDetailEndpoint:
         assert body["artists"][0]["name"] == "Radiohead"
 
     async def test_detail_for_a_fresh_track(self, client: httpx2.AsyncClient) -> None:
-        """A track with no mappings, likes, playlists or plays has empty sections."""
+        """A track with no mappings, playlists or plays has empty sections."""
         track_id = await _create_track(client, "Test Song")
 
         response = await client.get(f"/api/v1/tracks/{track_id}")
 
         body = response.json()
         assert body["connector_mappings"] == []
-        assert body["like_status"] == {}
+        assert body["cover_url"] is None
         assert body["playlists"] == []
         assert body["play_summary"] == {
             "total_plays": 0,
@@ -328,7 +327,6 @@ class TestListTracksFacets:
         assert facets is not None
         # preference is empty dict when there are no tracks
         assert facets["preference"] == {}
-        assert facets["liked"] == {"true": 0, "false": 0}
         assert facets["connector"] == {}
 
     async def test_unrated_count_populated_when_tracks_have_no_preference(

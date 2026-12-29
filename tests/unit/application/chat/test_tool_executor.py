@@ -37,7 +37,7 @@ _VALID_DEF = {
     "id": "chill-weekend",
     "name": "Chill Weekend",
     "tasks": [
-        {"id": "src", "type": "source.liked_tracks", "config": {"limit": 100}},
+        {"id": "src", "type": "source.played_tracks", "config": {"limit": 100}},
         {
             "id": "flt",
             "type": "filter.by_play_history",
@@ -273,7 +273,7 @@ class TestListAndGetWorkflows:
         )
 
         assert result["workflow_id"] == str(wf.id)
-        assert result["definition"]["tasks"][0]["type"] == "source.liked_tracks"
+        assert result["definition"]["tasks"][0]["type"] == "source.played_tracks"
 
     async def test_get_unknown_id_is_actionable(
         self, monkeypatch: pytest.MonkeyPatch

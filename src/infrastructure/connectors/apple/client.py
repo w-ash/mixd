@@ -73,6 +73,7 @@ from src.infrastructure.connectors.apple.models import (
     AppleMusicAlbum,
     AppleMusicAlbumsResponse,
     AppleMusicAlbumTracks,
+    AppleMusicCreatedPlaylist,
     AppleMusicCreatedPlaylistResponse,
     AppleMusicLibraryPlaylist,
     AppleMusicLibraryPlaylistResponse,
@@ -560,16 +561,22 @@ class AppleMusicAPIClient(BaseAPIClient):
             f"{_PLAYLISTS_PATH}/{playlist_id}", absent=_NOT_FOUND
         )
 
-    async def create_library_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist in the user's library, and give its id.
+    async def create_library_playlist(
+        self, name: str, description: str, *, public: bool
+    ) -> AppleMusicCreatedPlaylist:
+        """Create an empty playlist in the user's library.
+
+        Nothing can make it public later.
 
         Raises:
             httpx2.HTTPError: If Apple refused it or gave no answer.
             ValueError: If Apple made one and its answer can't be read.
         """
-        attributes = {"name": name}
+        attributes: JsonDict = {"name": name}
         if description:
             attributes["description"] = description
+        if public:
+            attributes["isPublic"] = True
         response = await self._api_call(
             "create_apple_playlist",
             self._post_as_user,
@@ -581,7 +588,7 @@ class AppleMusicAPIClient(BaseAPIClient):
         made = AppleMusicCreatedPlaylistResponse.model_validate(
             response and parse_json_response(response)
         )
-        return made.data[0].id
+        return made.data[0]
 
     async def add_to_library_playlist(
         self, playlist_id: str, song_ids: Sequence[str]
@@ -683,6 +690,31 @@ class AppleMusicAPIClient(BaseAPIClient):
         _ = await self._api_call(
             "like_apple_song", self._like_song_impl, song_id, suppress=()
         )
+
+    async def unlike_song(self, song_id: str) -> None:
+        """Delete the user's rating of a catalog song, a like or a dislike.
+
+        The song stays in the user's library.
+
+        Raises:
+            httpx2.HTTPError: If Apple refused it or gave no answer.
+            ServiceUnavailableError: If Apple refused it and didn't say why.
+        """
+        _ = await self._api_call(
+            "unlike_apple_song",
+            self._unlike_song_impl,
+            song_id,
+            suppress=(),
+            repeat=False,
+        )
+
+    async def _unlike_song_impl(self, song_id: str) -> None:
+        """Pure implementation without retry logic."""
+        response = await self._client.delete(
+            f"/v1/me/ratings/songs/{song_id}", headers=await self._music_user_headers()
+        )
+        await self._raise_if_auth_rejected(response)
+        _ = response.raise_for_status()
 
     async def _like_song_impl(self, song_id: str) -> None:
         """Pure implementation without retry logic."""

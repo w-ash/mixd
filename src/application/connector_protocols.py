@@ -21,7 +21,12 @@ from src.domain.entities.connector import (
     ConnectorDescriptor,
     ImportMode,
 )
-from src.domain.entities.likes import LikeResult, LikesPage
+from src.domain.entities.likes import (
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
@@ -92,14 +97,26 @@ class LikesReader(Protocol):
 
 @runtime_checkable
 class LikesWriter(Protocol):
-    """Connector that can like songs on its service for the user."""
+    """Connector that can like songs on its service, and take likes back.
+
+    Each request goes out once.
+    """
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         """Like every song, with one result for each, in the order given.
 
         The adapter takes what its service needs from the song: its names, or
-        its id there. A song that fails says so in its result and doesn't stop
-        the rest. A sign-in that is refused does, so that error is raised.
+        its id there. A song that the user dislikes there keeps that. A song that
+        fails says so in its result and doesn't stop the rest. A sign-in that is
+        refused does, so that error is raised.
+        """
+        ...
+
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        """Take each like back, with one result for each, in the order given.
+
+        A song is ``removed`` when the like is gone from every id that it has there,
+        and nothing but a like is touched. Failures are told as in ``add_likes``.
         """
         ...
 
@@ -262,10 +279,13 @@ class PlaylistReader(Protocol):
 class PlaylistWriter(Protocol):
     """Connector that can create a playlist and add songs at the end of one."""
 
-    async def create_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist, private to the user, and give its id.
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist:
+        """Create an empty playlist and give what the service says of it.
 
-        It asks once: a request without an answer can have worked.
+        It is private to the user, unless ``public`` asks otherwise. Only a connector
+        with a ``public_playlist_note`` is asked that. It asks once: a request without an answer can have worked.
 
         Raises:
             PlaylistMayExistError: If the service gave no answer.

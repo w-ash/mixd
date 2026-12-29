@@ -202,7 +202,6 @@ export function makeLibraryTrack(
     duration_ms: 210_000,
     isrc: null,
     connector_names: ["spotify"],
-    is_liked: false,
     outside_library: false,
     preference: null,
     tags: [],

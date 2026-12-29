@@ -15,6 +15,7 @@ import pytest
 from src.application.chat.dispatchers import _common, links_write
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.application.use_cases.create_playlist_link import (
     CreatePlaylistLinkCommand,
     CreatePlaylistLinkResult,
@@ -160,7 +161,9 @@ class TestExecManagePlaylistLink:
         seen = _capture(
             monkeypatch,
             CreatePlaylistLinkUseCase,
-            CreatePlaylistLinkResult(link=_make_link(link_id, SyncDirection.PUSH)),
+            CreatePlaylistLinkResult(
+                _make_link(link_id, SyncDirection.PUSH), PlaylistPlace()
+            ),
         )
         action = await self._action({
             "operation": "create",
@@ -194,7 +197,9 @@ class TestExecManagePlaylistLink:
         seen = _capture(
             monkeypatch,
             UpdatePlaylistLinkUseCase,
-            UpdatePlaylistLinkResult(link=_make_link(link_id, SyncDirection.PUSH)),
+            UpdatePlaylistLinkResult(
+                _make_link(link_id, SyncDirection.PUSH), PlaylistPlace()
+            ),
         )
         action = await self._action({
             "operation": "update",

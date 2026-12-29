@@ -1,158 +1,177 @@
-import { Link2Off, Repeat, Star } from "lucide-react";
-import { useState } from "react";
-import type { ConnectorMappingSchema } from "#/api/generated/model";
+import { ExternalLink, TriangleAlert } from "lucide-react";
+import { type ComponentProps, useState } from "react";
+
+import type {
+  ConnectorMappingSchema,
+  TrackDetailSchema,
+} from "#/api/generated/model";
 import { useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch } from "#/api/generated/tracks/tracks";
 import { ConnectorListItem } from "#/components/shared/ConnectorListItem";
-import {
-  MatchMethodBadge,
-  OpenMappingLink,
-  PrimaryBadge,
-  SMALL_BADGE,
-} from "#/components/shared/MappingBadges";
 import { RelinkMappingDialog } from "#/components/shared/RelinkMappingDialog";
-import {
-  confidenceVariant,
-  StatusIndicator,
-} from "#/components/shared/StatusIndicator";
 import { UnlinkMappingDialog } from "#/components/shared/UnlinkMappingDialog";
-import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
+import type { ConfirmMatch } from "#/hooks/useConfirmMatch";
+import { type MatchDoubt, matchDoubt } from "#/lib/match-check";
+import { matchMethodDescription } from "#/lib/match-methods";
 import { toasts } from "#/lib/toasts";
 
-/** A track's connector mappings, each with its actions. */
+const DOUBT_LABELS: Record<MatchDoubt, string> = {
+  title: "Different title",
+  confidence: "Unsure match",
+};
+
+function RowAction(props: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="px-2 text-xs text-text-muted hover:text-text pointer-coarse:min-h-11"
+      {...props}
+    />
+  );
+}
+
+/** The service's own title, which opens the song there. */
+function RecordTitle({ mapping }: { mapping: ConnectorMappingSchema }) {
+  const title = mapping.connector_track_title || mapping.connector_track_id;
+  if (!mapping.external_url) return title;
+  return (
+    <a
+      href={mapping.external_url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="transition-colors hover:text-primary"
+    >
+      {title}
+      <ExternalLink
+        aria-hidden="true"
+        className="ml-1 inline size-3 text-text-faint"
+      />
+    </a>
+  );
+}
+
+/** A track's records at the services, the doubtful ones first, each with its repairs. */
 export function MappingList({
-  trackId,
-  mappings,
-  trackTitle,
+  track,
+  confirmation,
 }: {
-  trackId: string;
-  mappings: ConnectorMappingSchema[];
-  trackTitle: string;
+  track: Pick<TrackDetailSchema, "id" | "title" | "connector_mappings">;
+  confirmation: ConfirmMatch;
 }) {
-  const [relinkMapping, setRelinkMapping] =
-    useState<ConnectorMappingSchema | null>(null);
-  const [unlinkMapping, setUnlinkMapping] =
-    useState<ConnectorMappingSchema | null>(null);
+  const [moving, setMoving] = useState<ConnectorMappingSchema | null>(null);
+  const [unlinking, setUnlinking] = useState<ConnectorMappingSchema | null>(
+    null,
+  );
 
   const setPrimaryMutation =
     useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch({
       mutation: {
-        onSuccess: () => toasts.success("Primary mapping updated"),
-        meta: { errorLabel: "Failed to set primary" },
+        onSuccess: () => toasts.success("Primary record updated"),
+        meta: { errorLabel: "Failed to set the primary record" },
       },
     });
 
+  const rows = track.connector_mappings
+    .map((mapping) => ({
+      mapping,
+      doubt: matchDoubt(mapping, track.title),
+      // Which record is primary matters only among several of one service.
+      hasSiblings: track.connector_mappings.some(
+        (other) =>
+          other !== mapping && other.connector_name === mapping.connector_name,
+      ),
+    }))
+    .sort((a, b) => Number(b.doubt !== null) - Number(a.doubt !== null));
+
   return (
     <>
-      <div className="space-y-2">
-        {mappings.map((m) => {
-          const titleDiffers =
-            m.connector_track_title && m.connector_track_title !== trackTitle;
-
-          return (
+      <ul className="space-y-2">
+        {rows.map(({ mapping, doubt, hasSiblings }) => (
+          <li key={mapping.mapping_id}>
             <ConnectorListItem
-              key={`${m.connector_name}-${m.connector_track_id}`}
-              connectorName={m.connector_name}
-              muted={!m.is_primary}
+              connectorName={mapping.connector_name}
+              muted={!mapping.is_primary}
+              aligned
+              stacked
               actions={
                 <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-text-faint hover:text-text"
-                    onClick={() => setRelinkMapping(m)}
-                  >
-                    <Repeat className="mr-1 size-3" />
-                    Relink
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-text-faint hover:text-destructive"
-                    onClick={() => setUnlinkMapping(m)}
-                  >
-                    <Link2Off className="mr-1 size-3" />
-                    Unlink
-                  </Button>
-                  {!m.is_primary && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs text-text-faint hover:text-text"
+                  {doubt && (
+                    <RowAction
+                      disabled={confirmation.isPending}
+                      onClick={() => confirmation.confirm(mapping.mapping_id)}
+                    >
+                      This is right
+                    </RowAction>
+                  )}
+                  {!mapping.is_primary && (
+                    <RowAction
                       disabled={setPrimaryMutation.isPending}
                       onClick={() =>
                         setPrimaryMutation.mutate({
-                          trackId,
-                          mappingId: m.mapping_id,
+                          trackId: track.id,
+                          mappingId: mapping.mapping_id,
                         })
                       }
                     >
-                      <Star className="mr-1 size-3" />
-                      Primary
-                    </Button>
+                      Make primary
+                    </RowAction>
                   )}
-                  {m.external_url && <OpenMappingLink url={m.external_url} />}
+                  <RowAction onClick={() => setMoving(mapping)}>
+                    Move to another song…
+                  </RowAction>
+                  <RowAction onClick={() => setUnlinking(mapping)}>
+                    Unlink
+                  </RowAction>
                 </>
               }
             >
-              {/* Title + artists */}
-              <div>
-                <span className="text-sm font-medium text-text">
-                  {m.connector_track_title || m.connector_track_id}
+              <p className="wrap-anywhere text-sm">
+                <span className="font-medium text-text">
+                  <RecordTitle mapping={mapping} />
+                </span>{" "}
+                <span className="text-xs text-text-muted">
+                  {mapping.connector_track_artists.join(", ")}
                 </span>
-                {m.connector_track_artists.length > 0 && (
-                  <span className="ml-1.5 text-xs text-text-muted">
-                    {m.connector_track_artists.join(", ")}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-text-muted">
+                {doubt && (
+                  <span className="inline-flex items-center gap-1 font-medium text-text">
+                    <TriangleAlert className="size-3" aria-hidden="true" />
+                    {DOUBT_LABELS[doubt]}
                   </span>
                 )}
-              </div>
-
-              {/* Title mismatch warning */}
-              {titleDiffers && (
-                <p className="mt-1 rounded bg-status-expired/10 px-2 py-0.5 text-xs text-status-expired">
-                  Service title differs: &ldquo;
-                  {m.connector_track_title}&rdquo;
-                </p>
-              )}
-
-              {/* Metadata badges */}
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {m.is_primary && <PrimaryBadge />}
-                <MatchMethodBadge method={m.match_method} />
-                <StatusIndicator
-                  variant={confidenceVariant(m.confidence)}
-                  label={`${m.confidence}%`}
-                  size="sm"
-                />
-                {m.origin === "manual_override" && (
-                  <Badge
-                    variant="outline"
-                    className={`${SMALL_BADGE} border-primary/40 text-primary`}
-                  >
-                    Manual
-                  </Badge>
+                {mapping.origin === "manual_override" ? (
+                  <span>Confirmed by you</span>
+                ) : (
+                  <>
+                    <span>{matchMethodDescription(mapping.match_method)}</span>
+                    <span className="tabular-nums">
+                      {mapping.confidence}% sure
+                    </span>
+                  </>
                 )}
-              </div>
+                {mapping.is_primary && hasSiblings && <span>Primary</span>}
+              </p>
             </ConnectorListItem>
-          );
-        })}
-      </div>
+          </li>
+        ))}
+      </ul>
 
-      {relinkMapping && (
+      {moving && (
         <RelinkMappingDialog
-          trackId={trackId}
-          mapping={relinkMapping}
+          trackId={track.id}
+          mapping={moving}
           open
-          onOpenChange={(open) => !open && setRelinkMapping(null)}
+          onOpenChange={(open) => !open && setMoving(null)}
         />
       )}
-
-      {unlinkMapping && (
+      {unlinking && (
         <UnlinkMappingDialog
-          trackId={trackId}
-          mapping={unlinkMapping}
+          trackId={track.id}
+          mapping={unlinking}
           open
-          onOpenChange={(open) => !open && setUnlinkMapping(null)}
+          onOpenChange={(open) => !open && setUnlinking(null)}
         />
       )}
     </>

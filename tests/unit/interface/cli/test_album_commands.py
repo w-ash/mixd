@@ -108,7 +108,6 @@ def test_show_prints_the_tracks_in_order_and_the_editions() -> None:
             AlbumTrack(make_track(title="Sun"), None, None),
         ],
         outside_library_ids=set(),
-        liked_track_ids=set(),
         annotations=TrackAnnotations(preferences={}, tags={}),
         cover_url=None,
         connector_mappings=[

@@ -73,7 +73,6 @@ function installLibrary(...initial: LibraryTrackSchema[]) {
       HttpResponse.json({
         ...tracks.get(String(params.id)),
         connector_mappings: [],
-        like_status: {},
         play_summary: { total_plays: 0 },
         playlists: [],
       }),
@@ -117,11 +116,11 @@ async function openLibrary(url = "/library") {
     </>,
     { routerProps: { initialEntries: [url] } },
   );
-  await screen.findAllByRole("button", { name: /^Preference for/ });
+  await screen.findAllByRole("button", { name: /^Rating for/ });
 }
 
 const preferenceButton = (title: string, state: string) =>
-  screen.findByRole("button", { name: `Preference for ${title}: ${state}` });
+  screen.findByRole("button", { name: `Rating for ${title}: ${state}` });
 
 async function setPreference(title: string, from: string, to: RegExp) {
   await user.click(await preferenceButton(title, from));
@@ -185,7 +184,7 @@ describe("Library — preference in the row", () => {
       [{ track_id: "kelp", state: "star" }],
       [{ track_id: "kelp", state: null }],
     ]);
-    expect(screen.queryByText("Failed to set preference")).toBeNull();
+    expect(screen.queryByText("Failed to set rating")).toBeNull();
   });
 
   it("clears a preference", async () => {
@@ -194,12 +193,12 @@ describe("Library — preference in the row", () => {
 
     await user.click(await preferenceButton("Pine", "Yah"));
     await user.click(
-      await screen.findByRole("menuitem", { name: "Clear preference" }),
+      await screen.findByRole("menuitem", { name: "Clear rating" }),
     );
 
     expect(await preferenceButton("Pine", "not set")).toBeInTheDocument();
     expect(
-      await screen.findByText("Preference cleared for Pine"),
+      await screen.findByText("Rating cleared for Pine"),
     ).toBeInTheDocument();
     expect(writes).toEqual([[{ track_id: "pine", state: null }]]);
   });
@@ -211,9 +210,7 @@ describe("Library — preference in the row", () => {
 
     await setPreference("Pine", "Yah", /^Nah/);
 
-    expect(
-      await screen.findByText("Failed to set preference"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Failed to set rating")).toBeInTheDocument();
     expect(await preferenceButton("Pine", "Yah")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
@@ -355,7 +352,7 @@ describe("Library — selected tracks", () => {
     await openLibrary();
     await selectAll();
 
-    await user.click(screen.getByRole("button", { name: "Set preference" }));
+    await user.click(screen.getByRole("button", { name: "Set rating" }));
     await user.click(
       await screen.findByRole("menuitemradio", { name: /^Star/ }),
     );
@@ -378,7 +375,7 @@ describe("Library — selected tracks", () => {
     await openLibrary();
     await selectAll();
     const setAll = async (name: RegExp) => {
-      await user.click(screen.getByRole("button", { name: "Set preference" }));
+      await user.click(screen.getByRole("button", { name: "Set rating" }));
       await user.click(await screen.findByRole("menuitemradio", { name }));
     };
 
@@ -628,7 +625,7 @@ describe("Library — keeping your place", () => {
     await user.click(screen.getByRole("link", { name: "Rust" }));
     await user.click(await screen.findByRole("link", { name: "Library" }));
 
-    expect(await screen.findByText("Preference: Star")).toBeInTheDocument();
+    expect(await screen.findByText("Rating: Star")).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /Title/ })).toHaveAttribute(
       "aria-sort",
       "ascending",

@@ -4,9 +4,11 @@
   "version": "1.0",
   "tasks": [
     {
-      "id": "liked_tracks",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "rated_tracks",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_play_history",
@@ -14,7 +16,7 @@
       "config": {
         "metrics": ["total_plays", "last_played_dates", "first_played_dates"]
       },
-      "upstream": ["liked_tracks"]
+      "upstream": ["rated_tracks"]
     },
     {
       "id": "filter_well_played",

@@ -39,7 +39,7 @@ describe("ConnectorCard", () => {
       expect(screen.getByText("Spotify")).toBeInTheDocument();
       expect(screen.getByText("Connect Spotify")).toBeInTheDocument();
       expect(
-        screen.getByText("Playlists, liked tracks, and library sync"),
+        screen.getByText("Playlists, likes, and library sync"),
       ).toBeInTheDocument();
     });
 

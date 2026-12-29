@@ -8,15 +8,11 @@ import asyncio
 import pytest
 
 from src.application.runner import execute_use_case
-from src.application.use_cases.apply_playlist_assignments import (
-    run_apply_playlist_assignments,
-)
 from src.application.use_cases.update_connector_playlist import (
     UpdateConnectorPlaylistCommand,
     UpdateConnectorPlaylistResult,
     UpdateConnectorPlaylistUseCase,
 )
-from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.entities.track import Track, TrackList
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -99,49 +95,3 @@ async def test_a_playlist_can_be_named_by_its_link(new_fm: FakePlaylistService):
 
     assert result.connector_playlist_identifier == "p1"
     assert new_fm.remote.songs["p1"] == ["old", "A"]
-
-
-@pytest.mark.usefixtures("empty_database")
-async def test_a_tag_rule_goes_by_the_service_of_its_playlist(
-    new_fm: FakePlaylistService,
-):
-    """Nobody says which service is meant, because the playlist belongs to one."""
-    await commit_mapped_track(TEST_USER_ID, "newfm", "old", duration_ms=200_000)
-    [song] = await _songs("old")
-
-    async def rule(uow: UnitOfWorkProtocol) -> PlaylistAssignment:
-        async with uow:
-            playlist = await uow.get_connector_playlist_repository().upsert_model(
-                await new_fm.get_playlist("p1"), user_id=TEST_USER_ID
-            )
-            [
-                stored
-            ] = await uow.get_playlist_assignment_repository().create_assignments(
-                [
-                    PlaylistAssignment.create(
-                        user_id=TEST_USER_ID,
-                        connector_playlist_id=playlist.id,
-                        action_type="add_tag",
-                        raw_action_value="mood:late",
-                    )
-                ],
-                user_id=TEST_USER_ID,
-            )
-            await uow.commit()
-            return stored
-
-    _ = await execute_use_case(rule, user_id=TEST_USER_ID)
-
-    applied = await run_apply_playlist_assignments(user_id=TEST_USER_ID)
-
-    assert (applied.assignments_processed, applied.tags_applied) == (1, 1)
-    assert applied.skipped == []
-
-    async def tags(uow: UnitOfWorkProtocol) -> list[str]:
-        async with uow:
-            found = await uow.get_tag_repository().get_tags(
-                [song.id], user_id=TEST_USER_ID
-            )
-            return [tag.tag for tag in found[song.id]]
-
-    assert await execute_use_case(tags, user_id=TEST_USER_ID) == ["mood:late"]

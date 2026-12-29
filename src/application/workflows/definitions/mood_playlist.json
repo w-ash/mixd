@@ -8,7 +8,7 @@
       "id": "source_yah",
       "type": "source.preferred_tracks",
       "config": {
-        "state": "yah",
+        "states": ["yah"],
         "limit": 1000
       }
     },

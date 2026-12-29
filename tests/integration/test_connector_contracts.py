@@ -44,7 +44,11 @@ from src.domain.entities.connector import (
     Capability,
     ConnectionState,
 )
+from src.domain.entities.likes import LikeToRemove
 from src.domain.entities.playback import PlaybackAction
+from src.domain.entities.playlist import ConnectorPlaylist
+from src.domain.entities.playlist_assignment import PlaylistAssignment
+from src.domain.entities.preference import TrackPreference
 from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     ConnectorSyncError,
@@ -59,6 +63,9 @@ from src.domain.playlist.edits import PlaylistSlot, SongsAdded, plan_whole_song_
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors._shared import connections, http_client
 from src.infrastructure.connectors._shared.connector_status import get_connector_status
+from src.infrastructure.connectors._shared.external_urls import (
+    connector_playlist_url,
+)
 from src.infrastructure.connectors._shared.inward_track_resolver import (
     InwardTrackResolver,
     WritePlanningResolver,
@@ -73,7 +80,7 @@ from src.infrastructure.persistence.database.user_context import user_context
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.services.play_import_registry import PlayImportServiceRegistry
 from src.interface.api.schemas.cache_tags import touches_for
-from tests.fixtures import make_mock_uow, make_track
+from tests.fixtures import make_connector_playlist, make_mock_uow, make_track
 from tests.fixtures.connector_transport import recording
 from tests.fixtures.service_albums import (
     ALBUM_ID,
@@ -174,11 +181,25 @@ class _FakeService(FakeLikesService):
         self.asked.append("plays")
         return OperationResult(operation_name="plays"), []
 
+    # The one playlist that it has.
+    playlist = make_connector_playlist([])
+
+    async def fetch_user_playlists(self) -> list[ConnectorPlaylist]:
+        return [self.playlist]
+
+    async def get_playlist(self, *_: object, **__: object) -> ConnectorPlaylist:
+        self.asked.append("playlist_rules")
+        return self.playlist
+
+    def parse_playlist_identifier(self, raw_input: str) -> str:
+        return raw_input
+
 
 _SYNC_CAPABILITIES: dict[Capability, str] = {
     "history_import_api": "plays",
     "likes_import": "likes",
     "likes_export": "likes_export",
+    "playlist_import": "playlist_rules",
 }
 
 
@@ -226,6 +247,9 @@ class TestEverySync:
         spec = sync_targets()[target]
         if spec.kind == "likes_export":
             await _liked_song(db_session)
+        if spec.kind == "playlist_rules":
+            service.playlist = evolve(service.playlist, connector_name=spec.service)
+            await _playlist_rule(service.playlist, db_session)
 
         result = await spec.run(TEST_USER_ID)
 
@@ -246,8 +270,25 @@ class TestEverySync:
 async def _liked_song(session: AsyncSession) -> None:
     uow = get_unit_of_work(session)
     song = await uow.get_track_repository().save_track(make_track())
-    await uow.get_like_repository().save_track_likes_batch(
-        [(song.id, "mixd", None)], user_id=TEST_USER_ID
+    await uow.get_preference_repository().set_preferences(
+        [TrackPreference(TEST_USER_ID, song.id, "star", "manual", datetime.now(UTC))],
+        user_id=TEST_USER_ID,
+    )
+
+
+async def _playlist_rule(playlist: ConnectorPlaylist, session: AsyncSession) -> None:
+    uow = get_unit_of_work(session)
+    stored = await uow.get_connector_playlist_repository().upsert_model(
+        playlist, user_id=TEST_USER_ID
+    )
+    rule = PlaylistAssignment(
+        user_id=TEST_USER_ID,
+        connector_playlist_id=stored.id,
+        action_type="set_preference",
+        action_value="star",
+    )
+    _ = await uow.get_playlist_assignment_repository().create_assignments(
+        [rule], user_id=TEST_USER_ID
     )
 
 
@@ -422,6 +463,91 @@ class TestLikes:
         assert (lost.outcome, lost.may_be_there) == ("failed", True)
         assert (refused.outcome, refused.may_be_there) == ("failed", False)
 
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_answers_for_each_song_in_order(self, name: str):
+        remote = RemoteLikes(
+            dict.fromkeys(["Airbag", "Creep", "Lucky", "Kept"], _LONG_AGO),
+            refuses=frozenset({"Creep"}),
+        )
+
+        results = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, tuple(song.connector_track_identifiers.values()))
+            for song in _songs(name, "Airbag", "Creep", "Lucky")
+        ])
+
+        assert [r.outcome for r in results] == ["removed", "failed", "removed"]
+        assert results[1].error
+        assert remote.liked == dict.fromkeys(["Creep", "Kept"], _LONG_AGO)
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_like_goes_from_every_id_of_the_song(self, name: str):
+        """One that is left would bring the like back with the next import."""
+        ids = ("Airbag", "Airbag (Live)")
+        remote = RemoteLikes(dict.fromkeys(ids, _LONG_AGO))
+        [song] = _songs(name, "Airbag")
+        # Last.fm names a song by its artist and title.
+        known = tuple(f"radiohead::{i}" for i in ids) if name == "lastfm" else ids
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, known)
+        ])
+
+        assert result.outcome == "removed"
+        assert remote.liked == {}
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_song_of_which_one_id_fails_has_failed(self, name: str):
+        """Its like stays marked, so that the next export takes the rest."""
+        ids = ("Airbag", "Creep")
+        remote = RemoteLikes(
+            dict.fromkeys(ids, _LONG_AGO), refuses=frozenset({"Creep"})
+        )
+        [song] = _songs(name, "Airbag")
+        known = tuple(f"radiohead::{i}" for i in ids) if name == "lastfm" else ids
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, known)
+        ])
+
+        assert result.outcome == "failed"
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_without_an_answer_has_failed(self, name: str):
+        remote = RemoteLikes({"Airbag": _LONG_AGO}, loses=frozenset({"Airbag"}))
+        [song] = _songs(name, "Airbag")
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, ("Airbag",))
+        ])
+
+        assert result.outcome == "failed"
+        # It can have worked, and by the second try the user can have liked it again.
+        assert remote.writes == ["Airbag"]
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_removal_touches_nothing_but_a_like(self, name: str):
+        """Apple has one request that deletes a like and a dislike."""
+        remote = RemoteLikes({"Kept": _LONG_AGO}, disliked={"Airbag"})
+        [song] = _songs(name, "Airbag")
+
+        [result] = await SERVICE_LIKES[name](remote).remove_likes([
+            LikeToRemove(song, ("Airbag",))
+        ])
+
+        assert result.outcome == "removed"
+        assert remote.disliked == {"Airbag"}
+        assert remote.liked == {"Kept": _LONG_AGO}
+
+    @pytest.mark.parametrize("name", _declaring("likes_export"))
+    async def test_a_song_that_cant_be_named_there_is_no_failure(self, name: str):
+        nameless = make_track(artist="Unknown", connector_track_identifiers={})
+
+        [result] = await SERVICE_LIKES[name](RemoteLikes()).remove_likes([
+            LikeToRemove(nameless)
+        ])
+
+        assert result.outcome == "unsendable"
+
     @pytest.mark.parametrize("name", _declaring("likes_check"))
     async def test_a_check_answers_for_the_songs_that_the_service_has(self, name: str):
         liked, not_liked, elsewhere = _songs(name, "Airbag", "Creep", "Lucky")
@@ -518,12 +644,49 @@ class TestPlaylists:
         songs = [str(n % 200) for n in range(250)]
         connector = SERVICE_PLAYLISTS[name](RemotePlaylists())
 
-        playlist_id = await connector.create_playlist("Mix", "of the week")
+        made = await connector.create_playlist("Mix", "of the week")
+        playlist_id = made.connector_playlist_identifier
         assert await _song_ids(connector, playlist_id) == []
         result = await connector.add_songs(playlist_id, songs)
 
         assert result == SongsAdded(250)
         assert await _song_ids(connector, playlist_id) == songs
+
+    @pytest.mark.parametrize("name", _declaring("playlist_export"))
+    async def test_a_new_playlist_is_private_unless_asked(self, name: str):
+        """And says where the user finds it: by a link, or in words."""
+        remote = RemotePlaylists()
+        config = discover_connectors()[name]
+
+        made = await SERVICE_PLAYLISTS[name](remote).create_playlist("Mix", "")
+
+        assert remote.public == set()
+        link = connector_playlist_url(
+            name, made.connector_playlist_identifier, made.raw_metadata
+        )
+        assert (link is None) == ("playlist_without_link" in config)
+
+    @pytest.mark.parametrize(
+        "name",
+        [n for n, c in discover_connectors().items() if "public_playlist_note" in c],
+    )
+    async def test_a_public_playlist_has_a_link_when_made_and_when_read(
+        self, name: str
+    ):
+        remote = RemotePlaylists()
+        connector = SERVICE_PLAYLISTS[name](remote)
+
+        made = await connector.create_playlist("Mix", "", public=True)
+
+        playlist_id = made.connector_playlist_identifier
+        assert remote.public == {playlist_id}
+        [listed] = await connector.fetch_user_playlists()
+        links = [
+            connector_playlist_url(name, playlist_id, playlist.raw_metadata)
+            for playlist in (made, listed)
+        ]
+        assert links[0] is not None
+        assert links[0] == links[1]
 
     @pytest.mark.parametrize("name", _declaring("playlist_export"))
     @pytest.mark.parametrize("fate", ["unanswered", "broken", "garbled"])

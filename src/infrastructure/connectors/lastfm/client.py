@@ -624,6 +624,30 @@ class LastFMAPIClient(BaseAPIClient):
             "lastfm_love_track", self._love_track_impl, artist, title, suppress=()
         )
 
+    async def unlove_track(self, artist: str, title: str) -> None:
+        """Take the love of a track back for the user who is signed in.
+
+        Raises:
+            ConnectorAuthRequiredError: If the user has to sign in first.
+            LastFMAPIError: If Last.fm refuses the track.
+        """
+        _ = await self._api_call(
+            "lastfm_unlove_track",
+            self._unlove_track_impl,
+            artist,
+            title,
+            suppress=(),
+            repeat=False,
+        )
+
+    async def _unlove_track_impl(self, artist: str, title: str) -> None:
+        """Pure implementation without retry logic."""
+        _ = await self._api_request(
+            "track.unlove",
+            params={"artist": artist, "track": title},
+            authenticated=True,
+        )
+
     async def _love_track_impl(self, artist: str, title: str) -> None:
         """Pure implementation without retry logic."""
         _ = await self._api_request(

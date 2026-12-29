@@ -9,6 +9,8 @@ interface AlbumCoverLinkProps {
   className: string;
   /** The link state that the title's link carries. */
   state?: LinkProps["state"];
+  /** The page's own picture, as on `AlbumCover`. */
+  hero?: boolean;
 }
 
 /**
@@ -19,6 +21,7 @@ export function AlbumCoverLink({
   album,
   className,
   state,
+  hero,
 }: AlbumCoverLinkProps) {
   return (
     <Link
@@ -29,7 +32,7 @@ export function AlbumCoverLink({
       aria-hidden="true"
       className="block shrink-0"
     >
-      <AlbumCover album={album} className={className} />
+      <AlbumCover album={album} className={className} hero={hero} />
     </Link>
   );
 }

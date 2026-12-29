@@ -1,6 +1,6 @@
 """Characterization tests for source nodes.
 
-Locks down current behavior of playlist_source, source_liked_tracks,
+Locks down current behavior of playlist_source, source_preferred_tracks,
 and source_played_tracks before workflow cleanup.
 """
 
@@ -13,8 +13,8 @@ import structlog
 from src.application.use_cases.create_canonical_playlist import (
     CreateCanonicalPlaylistResult,
 )
-from src.application.use_cases.get_liked_tracks import GetLikedTracksCommand
 from src.application.use_cases.get_played_tracks import GetPlayedTracksCommand
+from src.application.use_cases.get_preferred_tracks import GetPreferredTracksCommand
 from src.application.use_cases.update_canonical_playlist import (
     UpdateCanonicalPlaylistResult,
 )
@@ -22,8 +22,8 @@ from src.application.workflows.nodes.config_fields import apply_declared_default
 from src.application.workflows.nodes.source import (
     _build_source_tracklist,
     playlist_source,
-    source_liked_tracks,
     source_played_tracks,
+    source_preferred_tracks,
 )
 from src.domain.entities.track import ArtistCredit, Track, TrackList
 from tests.fixtures import (
@@ -126,60 +126,39 @@ class TestPlaylistSource:
             await playlist_source(mock_workflow_context, {"playlist_id": ""})
 
 
-class TestSourceLikedTracks:
-    """Tests for source_liked_tracks node."""
+class TestSourcePreferredTracks:
+    @pytest.mark.parametrize("available", [2, 9])
+    async def test_a_cut_off_is_reported_with_the_true_total(
+        self, sample_tracks, available: int
+    ):
+        result = MagicMock(
+            tracklist=TrackList(tracks=sample_tracks[:2]),
+            total_available=available,
+            execution_time_ms=1,
+        )
+        wf_ctx = AsyncMock(user_id="user-1", use_cases=MagicMock())
+        wf_ctx.execute_use_case = AsyncMock(return_value=result)
+        # The executor applies declared defaults before a node runs.
+        config = apply_declared_defaults(
+            "source.preferred_tracks", {"states": ["yah", "star"], "limit": 2}
+        )
 
-    async def test_delegates_to_use_case(self, sample_tracks):
-        """source_liked_tracks builds its command from config and returns the use case's tracklist."""
-        mock_result = MagicMock()
-        mock_result.tracklist = TrackList(tracks=sample_tracks)
-        mock_result.total_available = len(sample_tracks)
-        mock_result.execution_time_ms = 42
+        with structlog.testing.capture_logs() as logs:
+            given = await source_preferred_tracks({"workflow_context": wf_ctx}, config)
 
-        wf_ctx = AsyncMock()
-        wf_ctx.user_id = "user-1"
-        wf_ctx.use_cases = MagicMock()
-        wf_ctx.execute_use_case = AsyncMock(return_value=mock_result)
-
-        context = {"workflow_context": wf_ctx}
-        config = {
-            "limit": 50,
-            "sort_by": "liked_at_desc",
-            "connector_filter": "spotify",
-        }
-
-        result = await source_liked_tracks(context, config)
-
-        assert result == {"tracklist": mock_result.tracklist}
+        assert given == {"tracklist": result.tracklist}
         getter, command = wf_ctx.execute_use_case.call_args.args
-        assert getter is wf_ctx.use_cases.get_liked_tracks_use_case
-        assert isinstance(command, GetLikedTracksCommand)
-        assert (
-            command.user_id,
-            command.limit,
-            command.connector_filter,
-            command.sort_by,
-        ) == ("user-1", 50, "spotify", "liked_at_desc")
-
-    async def test_passes_through_high_limits(self, sample_tracks):
-        """User-specified limits pass through without clamping."""
-        mock_result = MagicMock()
-        mock_result.tracklist = TrackList(tracks=sample_tracks)
-        mock_result.total_available = len(sample_tracks)
-        mock_result.execution_time_ms = 10
-
-        wf_ctx = AsyncMock()
-        wf_ctx.execute_use_case = AsyncMock(return_value=mock_result)
-
-        context = {"workflow_context": wf_ctx}
-        # The executor applies declared defaults (sort_by) before a node runs.
-        config = apply_declared_defaults("source.liked_tracks", {"limit": 50000})
-
-        await source_liked_tracks(context, config)
-        _, call_kwargs = wf_ctx.execute_use_case.call_args
-        command = call_kwargs.get("command") or wf_ctx.execute_use_case.call_args[0][1]
-        assert isinstance(command, GetLikedTracksCommand)
-        assert command.limit == 50000
+        assert getter is wf_ctx.use_cases.get_preferred_tracks_use_case
+        assert command == GetPreferredTracksCommand(
+            user_id="user-1",
+            states=("yah", "star"),
+            limit=2,
+            sort_by="rated_at_desc",
+        )
+        warned = [
+            log["total_available"] for log in logs if log["log_level"] == "warning"
+        ]
+        assert warned == ([9] if available == 9 else [])
 
 
 class TestSourcePlayedTracks:

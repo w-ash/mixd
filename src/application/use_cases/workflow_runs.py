@@ -41,7 +41,7 @@ from src.domain.entities.workflow import (
     WorkflowRun,
     WorkflowRunNode,
 )
-from src.domain.exceptions import NotFoundError
+from src.domain.exceptions import NotFoundError, OptimisticLockError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__).bind(service="workflow_runs")
@@ -118,6 +118,8 @@ class RunWorkflowCommand:
     # Set by the scheduler when this run was fired by a schedule, so the run
     # row traces back to its trigger. None for manual (CLI/API) runs.
     triggered_by_schedule_id: UUID | None = None
+    # The version that the user agreed to run. None runs the one that is saved now.
+    definition_version: int | None = None
 
 
 @define(frozen=True, slots=True)
@@ -144,6 +146,10 @@ class RunWorkflowUseCase:
             workflow = await repo.get_workflow_by_id(
                 command.workflow_id, user_id=command.user_id
             )
+
+            asked = command.definition_version
+            if asked is not None and asked != workflow.definition_version:
+                raise OptimisticLockError(workflow.id, asked)
 
             # Concurrency guard is enforced at the DB: inserting the pending run
             # below trips the uq_workflow_runs_active partial unique index if a

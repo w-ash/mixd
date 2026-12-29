@@ -8,16 +8,26 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 
 from src.application.runner import execute_use_case
+from src.application.use_cases._shared.sync_targets import sync_target_name
+from src.application.use_cases.create_playlist_assignments import (
+    run_create_playlist_assignments,
+)
 from src.application.use_cases.delete_playlist_assignment import (
     DeletePlaylistAssignmentCommand,
     DeletePlaylistAssignmentUseCase,
 )
+from src.application.use_cases.list_playlist_assignments import (
+    ListPlaylistAssignmentsCommand,
+    ListPlaylistAssignmentsUseCase,
+)
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.playlist_assignments import (
     AssignmentListResponse,
+    AssignmentSchema,
     CreateAssignmentsRequest,
     CreateAssignmentsResponse,
 )
+from src.interface.api.services.sync_runs import launch_sync_of_saved
 
 router = APIRouter(prefix="/playlist-assignments", tags=["playlist-assignments"])
 
@@ -27,7 +37,14 @@ async def list_assignments(
     user_id: str = Depends(get_current_user_id),
 ) -> AssignmentListResponse:
     """List the user's rules, by service and playlist name."""
-    raise NotImplementedError(user_id)
+    command = ListPlaylistAssignmentsCommand(user_id=user_id)
+    result = await execute_use_case(
+        lambda uow: ListPlaylistAssignmentsUseCase().execute(command, uow),
+        user_id=user_id,
+    )
+    return AssignmentListResponse(
+        data=[AssignmentSchema.model_validate(rule) for rule in result.assignments]
+    )
 
 
 @router.post("", status_code=202)
@@ -36,7 +53,21 @@ async def create_assignments(
     user_id: str = Depends(get_current_user_id),
 ) -> CreateAssignmentsResponse:
     """Make the rule for each playlist, and start the sync that applies it."""
-    raise NotImplementedError(body, user_id)
+    try:
+        result = await run_create_playlist_assignments(
+            user_id,
+            body.connector_playlist_ids,
+            body.action_type,
+            body.action_value,
+            only_songs_added_later=body.only_songs_added_later,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    target = sync_target_name(result.service, "playlist_rules")
+    return CreateAssignmentsResponse(
+        assignments=[AssignmentSchema.model_validate(r) for r in result.assignments],
+        operation=await launch_sync_of_saved(user_id, target),
+    )
 
 
 @router.delete("/{assignment_id}", status_code=204)

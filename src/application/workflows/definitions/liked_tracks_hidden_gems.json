@@ -1,16 +1,18 @@
 {
-  "name": "Liked Tracks Hidden Gems",
-  "description": "Ultra-DRY composition: Find tracks you've liked but haven't played recently - perfect for rediscovering forgotten favorites",
+  "name": "Hidden Gems by Fewest Plays",
+  "description": "Tracks you rated Yah or Star but haven't played recently, the least played first",
   "tasks": [
     {
-      "id": "get_likes",
-      "type": "source.liked_tracks",
-      "config": {}
+      "id": "get_rated",
+      "type": "source.preferred_tracks",
+      "config": {
+        "states": ["yah", "star"]
+      }
     },
     {
       "id": "enrich_plays",
       "type": "enricher.play_history",
-      "upstream": ["get_likes"],
+      "upstream": ["get_rated"],
       "config": {}
     },
     {

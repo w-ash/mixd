@@ -70,7 +70,6 @@ def stats(
             Panel(
                 f"[cyan]Tracks:[/cyan] {result.total_tracks}\n"
                 f"[cyan]Playlists:[/cyan] {result.total_playlists}\n"
-                f"[cyan]Liked Tracks:[/cyan] {result.total_liked}\n"
                 f"[cyan]Total Plays:[/cyan] {result.total_plays}",
                 title="Library Summary",
             )
@@ -83,15 +82,6 @@ def stats(
             table.add_column("Tracks", justify="right")
             for connector, count in sorted(result.tracks_by_connector.items()):
                 table.add_row(connector, str(count))
-            console.print(table)
-
-        # Liked by connector
-        if result.liked_by_connector:
-            table = Table(title="Liked by Service")
-            table.add_column("Service", style="cyan")
-            table.add_column("Liked", justify="right")
-            for service, count in sorted(result.liked_by_connector.items()):
-                table.add_row(service, str(count))
             console.print(table)
 
     try:

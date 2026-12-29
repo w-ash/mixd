@@ -1,4 +1,4 @@
-"""The user's hearts on Apple Music: read, set and check them.
+"""The user's hearts on Apple Music: read, set, take back and check them.
 
 Apple lists them in the library playlist "Favorite Songs", without a date. A heart
 is a rating of 1 on the song, and -1 is a dislike. ``API_NOTES.md`` says which of
@@ -14,7 +14,13 @@ import httpx2
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
-from src.domain.entities.likes import LikedSong, LikeResult, LikesPage
+from src.domain.entities.likes import (
+    LikedSong,
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
     ServiceUnavailableError,
@@ -40,6 +46,7 @@ _DISLIKED: Final = -1
 # client would have raised.
 _REFUSED_FOR_GOOD: Final = frozenset({HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND})
 _LIKED: Final = 1
+_NO_RATING_TOLD: Final = "Apple Music did not say how the song is rated"
 
 
 async def read_hearts(client: AppleMusicAPIClient, cursor: str | None) -> LikesPage:
@@ -140,7 +147,7 @@ async def send_hearts(
         if apple_id not in ratings:
             return LikeResult(
                 "failed",
-                "Apple Music did not say how the song is rated",
+                _NO_RATING_TOLD,
                 shares_request=True,
             )
         if ratings[apple_id] == _DISLIKED:
@@ -167,6 +174,50 @@ async def send_hearts(
     return await bounded_fan_out(
         songs,
         _send,
+        concurrency=settings.api.apple.concurrency,
+        unwrap=(ConnectorActionRequiredError,),
+    )
+
+
+async def remove_hearts(
+    client: AppleMusicAPIClient, likes: Sequence[LikeToRemove]
+) -> list[RemovalResult]:
+    """Take the heart from each id of a song, with one result for each song.
+
+    Apple has one request that deletes a rating, whatever it says. So only an id that
+    has a heart now is asked for: a dislike stays, and an id that Apple says nothing
+    about has failed.
+
+    Raises:
+        ConnectorActionRequiredError: If the user has to sign in again.
+    """
+    client.forget_sign_in()
+    ratings = await client.get_song_ratings(
+        list(dict.fromkeys(apple_id for like in likes for apple_id in like.service_ids))
+    )
+
+    async def _remove(like: LikeToRemove) -> RemovalResult:
+        if not like.service_ids:
+            return RemovalResult("unsendable")
+        if any(apple_id not in ratings for apple_id in like.service_ids):
+            return RemovalResult("failed", _NO_RATING_TOLD, shares_request=True)
+        try:
+            for apple_id in like.service_ids:
+                if ratings[apple_id] == _LIKED:
+                    await client.unlike_song(apple_id)
+        except httpx2.HTTPStatusError as error:
+            return RemovalResult(
+                "failed", f"Apple Music refused it (HTTP {error.response.status_code})"
+            )
+        except httpx2.RequestError:
+            return RemovalResult("failed", "Apple Music did not answer")
+        except ServiceUnavailableError as error:
+            return RemovalResult("failed", str(error))
+        return RemovalResult("removed")
+
+    return await bounded_fan_out(
+        likes,
+        _remove,
         concurrency=settings.api.apple.concurrency,
         unwrap=(ConnectorActionRequiredError,),
     )

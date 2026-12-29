@@ -23,7 +23,7 @@ from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
-from src.domain.entities.likes import LikeResult
+from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
 from src.domain.entities.track import UNKNOWN_ARTIST
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.batch_answers import BatchAnswers
@@ -34,6 +34,7 @@ from src.infrastructure.connectors.lastfm.conversions import (
     LastFMTrackInfo,
     convert_lastfm_to_domain_track,
 )
+from src.infrastructure.connectors.lastfm.identifiers import parse_lastfm_identifier
 
 # Get contextual logger for operations
 logger = get_logger(__name__).bind(service="lastfm_operations")
@@ -52,6 +53,25 @@ class TrackProcessingResult:
 
     track_id: UUID
     info: LastFMTrackInfo | None
+
+
+def _first_artist(song: Track) -> str | None:
+    """The name that mixd loves a song by. None: nobody is credited."""
+    artist = song.artists[0].credited_name if song.artists else UNKNOWN_ARTIST
+    return None if artist == UNKNOWN_ARTIST else artist
+
+
+def _names_on_lastfm(like: LikeToRemove) -> list[tuple[str, str]]:
+    """Each artist and title of the song there. Last.fm ignores upper and lower case."""
+    artist = _first_artist(like.song)
+    names = [] if artist is None else [(artist, like.song.title)]
+    names += [parse_lastfm_identifier(i) for i in like.service_ids if "::" in i]
+    return list(
+        {
+            (artist.strip().casefold(), title.strip().casefold()): (artist, title)
+            for artist, title in reversed(names)
+        }.values()
+    )
 
 
 @define(slots=True)
@@ -292,8 +312,8 @@ class LastFMOperations:
         """
 
         async def _love(song: Track) -> LikeResult:
-            artist = song.artists[0].credited_name if song.artists else UNKNOWN_ARTIST
-            if artist == UNKNOWN_ARTIST:
+            artist = _first_artist(song)
+            if artist is None:
                 return LikeResult("unsendable")
             try:
                 await self.client.love_track(artist, song.title)
@@ -314,6 +334,38 @@ class LastFMOperations:
         return await bounded_fan_out(
             songs,
             _love,
+            concurrency=min(settings.api.lastfm.concurrency, _LOVE_WRITE_CONCURRENCY),
+            unwrap=(ConnectorActionRequiredError,),
+        )
+
+    async def unlove_tracks(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        """Take the love of every song back, with one result for each, in order.
+
+        Last.fm knows a song by its names, so each spelling that it has for the song
+        goes, and the one that mixd loves it by.
+        """
+
+        async def _unlove(like: LikeToRemove) -> RemovalResult:
+            names = _names_on_lastfm(like)
+            if not names:
+                return RemovalResult("unsendable")
+            try:
+                for artist, title in names:
+                    await self.client.unlove_track(artist, title)
+            except ConnectorActionRequiredError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "Failed to unlove track on Last.fm",
+                    title=like.song.title,
+                    error=str(exc),
+                )
+                return RemovalResult("failed", str(exc))
+            return RemovalResult("removed")
+
+        return await bounded_fan_out(
+            likes,
+            _unlove,
             concurrency=min(settings.api.lastfm.concurrency, _LOVE_WRITE_CONCURRENCY),
             unwrap=(ConnectorActionRequiredError,),
         )

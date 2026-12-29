@@ -61,6 +61,9 @@ export function groupPlaysByDay(
     }
     const prev = group.rows.at(-1);
     if (prev && prev.trackId === event.track_id) {
+      prev.sourceServices = [
+        ...new Set([...prev.sourceServices, ...event.source_services]),
+      ];
       prev.count += 1;
       prev.oldestAt = event.played_at;
     } else {

@@ -1,11 +1,8 @@
-"""Write tool: ``manage_playlist_assignments`` — two-phase-confirmed assignment
-mutations.
+"""Write tool: ``manage_playlist_assignments`` — two-phase-confirmed playlist rules.
 
-A PlaylistAssignment binds a cached connector playlist to a metadata action
-(``set_preference`` or ``add_tag``) applied to every track in that playlist.
-Three operations: 'create' (declare the assignment), 'create_and_apply' (declare
-it and apply it to the playlist's tracks immediately — the synchronous single
-apply, NOT the bulk long-running apply), 'delete' (remove the assignment).
+A rule (``PlaylistAssignment``) gives a rating or a tag to each song that is added to a
+service's playlist. Two operations: 'create' gives several playlists of one service
+the same rule, 'delete' removes one. ``run_sync`` applies the rules of a service.
 Propose/commit like every write tool — ``handle_manage_playlist_assignments``
 validates and stores a pending action carrying the exact commit parameters;
 ``exec_manage_playlist_assignments`` reconstructs the use-case Command from
@@ -22,6 +19,7 @@ from src.application.chat.dispatchers._common import (
     require_choice,
     require_str,
     require_uuid,
+    require_uuid_list,
     user_text,
 )
 from src.application.chat.dispatchers._targets import (
@@ -29,17 +27,15 @@ from src.application.chat.dispatchers._targets import (
     connector_label,
     load_assignments,
     load_connector_playlist,
+    name_lines,
     quoted,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
-from src.application.use_cases.create_and_apply_assignment import (
-    CreateAndApplyAssignmentCommand,
-    CreateAndApplyAssignmentUseCase,
-)
-from src.application.use_cases.create_playlist_assignment import (
-    CreatePlaylistAssignmentCommand,
-    CreatePlaylistAssignmentUseCase,
+from src.application.use_cases._shared.sync_targets import sync_target_name
+from src.application.use_cases.create_playlist_assignments import (
+    CreatePlaylistAssignmentsCommand,
+    CreatePlaylistAssignmentsUseCase,
 )
 from src.application.use_cases.delete_playlist_assignment import (
     DeletePlaylistAssignmentCommand,
@@ -47,20 +43,21 @@ from src.application.use_cases.delete_playlist_assignment import (
 )
 from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
-    PlaylistAssignment,
+    PlaylistRuleSummary,
 )
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import ToolExecutionError
 
-_OPERATIONS = ("create", "create_and_apply", "delete")
+_OPERATIONS = ("create", "delete")
 _ACTION_TYPES = ("set_preference", "add_tag")
+_RATINGS = "/".join(PREFERENCE_STATES)
 
-# Shared commit-time failure messages for the create/create_and_apply paths.
 _ASSIGN_NOT_FOUND = (
-    "The connector playlist could not be found — it may have been removed since "
-    "this assignment was proposed. Re-check and try again."
+    "A connector playlist could not be found — it may have been removed since "
+    "this rule was proposed. Re-check and try again."
 )
-_ASSIGN_INVALID_PREFIX = "The assignment failed validation at confirm time"
+_ASSIGN_INVALID_PREFIX = "The rule failed validation at confirm time"
 
 
 MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
@@ -70,38 +67,36 @@ MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
             "type": "string",
             "enum": list(_OPERATIONS),
             "description": (
-                "The assignment mutation to perform. 'create': declare an "
-                "assignment (need connector_playlist_id + action_type + "
-                "action_value). 'create_and_apply': declare it and apply it to "
-                "the playlist's tracks immediately (same inputs). 'delete': "
-                "remove an assignment (need assignment_id)."
+                "'create': give the playlists a rule (need connector_playlist_ids + "
+                "action_type + action_value). 'delete': remove a rule (need "
+                "assignment_id)."
             ),
         },
-        "connector_playlist_id": {
-            "type": "string",
+        "connector_playlist_ids": {
+            "type": "array",
+            "items": {"type": "string"},
             "description": (
-                "create/create_and_apply: UUID of the cached connector playlist "
-                "to attach the action to."
+                "create: UUIDs of the cached connector playlists, all of one service."
             ),
         },
         "action_type": {
             "type": "string",
             "enum": list(_ACTION_TYPES),
             "description": (
-                "create/create_and_apply: 'set_preference' (action_value is one "
-                "of hmm/nah/yah/star) or 'add_tag' (action_value is a tag name)."
+                f"create: 'set_preference' (action_value is one of {_RATINGS}) or "
+                "'add_tag' (action_value is a tag name). A playlist has one rating at "
+                "most: a new one takes the place of the old."
             ),
         },
         "action_value": {
             "type": "string",
             "description": (
-                "create/create_and_apply: the preference value or tag name to "
-                "apply to every track in the playlist."
+                "create: the rating or tag name that each song of the playlists gets."
             ),
         },
         "assignment_id": {
             "type": "string",
-            "description": "delete: UUID of the assignment to remove.",
+            "description": "delete: UUID of the rule to remove.",
         },
     },
     "required": ["operation"],
@@ -125,7 +120,7 @@ def _to_action_type(value: str) -> AssignmentActionType:
 async def handle_manage_playlist_assignments(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    """Propose an assignment mutation — nothing persists until the user confirms.
+    """Propose a change of the playlist rules — nothing persists until the user confirms.
 
     Validates the operation's required inputs (missing/mistyped fields raise
     ``ToolExecutionError`` naming what is wrong so the model self-corrects in the
@@ -133,24 +128,34 @@ async def handle_manage_playlist_assignments(
     """
     operation = require_choice(tool_input, "operation", _OPERATIONS)
 
-    if operation in ("create", "create_and_apply"):
-        connector_playlist_id = require_uuid(tool_input, "connector_playlist_id")
+    if operation == "create":
+        playlist_ids = require_uuid_list(tool_input, "connector_playlist_ids")
         action_type = require_choice(tool_input, "action_type", _ACTION_TYPES)
         action_value = require_str(tool_input, "action_value")
-        connector, name = await load_connector_playlist(ctx, connector_playlist_id)
-        service = connector_label(connector)
-        rule = assignment_text(action_type, action_value)
-        applies_now = operation == "create_and_apply"
-        description = f"Add a rule to {quoted(name)} on {service}"
-        label = "Add and apply rule" if applies_now else "Add rule"
+        playlists = [
+            await load_connector_playlist(ctx, playlist_id)
+            for playlist_id in dict.fromkeys(playlist_ids)
+        ]
+        services = {connector for connector, _ in playlists}
+        if len(services) != 1:
+            raise ToolExecutionError(
+                "connector_playlist_ids must all be on one service. Propose one rule "
+                "for each service."
+            )
+        [service] = services
+        names = [quoted(name) for _, name in playlists]
+        where = names[0] if len(names) == 1 else f"{len(names)} playlists"
+        description = f"Add a rule to {where} on {connector_label(service)}"
+        label = "Add rule"
         details: JsonDict = {
             "operation": operation,
-            "connector_playlist_id": str(connector_playlist_id),
+            "connector_playlist_ids": [str(i) for i in dict.fromkeys(playlist_ids)],
             "action_type": action_type,
             "action_value": action_value,
             "changes": [
-                f"The rule {rule}",
-                "It runs now" if applies_now else "It runs when you apply your rules",
+                f"The rule {assignment_text(action_type, action_value)}",
+                *(name_lines(names) if len(names) > 1 else ()),
+                "It starts with the next sync of the playlist rules",
             ],
         }
     else:  # delete
@@ -162,7 +167,7 @@ async def handle_manage_playlist_assignments(
         details = {
             "operation": operation,
             "assignment_id": str(assignment_id),
-            "warning": "Tags and preferences it already set stay in place.",
+            "warning": "Tags and ratings that it gave stay in place.",
             "changes": [f"The rule {rule}"],
         }
 
@@ -176,20 +181,21 @@ async def handle_manage_playlist_assignments(
     )
 
 
-def _project_assignment(assignment: PlaylistAssignment) -> JsonDict:
-    """Compact model-facing view of an assignment — ids raw, value marked."""
+def _project_assignment(rule: PlaylistRuleSummary) -> JsonDict:
+    """Compact model-facing view of a rule — ids raw, names and value marked."""
     return {
-        "assignment_id": str(assignment.id),
-        "connector_playlist_id": str(assignment.connector_playlist_id),
-        "action_type": assignment.action_type,
-        "action_value": user_text(assignment.action_value),
+        "assignment_id": str(rule.id),
+        "connector_playlist_id": str(rule.connector_playlist_id),
+        "playlist_name": user_text(rule.playlist_name),
+        "action_type": rule.action_type,
+        "action_value": user_text(rule.action_value),
     }
 
 
 async def exec_manage_playlist_assignments(
     action: PendingAction, user_id: str
 ) -> JsonValue:
-    """Commit the proposed assignment mutation via its use case.
+    """Commit the proposed change via its use case.
 
     Reconstructs the Command from ``action.details`` and runs the same use case
     the web UI calls — the domain entity re-validates ``action_value`` at
@@ -199,14 +205,14 @@ async def exec_manage_playlist_assignments(
     operation = str(details["operation"])
 
     if operation == "create":
-        command = CreatePlaylistAssignmentCommand(
+        command = CreatePlaylistAssignmentsCommand(
             user_id=user_id,
-            connector_playlist_id=require_uuid(details, "connector_playlist_id"),
+            connector_playlist_ids=require_uuid_list(details, "connector_playlist_ids"),
             action_type=_to_action_type(str(details["action_type"])),
             raw_action_value=str(details["action_value"]),
         )
         result = await commit(
-            lambda uow: CreatePlaylistAssignmentUseCase().execute(command, uow),
+            lambda uow: CreatePlaylistAssignmentsUseCase().execute(command, uow),
             user_id,
             not_found=_ASSIGN_NOT_FOUND,
             invalid_prefix=_ASSIGN_INVALID_PREFIX,
@@ -214,33 +220,10 @@ async def exec_manage_playlist_assignments(
         return confirmed(
             action,
             operation,
-            assignment=_project_assignment(result.assignment),
+            assignments=[_project_assignment(rule) for rule in result.assignments],
             created=result.created,
-        )
-
-    if operation == "create_and_apply":
-        apply_command = CreateAndApplyAssignmentCommand(
-            user_id=user_id,
-            connector_playlist_id=require_uuid(details, "connector_playlist_id"),
-            action_type=_to_action_type(str(details["action_type"])),
-            raw_action_value=str(details["action_value"]),
-        )
-        apply_outcome = await commit(
-            lambda uow: CreateAndApplyAssignmentUseCase().execute(apply_command, uow),
-            user_id,
-            not_found=_ASSIGN_NOT_FOUND,
-            invalid_prefix=_ASSIGN_INVALID_PREFIX,
-        )
-        apply_result = apply_outcome.apply_result
-        return confirmed(
-            action,
-            operation,
-            assignment=_project_assignment(apply_outcome.assignment),
-            applied={
-                "preferences_applied": apply_result.preferences_applied,
-                "tags_applied": apply_result.tags_applied,
-                "assignments_processed": apply_result.assignments_processed,
-            },
+            # The songs that are there already get it with this ``run_sync``.
+            sync_target=sync_target_name(result.service, "playlist_rules"),
         )
 
     if operation == "delete":
@@ -252,10 +235,10 @@ async def exec_manage_playlist_assignments(
             lambda uow: DeletePlaylistAssignmentUseCase().execute(delete_command, uow),
             user_id,
             not_found=(
-                "The assignment no longer exists — it may have already been "
+                "The rule no longer exists — it may have already been "
                 "deleted. Nothing to do."
             ),
-            invalid_prefix="The assignment could not be deleted",
+            invalid_prefix="The rule could not be deleted",
         )
         return confirmed(
             action,
@@ -273,18 +256,20 @@ SPECS: list[dict[str, object]] = [
     {
         "name": "manage_playlist_assignments",
         "description": (
-            "Call this to propose a metadata-assignment change on a cached "
-            "connector playlist — declaring an assignment, declaring and "
-            "applying it to every track at once, or deleting one. An assignment "
-            "sets a preference (hmm/nah/yah/star) or adds a tag. Look up real "
-            "connector_playlist_ids and assignment_ids first; never guess them."
+            "Call this to propose a playlist rule, or the removal of one. A rule "
+            f"gives a rating ({_RATINGS}) or a tag to each song that is in a "
+            "service's playlist now or is added later. One call can give several "
+            "playlists of one service the same rule. After a create, propose "
+            "run_sync with the returned sync_target to apply it to the songs that "
+            "are there already. Look up real ids with query_playlists "
+            "first (connector_playlist_db_id, or source='rules' for assignment_id); "
+            "never guess them."
         ),
         "input_schema": MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA,
         "dispatch": handle_manage_playlist_assignments,
         "use_cases": (
-            "CreatePlaylistAssignmentUseCase",
+            "CreatePlaylistAssignmentsUseCase",
             "DeletePlaylistAssignmentUseCase",
-            "CreateAndApplyAssignmentUseCase",
         ),
         "kind": "write",
         "executor": exec_manage_playlist_assignments,

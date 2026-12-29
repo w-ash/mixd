@@ -77,7 +77,7 @@ export const connectorBrand: Record<string, ConnectorBrand> = {
     borderColor: "border-l-spotify",
     buttonClass:
       "bg-spotify/15 text-spotify-text border border-spotify/30 hover:bg-spotify/25",
-    description: "Playlists, liked tracks, and library sync",
+    description: "Playlists, likes, and library sync",
   },
   lastfm: {
     label: "Last.fm",

@@ -29,6 +29,21 @@ export function coerceFieldValue(
   return value;
 }
 
+/**
+ * Whether the user sees the field: each field that `visible_when` names has one
+ * of its values, or its default while the user hasn't set it.
+ */
+export function isFieldVisible(
+  field: ConfigFieldSchema,
+  schema: readonly ConfigFieldSchema[],
+  config: Readonly<Record<string, unknown>>,
+): boolean {
+  return Object.entries(field.visible_when ?? {}).every(([key, values]) => {
+    const value = config[key] ?? schema.find((f) => f.key === key)?.default;
+    return values.includes(String(value));
+  });
+}
+
 /** Keys of the fields whose value names one of the node's upstream tasks. */
 export function taskRefKeys(schema: readonly ConfigFieldSchema[]): string[] {
   return schema.filter((f) => f.field_type === "task_ref").map((f) => f.key);

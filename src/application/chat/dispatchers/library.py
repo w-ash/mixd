@@ -19,6 +19,7 @@ from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
     RATINGS,
+    RATINGS_IN_WORDS,
     connector_names,
     iso,
     opt_bool,
@@ -42,10 +43,6 @@ from src.application.use_cases.get_artist_detail import (
     ComparedArtist,
     GetArtistDetailCommand,
     GetArtistDetailUseCase,
-)
-from src.application.use_cases.get_liked_tracks import (
-    GetLikedTracksCommand,
-    GetLikedTracksUseCase,
 )
 from src.application.use_cases.get_played_tracks import (
     GetPlayedTracksCommand,
@@ -80,7 +77,7 @@ from src.domain.repositories.artist import (
 from src.domain.repositories.track import DEFAULT_LIBRARY_SCOPE, LibraryScope
 
 _ENTITIES: tuple[str, ...] = ("tracks", "artists", "albums")
-_SCOPES: tuple[str, ...] = ("all", "liked", "preferred", "played")
+_SCOPES: tuple[str, ...] = ("all", "preferred", "played")
 _ARTIST_SORTS: tuple[str, ...] = tuple(ARTIST_SORTS)
 _ALBUM_SORTS: tuple[str, ...] = tuple(ALBUM_SORTS)
 _LIBRARY_SCOPES: tuple[str, ...] = get_args(cast("object", LibraryScope.__value__))
@@ -99,7 +96,6 @@ _ACCEPTED: Mapping[str, tuple[str, ...]] = {
         "limit",
         "cursor",
     ),
-    "liked": ("connector", "limit"),
     "preferred": ("state", "limit"),
     "played": ("connector", "days_back", "limit"),
     "artists": (
@@ -178,9 +174,9 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "Which slice of the library to read (default 'all'). 'all' "
                 "lists/searches the library's tracks and accepts 'query', 'connector', "
-                "'preference', 'tags', 'library', 'cursor', and 'track_id'. 'liked' returns "
-                "liked tracks and accepts 'connector'. 'preferred' returns tracks "
-                "with one preference state and REQUIRES 'state'. 'played' returns "
+                "'preference', 'tags', 'library', 'cursor', and 'track_id'. 'preferred' returns "
+                "tracks with one rating, the latest rated first, and REQUIRES 'state'. "
+                "'played' returns "
                 "recently played tracks and accepts 'connector' and 'days_back'."
             ),
         },
@@ -216,23 +212,22 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
             "description": (
                 "Filter to one service: "
                 f"{connector_names('likes_import', 'history_import_api')}. Used by "
-                "scopes 'all', 'liked', and 'played'."
+                "scopes 'all' and 'played'."
             ),
         },
         "preference": {
             "type": "string",
             "enum": list(RATINGS),
             "description": (
-                "Scope 'all' only: keep tracks with this preference state "
-                "(hmm/nah/yah/star)."
+                f"Scope 'all' only: keep tracks with this rating — {RATINGS_IN_WORDS}."
             ),
         },
         "state": {
             "type": "string",
             "enum": list(RATINGS),
             "description": (
-                "Scope 'preferred' only, REQUIRED: the preference state to "
-                "return (hmm/nah/yah/star)."
+                "Scope 'preferred' only, REQUIRED: the rating to return "
+                f"({'/'.join(RATINGS)})."
             ),
         },
         "tags": {
@@ -323,8 +318,6 @@ async def handle_query_library(
         if track_id is not None:
             return await _track_detail(track_id, ctx)
         return await _list_tracks(tool_input, ctx, limit)
-    if read == "liked":
-        return await _liked_tracks(tool_input, ctx, limit)
     if read == "preferred":
         return await _preferred_tracks(tool_input, ctx, limit)
     return await _played_tracks(tool_input, ctx, limit)
@@ -355,7 +348,6 @@ async def _list_tracks(
     tracks = [
         project_track(
             track,
-            liked=track.id in result.liked_track_ids,
             outside_library=track.id in result.outside_library_ids,
             preference=result.preference_map.get(track.id),
             tags=result.tag_map.get(track.id),
@@ -404,33 +396,19 @@ async def _track_detail(track_id: UUID, ctx: ToolContext) -> JsonValue:
     return detail
 
 
-async def _liked_tracks(
-    tool_input: Mapping[str, JsonValue], ctx: ToolContext, limit: int
-) -> JsonValue:
-    command = GetLikedTracksCommand(
-        user_id=ctx.user_id,
-        limit=limit,
-        connector_filter=opt_str(tool_input, "connector"),
-    )
-    result = await execute_use_case(
-        lambda uow: GetLikedTracksUseCase().execute(command, uow),
-        user_id=ctx.user_id,
-    )
-    tracks = [project_track(t, liked=True) for t in result.tracklist.tracks]
-    return {"tracks": tracks, "total": result.total_available}
-
-
 async def _preferred_tracks(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext, limit: int
 ) -> JsonValue:
     state = require_choice(tool_input, "state", RATINGS)
-    command = GetPreferredTracksCommand(user_id=ctx.user_id, state=state, limit=limit)
+    command = GetPreferredTracksCommand(
+        user_id=ctx.user_id, states=(state,), limit=limit
+    )
     result = await execute_use_case(
         lambda uow: GetPreferredTracksUseCase().execute(command, uow),
         user_id=ctx.user_id,
     )
     tracks = [project_track(t, preference=state) for t in result.tracklist.tracks]
-    return {"tracks": tracks, "count": len(tracks)}
+    return {"tracks": tracks, "total": result.total_available}
 
 
 async def _played_tracks(
@@ -645,7 +623,6 @@ async def _album_detail(album_id: UUID, ctx: ToolContext) -> JsonValue:
             "track_number": entry.track_number,
             **project_track(
                 entry.track,
-                liked=entry.track.id in result.liked_track_ids,
                 outside_library=entry.track.id in result.outside_library_ids,
                 preference=result.annotations.preferences.get(entry.track.id),
                 tags=result.annotations.tags.get(entry.track.id),
@@ -662,8 +639,8 @@ SPECS: list[dict[str, object]] = [
         "description": (
             "Call this to read the user's library. entity 'tracks' (default): "
             "search or list tracks (scope 'all'), inspect one track's full "
-            "detail (scope 'all' with track_id), or pull the liked, preferred, "
-            "or recently played slices (scope 'liked'/'preferred'/'played'). "
+            "detail (scope 'all' with track_id), or pull the rated or recently "
+            "played slices (scope 'preferred'/'played'). "
             "entity 'artists': list or search artists, or inspect one artist "
             "(artist_id) for its connector links, track and play counts, "
             "related projects and artists with its name. entity 'albums': list or search albums, or inspect one "
@@ -679,7 +656,6 @@ SPECS: list[dict[str, object]] = [
             # The scope='all' + track_id detail view surfaces a track's playlist
             # memberships (via GetTrackDetails), covering this capability too.
             "GetTrackPlaylistsUseCase",
-            "GetLikedTracksUseCase",
             "GetPreferredTracksUseCase",
             "GetPlayedTracksUseCase",
             # entity='artists' — the listing and the artist_id detail view.

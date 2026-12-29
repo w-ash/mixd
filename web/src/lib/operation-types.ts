@@ -36,7 +36,6 @@ export function isOperationGroup(
 export type RunOperationType =
   | "import_play_file"
   | "import_connector_playlists"
-  | "apply_assignments_bulk"
   | "sync_playlist_link"
   | "rebuild_play_history"
   | "artist_minting";
@@ -51,8 +50,26 @@ export interface OperationTypeSpec {
    * phrasing.
    */
   countKeys: readonly string[];
-  /** Terminal-toast title for the resolved count. */
-  title: (count: number) => string;
+  /** Terminal-toast title for the resolved count, and for the others if one
+   * number can't tell what the run did. Null for a sync that changed nothing:
+   * why it did not is for the caller to say. */
+  title: (count: number, counts?: OperationCounts) => string | null;
+}
+
+export type OperationCounts = Record<string, unknown>;
+
+/** "Rated 12 songs, tagged 1 song", with only the parts that happened, or null. */
+function summarize(
+  counts: OperationCounts,
+  parts: Record<string, (count: number) => string>,
+): string | null {
+  const done = Object.entries(parts).flatMap(([key, say]) => {
+    const count = counts[key];
+    return typeof count === "number" && count > 0 ? [say(count)] : [];
+  });
+  if (done.length === 0) return null;
+  const text = done.join(", ");
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 const PLAY_COUNT_KEYS = ["track_plays", "connector_plays", "raw_plays"];
@@ -75,12 +92,6 @@ export const OPERATION_TYPES: Record<RunOperationType, OperationTypeSpec> = {
     countKeys: ["artists_created", "credits_linked", "tracks_processed"],
     title: (n) =>
       n > 0 ? `Minted ${pluralize(n, "artist")}` : "Minting complete",
-  },
-  apply_assignments_bulk: {
-    label: "Apply all assignments",
-    countKeys: ["updated", "assignments_processed"],
-    title: (n) =>
-      n > 0 ? `Applied ${pluralize(n, "assignment")}` : "Apply complete",
   },
   sync_playlist_link: {
     label: "Playlist sync",
@@ -106,20 +117,32 @@ const SYNC_KINDS: Record<
   plays: {
     label: (service) => `${service} plays`,
     countKeys: PLAY_COUNT_KEYS,
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "play")}` : "Already up to date",
+    title: (n) => (n > 0 ? `Imported ${pluralize(n, "play")}` : null),
   },
   likes: {
     label: (service) => `${service} likes`,
     countKeys: ["imported", "already_liked", "candidates"],
-    title: (n) =>
-      n > 0 ? `Imported ${pluralize(n, "like")}` : "Already up to date",
+    title: (n) => (n > 0 ? `Imported ${pluralize(n, "like")}` : null),
   },
   likes_export: {
     label: (service) => `Likes to ${service}`,
-    countKeys: ["exported", "already_liked", "candidates"],
-    title: (n) =>
-      n > 0 ? `Exported ${pluralize(n, "like")}` : "Already up to date",
+    countKeys: ["exported"],
+    title: (_, counts = {}) =>
+      summarize(counts, {
+        exported: (n) => `sent ${pluralize(n, "like")}`,
+        taken_back: (n) => `took back ${pluralize(n, "like")}`,
+      }),
+  },
+  playlist_rules: {
+    label: (service) => `${service} playlist rules`,
+    countKeys: ["preferences_applied"],
+    title: (_, counts = {}) =>
+      summarize(counts, {
+        preferences_applied: (n) => `rated ${pluralize(n, "song")}`,
+        tags_applied: (n) => `tagged ${pluralize(n, "song")}`,
+        preferences_cleared: (n) => `took back ${pluralize(n, "rating")}`,
+        tags_cleared: (n) => `took back ${pluralize(n, "tag")}`,
+      }),
   },
 };
 

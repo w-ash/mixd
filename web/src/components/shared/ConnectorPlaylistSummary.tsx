@@ -12,6 +12,8 @@ interface ConnectorPlaylistSummaryProps {
   playlist: ConnectorPlaylistBrowseSchema;
   /** Chips beside the name, such as the tags that the playlist applies. */
   badges?: ReactNode;
+  /** Set where the import plays no part. */
+  hideImportStatus?: boolean;
 }
 
 /**
@@ -27,6 +29,7 @@ interface ConnectorPlaylistSummaryProps {
 export function ConnectorPlaylistSummary({
   playlist,
   badges,
+  hideImportStatus = false,
 }: ConnectorPlaylistSummaryProps) {
   const imported = playlist.import_status === "imported";
   return (
@@ -56,7 +59,7 @@ export function ConnectorPlaylistSummary({
             </span>
           )}
         </span>
-        {(imported || playlist.accessible) && (
+        {!hideImportStatus && (imported || playlist.accessible) && (
           <span className={cn("flex shrink-0", !imported && "max-sm:sr-only")}>
             <ImportStatusPill status={playlist.import_status} />
           </span>

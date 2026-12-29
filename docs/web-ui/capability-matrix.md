@@ -10,11 +10,12 @@ table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**107 capabilities: 92 covered, 15 excluded.**
+**106 capabilities: 90 covered, 16 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
 | AnswerSameArtistUseCase | — | blacklisted | Human-only by product decision (D4). |
+| ConfirmMappingUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichAlbumsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichArtistsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | GetUserSettingsUseCase | — | blacklisted | Interface chrome (theme), not music data; the user decides how mixd looks. |
@@ -24,12 +25,11 @@ table is generated from
 | ResetDatabaseUseCase | — | blacklisted | ``mixd admin reset`` truncates every data table for every user — irreversible and unscoped, so it stays a deliberate human action. |
 | UndoSameArtistAnswerUseCase | — | blacklisted | Human-only by product decision (D4). |
 | AddPlaylistTracksUseCase | manage_playlist_entries | covered | — |
-| ApplyPlaylistAssignmentsUseCase | apply_playlist_assignments | covered | — |
+| ApplyPlaylistAssignmentsUseCase | run_sync | covered | — |
 | BatchTagTracksUseCase | manage_tags | covered | — |
 | CheckDataIntegrityUseCase | query_stats | covered | — |
-| CreateAndApplyAssignmentUseCase | manage_playlist_assignments | covered | — |
 | CreateCanonicalPlaylistUseCase | manage_playlist | covered | — |
-| CreatePlaylistAssignmentUseCase | manage_playlist_assignments | covered | — |
+| CreatePlaylistAssignmentsUseCase | manage_playlist_assignments | covered | — |
 | CreatePlaylistLinkUseCase | manage_playlist_link | covered | — |
 | CreateWorkflowUseCase | save_workflow | covered | — |
 | DeleteCanonicalPlaylistUseCase | manage_playlist | covered | — |
@@ -47,7 +47,6 @@ table is generated from
 | GetDashboardStatsUseCase | query_stats | covered | — |
 | GetDiscogsSnapshotUseCase | get_discogs_snapshot | covered | — |
 | GetLatestWorkflowRunsUseCase | query_workflow_history | covered | — |
-| GetLikedTracksUseCase | query_library | covered | — |
 | GetMatchMethodHealthUseCase | query_stats | covered | — |
 | GetNowPlayingUseCase | query_now_playing | covered | — |
 | GetOperationRunUseCase | query_operations | covered | — |
@@ -72,6 +71,7 @@ table is generated from
 | ListConnectorPlaylistsUseCase | query_playlists | covered | — |
 | ListMatchReviewsUseCase | query_stats | covered | — |
 | ListOperationRunsUseCase | query_operations | covered | — |
+| ListPlaylistAssignmentsUseCase | query_playlists | covered | — |
 | ListPlaylistLinksUseCase | query_playlist_links | covered | — |
 | ListPlaylistsUseCase | query_playlists | covered | — |
 | ListPlaysUseCase | query_plays | covered | — |
@@ -105,7 +105,6 @@ table is generated from
 | SetTrackPreferencesUseCase | set_preferences | covered | — |
 | SteerPlaybackUseCase | steer_playback | covered | — |
 | SyncPlaylistLinkUseCase | sync_playlist_link | covered | — |
-| SyncPreferencesFromLikesUseCase | set_preferences | covered | — |
 | TagTrackUseCase | manage_tags | covered | — |
 | ToggleScheduleUseCase | manage_schedule | covered | — |
 | UnlinkConnectorTrackUseCase | manage_track_matches | covered | — |
@@ -153,20 +152,19 @@ Control tools stay chat-only, because they act without a confirmation.
 | merge_tracks | write | exposed | Call this to propose merging two duplicate canonical tracks into one. |
 | manage_track_matches | write | exposed | Call this to propose a change to how a connector track is matched to a canonical track — relinking a mapping to another track, severing it, promoting it to primary for its connector, resolving a queued match review, or withdrawing a remembered cannot-link rejection so a pair can be proposed again. |
 | manage_tags | write | exposed | Call this to propose a tag change on the user's library — tagging or untagging one track, batch-tagging many, or renaming, merging, or deleting a tag everywhere. |
-| set_preferences | write | exposed | Call this to propose a preference change on the user's library — recording (or clearing) one track's hmm/nah/yah/star verdict, or deriving preferences in bulk from already-imported likes. |
+| set_preferences | write | exposed | Call this to propose a preference change on the user's library — recording (or clearing) one track's rating: star/yah/hmm/skip/nah. |
 | manage_playlist | write | exposed | Call this to propose creating, renaming, or deleting a canonical playlist. |
 | manage_playlist_entries | write | exposed | Call this to propose changing a canonical playlist's entries — appending tracks, removing or reordering entries, or repairing unresolved ones. |
 | manage_connector_playlist | write | exposed | Call this to propose re-fetching cached snapshots of external connector playlists. |
 | manage_playlist_link | write | exposed | Call this to propose a sync-link change between a canonical Mixd playlist and an external connector playlist — creating a link, changing an existing link's direction, or deleting one. |
-| manage_playlist_assignments | write | exposed | Call this to propose a metadata-assignment change on a cached connector playlist — declaring an assignment, declaring and applying it to every track at once, or deleting one. |
+| manage_playlist_assignments | write | exposed | Call this to propose a playlist rule, or the removal of one. |
 | manage_workflow | write | exposed | Call this to propose a change to the user's saved workflows — creating one from a complete definition, cloning an existing one, deleting one, or reverting it to a saved version. |
 | manage_schedule | write | exposed | Call this to propose a change to a workflow's or sync's automated schedule — creating or replacing it, enabling or disabling it, or removing it. |
 | favorite_artist | write | exposed | Call this to propose favoriting (or unfavoriting) one of the user's artists. |
 | run_workflow | write | chat-only (pending Tasks) | Call this to run one of the user's saved workflows now — pass its workflow_id. |
 | import_connector_playlists | write | chat-only (pending Tasks) | Call this to import playlists from a connected service into Mixd as canonical playlists — pass the connector and the playlist identifiers from query_playlists. |
-| apply_playlist_assignments | write | chat-only (pending Tasks) | Call this to apply tag/preference assignment rules across the library, populating playlists in bulk — omit assignment_ids to apply all, or pass specific ones. |
 | sync_playlist_link | write | chat-only (pending Tasks) | Call this to run a playlist sync link now — pass its link_id from query_playlist_links. |
-| run_sync | write | chat-only (pending Tasks) | Call this to sync plays or likes with one of the user's services now, for example to bring in today's listening or to like their songs elsewhere. |
+| run_sync | write | chat-only (pending Tasks) | Call this to sync plays or likes with one of the user's services, or to apply their playlist rules, now: for example to bring in today's listening or to like the songs they rated on that service. |
 | rebuild_play_history | write | chat-only (pending Tasks) | Call this to re-derive the user's entire canonical play history from the imported observation ledger — converging duplicates and refreshing merged fields. |
 | mint_artists | write | chat-only (pending Tasks) | Call this when the user's artist list is empty or missing artists even though their tracks have credits — it mints canonical artists from the service artist ids already stored against the library, which is what a library imported before v0.12.1 needs. |
 | get_discogs_snapshot | read | exposed | Call this to see the user's Discogs record collection as Discogs reports it: the total number of collected releases and the most recently added items (title, artist credits, year, physical formats, date added). |

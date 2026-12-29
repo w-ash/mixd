@@ -14,7 +14,7 @@ import { BaseWorkflowNode, type WorkflowNodeData } from "./BaseWorkflowNode";
 
 const baseData: WorkflowNodeData = {
   taskId: "src_1",
-  nodeType: "source.liked_tracks",
+  nodeType: "source.preferred_tracks",
   config: { connector: "spotify" },
 };
 
@@ -22,13 +22,13 @@ const defaultProps = {
   data: baseData,
   Icon: Activity,
   accentColor: "oklch(0.7 0.12 250)",
-  label: "Liked Tracks",
+  label: "Rated Tracks",
 };
 
 describe("BaseWorkflowNode", () => {
   it("renders label and task ID", () => {
     render(<BaseWorkflowNode {...defaultProps} />);
-    expect(screen.getByText("Liked Tracks")).toBeInTheDocument();
+    expect(screen.getByText("Rated Tracks")).toBeInTheDocument();
     expect(screen.getByText("src_1")).toBeInTheDocument();
   });
 

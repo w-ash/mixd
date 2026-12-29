@@ -108,7 +108,7 @@ function renderAlbum() {
 
 const user = userEvent.setup();
 const preferenceOf = (title: string, state: string) =>
-  screen.findByRole("button", { name: `Preference for ${title}: ${state}` });
+  screen.findByRole("button", { name: `Rating for ${title}: ${state}` });
 
 afterEach(() => {
   toast.dismiss();
@@ -322,7 +322,7 @@ describe("AlbumDetail", () => {
     expect(await preferenceOf("Saltmarsh", "Nah")).toBeInTheDocument();
     refuse();
 
-    expect(await screen.findByText("Failed to set preference")).toBeVisible();
+    expect(await screen.findByText("Failed to set rating")).toBeVisible();
     expect(await preferenceOf("Saltmarsh", "Yah")).toBeInTheDocument();
   });
 
@@ -334,7 +334,7 @@ describe("AlbumDetail", () => {
     );
     expect(screen.getByText("2 selected")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Set preference" }));
+    await user.click(screen.getByRole("button", { name: "Set rating" }));
     await user.click(
       await screen.findByRole("menuitemradio", { name: /^Star/ }),
     );

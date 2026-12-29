@@ -61,7 +61,7 @@ class TestListMode:
         monkeypatch.setattr(
             links,
             "execute_use_case",
-            _fake_runner(ListPlaylistLinksResult(links=[link])),
+            _fake_runner(ListPlaylistLinksResult(links=[link], places={})),
         )
 
         result = await links.handle_query_playlist_links(

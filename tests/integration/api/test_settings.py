@@ -7,6 +7,7 @@ cycle rather than mocking the use case.
 """
 
 import httpx2
+import pytest
 
 _URL = "/api/v1/settings"
 
@@ -50,3 +51,43 @@ class TestPatchSettings:
         resp = await client.patch(_URL, json={"theme_mode": 42})
 
         assert resp.status_code == 422
+
+
+class TestLikesFrom:
+    """From which rating mixd likes a song on each service."""
+
+    async def test_every_service_that_takes_likes_has_a_default(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        body = (await client.get(_URL)).json()
+
+        assert body["likes_from"] == {
+            "apple": "yah",
+            "lastfm": "star",
+            "spotify": "yah",
+        }
+
+    async def test_a_patch_changes_only_the_services_in_it(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        await client.patch(_URL, json={"likes_from": {"spotify": "star"}})
+
+        patched = await client.patch(_URL, json={"likes_from": {"lastfm": "yah"}})
+        await client.patch(_URL, json={"theme_mode": "light"})
+
+        expected = {"apple": "yah", "lastfm": "yah", "spotify": "star"}
+        assert patched.json()["likes_from"] == expected
+        assert (await client.get(_URL)).json()["likes_from"] == expected
+
+    @pytest.mark.parametrize(
+        "likes_from", [{"napster": "yah"}, {"tidal": "yah"}, {"spotify": "hmm"}]
+    )
+    async def test_what_no_service_can_take_is_a_422(
+        self, client: httpx2.AsyncClient, likes_from: dict[str, str]
+    ) -> None:
+        resp = await client.patch(
+            _URL, json={"theme_mode": "light", "likes_from": likes_from}
+        )
+
+        assert resp.status_code == 422
+        assert (await client.get(_URL)).json()["theme_mode"] == "dark"

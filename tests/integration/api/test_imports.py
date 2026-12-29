@@ -230,6 +230,15 @@ class TestRunSyncTarget:
                 {"connector": "lastfm", "max_exports": 5},
                 id="likes-export",
             ),
+            pytest.param(
+                # Read as "no limit", it would send every like that waits.
+                "lastfm:likes_export",
+                {"limit": 0},
+                "run_likes_export",
+                (),
+                {"connector": "lastfm", "max_exports": 0},
+                id="likes-export-that-only-takes-back",
+            ),
         ],
     )
     async def test_the_route_records_its_run_and_forwards_the_body(
@@ -263,6 +272,11 @@ class TestRunSyncTarget:
             ("lastfm:plays", {"mode": "invalid_mode"}, 422),
             ("spotify:plays", {"mode": "full"}, 400),
             ("lastfm:likes_export", {"force": True}, 400),
+            ("lastfm:likes_export", {"limit": -1}, 422),
+            # A 0 is refused, and not dropped as if nobody had asked.
+            ("spotify:likes", {"limit": 0}, 400),
+            ("spotify:plays", {"limit": 0}, 400),
+            ("apple:plays", {"limit": 0}, 400),
             ("lastfm:plays", {"since": "2025-03-01T00:00:00"}, 422),
         ],
     )

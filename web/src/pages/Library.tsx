@@ -188,7 +188,7 @@ export function Library() {
         <Hint
           text={
             mappableCount === 0
-              ? "Apply a preference, liked, source, or tag filter first"
+              ? "Apply a rating or tag filter first"
               : "Save the current filters as a reusable workflow"
           }
         >
@@ -230,10 +230,8 @@ export function Library() {
             preference: filters.preference,
             tags: filters.tags,
             tagMode: filters.tagMode,
-            liked: filters.liked === null ? null : filters.liked === "true",
-            connector: filters.connector,
           }}
-          narrowsToLiked={!filters.preference && filters.liked !== "true"}
+          isPartial={activeCount > mappableCount || filters.search !== null}
         />
       )}
 

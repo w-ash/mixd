@@ -57,9 +57,7 @@ async def _view_dashboard(ctx: ToolContext) -> JsonDict:
         "total_tracks": result.total_tracks,
         "total_plays": result.total_plays,
         "total_playlists": result.total_playlists,
-        "total_liked": result.total_liked,
         "tracks_by_connector": dict(result.tracks_by_connector),
-        "liked_by_connector": dict(result.liked_by_connector),
         "plays_by_connector": dict(result.plays_by_connector),
         "playlists_by_connector": dict(result.playlists_by_connector),
         "preference_counts": {

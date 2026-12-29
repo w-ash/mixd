@@ -11,8 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.runner import execute_use_case
 from src.application.services.track_resolution import TrackResolutionService
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.application.use_cases.import_connector_playlist_as_canonical import (
     run_import_connector_playlists_as_canonical,
+)
+from src.application.use_cases.list_connector_playlists import (
+    ConnectorPlaylistView,
+    run_list_connector_playlists,
+)
+from src.application.use_cases.list_playlist_links import (
+    ListPlaylistLinksCommand,
+    ListPlaylistLinksUseCase,
 )
 from src.application.workflows.context import create_workflow_context
 from src.application.workflows.engine import executor
@@ -32,6 +41,10 @@ from src.domain.exceptions import (
 )
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors._shared.token_storage import (
+    StoredToken,
+    get_token_storage,
+)
 from src.infrastructure.connectors.apple import playlists as apple_playlists
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.database.db_connection import get_session
@@ -248,13 +261,13 @@ class TestAWriteThatBreaksOff:
         run_node = executor.execute_node
 
         async def node(node_type: str, context: dict, config: dict):
-            if node_type == "source.liked_tracks":
+            if node_type == "source.played_tracks":
                 return {"tracklist": TrackList(tracks=songs)}
             return await run_node(node_type, context, config)
 
         monkeypatch.setattr(executor, "execute_node", node)
         steps = [
-            WorkflowTaskDef(id="s", type="source.liked_tracks", config={}),
+            WorkflowTaskDef(id="s", type="source.played_tracks", config={}),
             WorkflowTaskDef(
                 id="d",
                 type="destination.create_playlist",
@@ -469,3 +482,65 @@ async def test_an_entry_without_a_name_is_still_the_song_that_it_names(
     await _step(update_playlist, songs, playlist_id="p.1", append=True)
 
     assert apple.songs["p.1"] == ["101"]
+
+
+async def _signed_in(country: str) -> None:
+    await get_token_storage().save_token(
+        "apple",
+        TEST_USER_ID,
+        StoredToken(access_token="mut", extra_data={"storefront": country}),
+    )
+
+
+async def _rows() -> tuple[ConnectorPlaylistView, PlaylistPlace]:
+    """What the lists of Apple's playlists and of the links say about the new one."""
+    listed = await run_list_connector_playlists(
+        TEST_USER_ID, "apple", force_refresh=True
+    )
+    [row] = [p for p in listed.playlists if p.name == "Mix"]
+
+    async def links(uow: UnitOfWorkProtocol) -> PlaylistPlace:
+        async with uow:
+            [mine] = await uow.get_playlist_repository().list_all_playlists(
+                user_id=TEST_USER_ID
+            )
+        result = await ListPlaylistLinksUseCase().execute(
+            ListPlaylistLinksCommand(user_id=TEST_USER_ID, playlist_id=mine.id), uow
+        )
+        [place] = result.places.values()
+        return place
+
+    return row, await execute_use_case(links, user_id=TEST_USER_ID)
+
+
+async def test_a_public_playlist_has_its_link_everywhere(apple: RemotePlaylists):
+    """In the country of the user's account."""
+    await _signed_in("nz")
+    songs = await _library(apple, "101")
+
+    changes = await _step(create_playlist, songs, name="Mix", public=True)
+
+    link = "https://music.apple.com/nz/playlist/pl.u-new2"
+    assert (changes["open_url"], changes["open_hint"]) == (link, None)
+    row, place = await _rows()
+    assert (row.open_url, row.open_hint) == (link, None)
+    assert (place.open_url, place.open_hint) == (link, None)
+
+
+async def test_a_private_playlist_says_where_it_is(apple: RemotePlaylists):
+    songs = await _library(apple, "101", "102")
+
+    made = await _step(create_playlist, songs[:1], name="Mix")
+    [playlist_id] = apple.names
+    grown = await _step(update_playlist, songs, playlist_id=playlist_id, append=True)
+
+    assert apple.public == set()
+    row, place = await _rows()
+    for url, hint in (
+        (made["open_url"], made["open_hint"]),
+        (grown["open_url"], grown["open_hint"]),
+        (row.open_url, row.open_hint),
+        (place.open_url, place.open_hint),
+    ):
+        assert url is None
+        assert "in your library under Playlists" in hint

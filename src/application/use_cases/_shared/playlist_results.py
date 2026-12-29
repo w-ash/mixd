@@ -6,6 +6,7 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.domain.entities.shared import JsonValue
 from src.domain.entities.track import Track
 from src.domain.entities.workflow import WorkflowRun
@@ -48,13 +49,18 @@ class PlaylistChanges:
         return len(self.added) + len(self.removed) + self.moved
 
     def to_node_details(
-        self, playlist_id: str, connector: str | None = None
+        self,
+        playlist_id: str,
+        connector: str | None = None,
+        place: PlaylistPlace | None = None,
     ) -> dict[str, JsonValue]:
         """The changes as a run's history stores them, in plain JSON types."""
         details: dict[str, JsonValue] = {
             "tracks_moved": self.moved,
             "playlist_id": playlist_id,
             "connector": connector,
+            "open_url": place and place.open_url,
+            "open_hint": place and place.open_hint,
         }
         for name, songs in (
             ("tracks_added", self.added),

@@ -32,7 +32,7 @@ def _make_def(wf_id: str = "test", name: str = "Test") -> WorkflowDef:
         id=wf_id,
         name=name,
         tasks=[
-            WorkflowTaskDef(id="source_1", type="source.liked_tracks"),
+            WorkflowTaskDef(id="source_1", type="source.played_tracks"),
             WorkflowTaskDef(
                 id="filter_1", type="filter.by_metric", upstream=["source_1"]
             ),

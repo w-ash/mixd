@@ -95,9 +95,9 @@ export function MergeTrackDialog({ winner }: MergeTrackDialogProps) {
       onOpenChange={handleOpenChange}
       className="sm:max-w-lg"
       trigger={
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" className="pointer-coarse:min-h-11">
           <GitMerge className="mr-1.5 size-3.5" />
-          Merge with...
+          Merge with…
         </Button>
       }
     >

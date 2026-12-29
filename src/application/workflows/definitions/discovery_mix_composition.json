@@ -2,12 +2,13 @@
   "id": "discovery_mix_composition",
   "name": "Discovery Mix - Cross-Service Composition",
   "version": "1.0",
-  "description": "Ultra-DRY composition: Blend liked tracks and play history for discovery - demonstrates composition flexibility",
+  "description": "Ultra-DRY composition: Blend the tracks you rated Yah or Star with your play history for discovery - demonstrates composition flexibility",
   "tasks": [
     {
-      "id": "get_likes",
-      "type": "source.liked_tracks",
+      "id": "get_rated",
+      "type": "source.preferred_tracks",
       "config": {
+        "states": ["yah", "star"],
         "limit": 2000
       }
     },
@@ -20,9 +21,9 @@
       }
     },
     {
-      "id": "filter_liked_gems",
+      "id": "filter_rated_gems",
       "type": "filter.by_play_history",
-      "upstream": ["get_likes"],
+      "upstream": ["get_rated"],
       "config": {
         "min_plays": 2,
         "max_plays": 10,
@@ -44,9 +45,9 @@
     {
       "id": "combine_sources",
       "type": "combiner.interleave_playlists",
-      "upstream": ["filter_liked_gems", "filter_played_variety"],
+      "upstream": ["filter_rated_gems", "filter_played_variety"],
       "config": {
-        "sources": ["filter_liked_gems", "filter_played_variety"]
+        "sources": ["filter_rated_gems", "filter_played_variety"]
       }
     },
     {
@@ -79,7 +80,7 @@
       "upstream": ["select_mix"],
       "config": {
         "name": "Discovery Mix {date}",
-        "description": "Curated blend of liked tracks and recent plays ({track_count} tracks)"
+        "description": "Blend of tracks you rated Yah or Star and recent plays ({track_count} tracks)"
       }
     }
   ]

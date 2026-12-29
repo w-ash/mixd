@@ -62,7 +62,7 @@ async def _seed_workflow_run(
 ) -> tuple[UUID, UUID]:
     """Persist a workflow with one run in progress; return both ids."""
     definition = WorkflowDef(
-        id="wf", name=name, tasks=[WorkflowTaskDef(id="s", type="source.liked_tracks")]
+        id="wf", name=name, tasks=[WorkflowTaskDef(id="s", type="source.played_tracks")]
     )
 
     async def _do(uow):

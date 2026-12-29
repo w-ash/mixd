@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import attrs
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -206,6 +206,22 @@ class MatchReviewRepository(BaseRepository[DBMatchReview, MatchReview]):
         if status in (ReviewStatus.ACCEPTED, ReviewStatus.REJECTED):
             updates["reviewed_at"] = datetime.now(UTC)
         return await self.update(review_id, updates)
+
+    @db_operation("accept_pending")
+    async def accept_pending(
+        self, track_id: UUID, connector_track_id: UUID, *, user_id: str
+    ) -> None:
+        """Accept the open review of a pair, if there is one."""
+        _ = await self.session.execute(
+            update(DBMatchReview)
+            .where(
+                DBMatchReview.user_id == user_id,
+                DBMatchReview.track_id == track_id,
+                DBMatchReview.connector_track_id == connector_track_id,
+                DBMatchReview.status == ReviewStatus.PENDING,
+            )
+            .values(status=ReviewStatus.ACCEPTED, reviewed_at=datetime.now(UTC))
+        )
 
     @db_operation("count_pending")
     async def count_pending(self, *, user_id: str) -> int:

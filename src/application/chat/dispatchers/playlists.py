@@ -28,6 +28,10 @@ from src.application.use_cases.list_connector_playlists import (
     ListConnectorPlaylistsCommand,
     ListConnectorPlaylistsUseCase,
 )
+from src.application.use_cases.list_playlist_assignments import (
+    ListPlaylistAssignmentsCommand,
+    ListPlaylistAssignmentsUseCase,
+)
 from src.application.use_cases.list_playlists import (
     ListPlaylistsCommand,
     ListPlaylistsUseCase,
@@ -46,11 +50,12 @@ QUERY_PLAYLISTS_INPUT_SCHEMA: JsonDict = {
     "properties": {
         "source": {
             "type": "string",
-            "enum": ["canonical", "connector"],
+            "enum": ["canonical", "connector", "rules"],
             "description": (
                 "Which library to query. 'canonical' (default) reads mixd's own "
                 "unified playlists; 'connector' lists the playlists that live on "
-                "an external service and whether each is imported yet."
+                "an external service and whether each is imported yet; 'rules' "
+                "lists the playlist rules of every service, with their ids."
             ),
         },
         "playlist_id": {
@@ -140,6 +145,31 @@ async def _query_connector_playlists(
     }
 
 
+async def _list_rules(ctx: ToolContext) -> JsonValue:
+    command = ListPlaylistAssignmentsCommand(user_id=ctx.user_id)
+    result = await execute_use_case(
+        lambda uow: ListPlaylistAssignmentsUseCase().execute(command, uow),
+        user_id=ctx.user_id,
+    )
+    return {
+        "source": "rules",
+        "rules": [
+            {
+                "assignment_id": str(rule.id),
+                "connector": rule.connector_name,
+                "connector_playlist_db_id": str(rule.connector_playlist_id),
+                "playlist_name": user_text(rule.playlist_name),
+                "action_type": rule.action_type,
+                "action_value": user_text(rule.action_value),
+                "song_count": rule.song_count,
+                "last_run_at": iso(rule.last_run_at),
+                "accessible": rule.accessible,
+            }
+            for rule in result.assignments
+        ],
+    }
+
+
 async def _list_canonical_playlists(ctx: ToolContext) -> JsonValue:
     command = ListPlaylistsCommand(user_id=ctx.user_id)
     result = await execute_use_case(
@@ -206,15 +236,20 @@ async def _read_canonical_detail(
 async def handle_query_playlists(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext
 ) -> JsonValue:
-    """Query playlists — a canonical listing/detail or a connector's playlists.
+    """Query playlists — a canonical listing/detail, a connector's, or the rules.
 
     Scopes: source='canonical' with no playlist_id lists every canonical
     playlist; with a playlist_id it returns that playlist's detail plus a page
     of its tracks (limit/offset). source='connector' requires a connector and
-    lists that service's playlists with per-playlist import status.
+    lists that service's playlists with per-playlist import status. source='rules'
+    lists the playlist rules.
     """
-    source = opt_choice(tool_input, "source", ("canonical", "connector"), "canonical")
+    source = opt_choice(
+        tool_input, "source", ("canonical", "connector", "rules"), "canonical"
+    )
 
+    if source == "rules":
+        return await _list_rules(ctx)
     if source == "connector":
         return await _query_connector_playlists(tool_input, ctx)
 
@@ -234,9 +269,11 @@ SPECS: list[dict[str, object]] = [
             "unified playlists, or pass a playlist_id for one playlist's detail "
             "and a page of its tracks (limit/offset). source='connector' with a "
             "connector name lists that service's playlists and whether each is "
-            "imported yet. accessible=false marks one that has not been seen in "
+            "imported yet. source='rules' lists the playlist rules, which give "
+            "the songs of a service's playlist a rating or a tag. "
+            "accessible=false marks a playlist that has not been seen in "
             "the user's account, so its name is only an id. The user may still "
-            "have access: applying its assignment checks again."
+            "have access: the next sync of the playlist rules checks again."
         ),
         "input_schema": QUERY_PLAYLISTS_INPUT_SCHEMA,
         "dispatch": handle_query_playlists,
@@ -245,6 +282,7 @@ SPECS: list[dict[str, object]] = [
             "ReadCanonicalPlaylistUseCase",
             "ReadPlaylistTracksPageUseCase",
             "ListConnectorPlaylistsUseCase",
+            "ListPlaylistAssignmentsUseCase",
         ),
         "kind": "read",
     },

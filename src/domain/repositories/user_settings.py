@@ -19,5 +19,8 @@ class UserSettingsRepositoryProtocol(Protocol):
         ...
 
     def patch(self, updates: JsonDict, user_id: str) -> Awaitable[JsonDict]:
-        """Merge ``updates`` into the stored settings; returns the merged result."""
+        """Merge ``updates`` into the stored settings; returns the merged result.
+
+        A setting that is an object keeps the keys that the update doesn't name.
+        """
         ...

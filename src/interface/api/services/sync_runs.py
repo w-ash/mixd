@@ -1,16 +1,24 @@
 """Starts a sync that a user asked for, from the Sync page or the chat."""
 
+from src.application.runner import execute_use_case
 from src.application.services.sync_target_runner import hold_by_hand
 from src.application.use_cases._shared.sync_targets import (
     SyncOptions,
     sync_operation_type,
     sync_targets,
 )
+from src.application.use_cases.list_operation_runs import (
+    ListOperationRunsCommand,
+    ListOperationRunsUseCase,
+)
+from src.config import get_logger
 from src.domain.exceptions import NotFoundError
 from src.interface.api.deps import require_sync_target_access
 from src.interface.api.schemas.imports import OperationStartedResponse
 from src.interface.api.services.progress import OperationBoundEmitter
 from src.interface.api.services.sse_operations import launch_sse_operation
+
+logger = get_logger(__name__)
 
 
 async def launch_sync(
@@ -49,3 +57,30 @@ async def launch_sync(
         # It never started, so nothing else gives the hold back.
         async with hold:
             raise
+
+
+async def launch_sync_of_saved(
+    user_id: str, target: str
+) -> OperationStartedResponse | None:
+    """Start the sync that acts on what the request has saved.
+
+    Gives None if the target runs already or can't start: what is saved stays, and
+    the next run acts on it. So this never fails the request.
+    """
+    running = ListOperationRunsCommand(
+        user_id=user_id,
+        limit=1,
+        operation_types=[sync_operation_type(target)],
+        status="running",
+    )
+    try:
+        runs = await execute_use_case(
+            lambda uow: ListOperationRunsUseCase().execute(running, uow),
+            user_id=user_id,
+        )
+        if runs.entries:
+            return None
+        return await launch_sync(user_id, target, SyncOptions())
+    except Exception:
+        logger.warning("Sync not started after a save", target=target, exc_info=True)
+        return None

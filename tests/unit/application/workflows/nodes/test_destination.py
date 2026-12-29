@@ -11,6 +11,7 @@ from uuid import uuid7
 import pytest
 
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from tests.fixtures import make_track
 
 _PLAYLIST_ID = str(uuid7())
@@ -221,6 +222,26 @@ class TestUpdatePlaylist:
         assert command.connector_playlist_identifier == "sp-123"
         assert command.append_mode is False
         assert command.new_tracklist is sample_tracklist
+
+    async def test_a_run_that_changed_nothing_says_where_the_playlist_is(
+        self, mock_context
+    ):
+        from src.application.workflows.nodes.destination import update_playlist
+
+        result_mock = MagicMock()
+        result_mock.connector_playlist_identifier = "sp-123"
+        result_mock.changes = PlaylistChanges()
+        result_mock.place = PlaylistPlace(open_url="https://open/sp-123")
+        mock_context["workflow_context"].execute_use_case = AsyncMock(
+            return_value=result_mock
+        )
+
+        config = {"playlist_id": "sp-123", "connector": "spotify"}
+        result = await update_playlist(mock_context, config)
+
+        history = result["node_details"]["playlist_changes"]
+        assert history["open_url"] == "https://open/sp-123"
+        assert history["tracks_added_total"] == 0
 
     async def test_missing_playlist_id_raises(self, mock_context):
         """Missing playlist_id raises ValueError."""

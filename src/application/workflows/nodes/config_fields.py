@@ -26,6 +26,7 @@ from src.application.use_cases._shared.metric_config import default_metric_confi
 from src.config.constants import BusinessLimits, PlaylistConstants
 from src.domain.entities.connector import Capability, ConnectorDescriptor
 from src.domain.entities.shared import JsonValue
+from src.domain.repositories.preference import DEFAULT_RATED_SORT
 
 from .registry import list_nodes
 
@@ -57,6 +58,8 @@ class ConfigFieldDef:
     min: float | None = None
     max: float | None = None
     options: tuple[ConfigFieldOption, ...] = ()
+    # Show it only while each of these fields has one of its values.
+    visible_when: Mapping[str, tuple[str, ...]] | None = None
 
     def json_default(self) -> str | float | bool | list[str] | None:
         """The declared default as a JSON value: tuples become lists."""
@@ -195,6 +198,7 @@ PREFERENCE_STATE_OPTIONS = (
     ConfigFieldOption("star", "★ Starred", "Highly curated tracks"),
     ConfigFieldOption("yah", "Yah", "Approved tracks"),
     ConfigFieldOption("hmm", "Hmm", "Undecided — waiting for another listen"),
+    ConfigFieldOption("skip", "Skip", "Fine, but you don't need this one"),
     ConfigFieldOption("nah", "Nah", "Rejected tracks"),
 )
 
@@ -211,9 +215,9 @@ EXPLICIT_FILTER_OPTIONS = (
     ConfigFieldOption("all", "All Tracks", "Don't filter by explicit status"),
 )
 
-SORT_BY_LIKED_OPTIONS = (
-    ConfigFieldOption("liked_at_desc", "Recently liked", "Most recently liked first"),
-    ConfigFieldOption("liked_at_asc", "Earliest liked", "Earliest liked first"),
+SORT_BY_RATED_OPTIONS = (
+    ConfigFieldOption("rated_at_desc", "Recently rated", "Most recently rated first"),
+    ConfigFieldOption("rated_at_asc", "Earliest rated", "Earliest rated first"),
     ConfigFieldOption("title_asc", "Title A-Z", "Alphabetical by title"),
     ConfigFieldOption("random", "Random", "Random order"),
 )
@@ -368,6 +372,30 @@ def _require_options_for_required_selects(
                 )
 
 
+def _public_playlist_field() -> tuple[ConfigFieldDef, ...]:
+    """The choice to make a playlist public, for the services that offer it."""
+    notes = {
+        service.name: (service.display_name, service.public_playlist_note)
+        for service in descriptors_with("playlist_export")
+        if service.public_playlist_note is not None
+    }
+    if not notes:
+        return ()
+    return (
+        ConfigFieldDef(
+            key="public",
+            label="Public, with a link",
+            field_type="boolean",
+            description=" ".join(
+                f"{label}: {note}" if len(notes) > 1 else note
+                for label, note in notes.values()
+            ),
+            default=False,
+            visible_when={"connector": tuple(notes)},
+        ),
+    )
+
+
 def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
     """Assemble the per-node field registry, resolving registry-derived options.
 
@@ -414,39 +442,13 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 options=readable,
             ),
         ),
-        "source.liked_tracks": (
-            ConfigFieldDef(
-                key="limit",
-                label="Max Tracks",
-                field_type="number",
-                description="Maximum number of liked tracks to retrieve",
-                placeholder="500",
-                min=1,
-                max=BusinessLimits.MAX_USER_LIMIT,
-            ),
-            ConfigFieldDef(
-                key="connector_filter",
-                label="Service Filter",
-                field_type="select",
-                description="Only include likes from a specific service",
-                options=service_options,
-            ),
-            ConfigFieldDef(
-                key="sort_by",
-                label="Sort By",
-                field_type="select",
-                description="How to order the liked tracks",
-                default="liked_at_desc",
-                options=SORT_BY_LIKED_OPTIONS,
-            ),
-        ),
         "source.preferred_tracks": (
             ConfigFieldDef(
-                key="state",
-                label="Preference State",
-                field_type="select",
+                key="states",
+                label="Ratings",
+                field_type="multi_select",
                 required=True,
-                description="Which preference bucket to draw from",
+                description="Which ratings to draw from",
                 options=PREFERENCE_STATE_OPTIONS,
             ),
             ConfigFieldDef(
@@ -457,6 +459,14 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 placeholder="500",
                 min=1,
                 max=BusinessLimits.MAX_USER_LIMIT,
+            ),
+            ConfigFieldDef(
+                key="sort_by",
+                label="Sort By",
+                field_type="select",
+                description="How to order the tracks",
+                default=DEFAULT_RATED_SORT,
+                options=SORT_BY_RATED_OPTIONS,
             ),
         ),
         "source.played_tracks": (
@@ -899,6 +909,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 description="Also create it on this service (leave empty for local only). Each run makes a new playlist. For one that grows, use Update Playlist with Append Mode.",
                 options=writable,
             ),
+            *_public_playlist_field(),
             max_new_songs,
         ),
         # KNOWN TERMINOLOGY EXCEPTION — see source.playlist above.

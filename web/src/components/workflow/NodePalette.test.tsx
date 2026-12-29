@@ -23,7 +23,9 @@ describe("NodePalette", () => {
         ]),
       ),
     );
-    useEditorStore.getState().addNode("source.liked_tracks", { x: 900, y: 40 });
+    useEditorStore
+      .getState()
+      .addNode("source.preferred_tracks", { x: 900, y: 40 });
     useEditorStore.getState().addNode("filter.by_plays", { x: 100, y: 0 });
     renderWithProviders(
       <ReactFlowProvider>

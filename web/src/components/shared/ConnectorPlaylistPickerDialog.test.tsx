@@ -2,7 +2,6 @@ import { delay, HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConnectorPlaylistBrowseSchema } from "#/api/generated/model";
-import { Toaster } from "#/components/ui/sonner";
 import {
   makeConnectorMetadata,
   makeConnectorPlaylistBrowse,
@@ -290,61 +289,46 @@ describe("ConnectorPlaylistPickerDialog", () => {
     ]);
   });
 
-  describe("Re-apply on a playlist that is not in the account", () => {
-    const ASSIGNED = {
-      current_assignments: [
-        {
-          assignment_id: "aaaaaaaa-0000-0000-0000-000000000001",
-          action_type: "add_tag" as const,
-          action_value: "mood:chill",
-        },
-      ],
-    };
+  it("makes one rule for several playlists", async () => {
+    mockList([CHILL, WORKOUT, LATE_NIGHT, LOST]);
+    const created: unknown[] = [];
+    const operation = { operation_id: "op-1", run_id: "run-1" };
+    server.use(
+      http.post("*/api/v1/playlist-assignments", async ({ request }) => {
+        created.push(await request.json());
+        return HttpResponse.json(
+          { assignments: [], operation },
+          { status: 202 },
+        );
+      }),
+    );
+    const onRuleCreated = vi.fn();
+    const { onOpenChange } = setup({ mode: "rule", onRuleCreated });
 
-    const reApply = async () => {
-      await userEvent.click(
-        await screen.findByRole("button", {
-          name: "More actions for Unavailable playlist",
-        }),
-      );
-      await userEvent.click(screen.getByRole("menuitem", { name: "Re-apply" }));
-    };
+    expect(await screen.findByText("Chill Vibes")).toBeInTheDocument();
+    // The import plays no part here.
+    expect(screen.queryByText("Imported")).not.toBeInTheDocument();
+    expect(screen.queryByText("Unavailable playlist")).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByLabelText("Select all visible playlists"),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue with 3 playlists" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /^Star/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
 
-    it("brings the playlist back when the service returns it", async () => {
-      mockList([{ ...LOST, ...ASSIGNED }]);
-      server.use(
-        http.post("*/api/v1/playlist-assignments/:id/apply", () => {
-          mockList([{ ...LOST, ...ASSIGNED, accessible: true, name: "Road" }]);
-          return HttpResponse.json({ tags_applied: 3, preferences_applied: 0 });
-        }),
-      );
-      setup();
-
-      await reApply();
-
-      expect(await screen.findByText("Road")).toBeInTheDocument();
-      expect(screen.queryByText("Not in your account")).not.toBeInTheDocument();
-    });
-
-    it("gives the reason and keeps the assignment when the service refuses", async () => {
-      const reason = "spotify playlist sp9 does not exist";
-      mockList([{ ...LOST, ...ASSIGNED }]);
-      server.use(
-        http.post("*/api/v1/playlist-assignments/:id/apply", () =>
-          HttpResponse.json(
-            { error: { code: "NOT_FOUND", message: reason } },
-            { status: 404 },
-          ),
+    await waitFor(() => expect(onRuleCreated).toHaveBeenCalledWith(operation));
+    expect(created).toEqual([
+      {
+        connector_playlist_ids: [CHILL, WORKOUT, LATE_NIGHT].map(
+          (p) => p.connector_playlist_db_id,
         ),
-      );
-      renderWithProviders(<Toaster />);
-      setup();
-
-      await reApply();
-
-      expect(await screen.findByText(reason)).toBeInTheDocument();
-      expect(screen.getByText("mood:chill")).toBeInTheDocument();
-    });
+        action_type: "set_preference",
+        action_value: "star",
+      },
+    ]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("shows empty-state when API returns no playlists", async () => {

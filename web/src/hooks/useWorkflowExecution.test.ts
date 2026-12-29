@@ -96,14 +96,14 @@ describe("useWorkflowExecution", () => {
     mockSSEWithEvents([
       sseFrame("node_status", {
         node_id: "source_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "running",
         execution_order: 1,
         total_nodes: 2,
       }),
       sseFrame("node_status", {
         node_id: "source_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 2,

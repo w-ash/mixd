@@ -11,6 +11,7 @@ from typing import Final
 
 from src.application.chat.dispatchers._common import (
     RATINGS,
+    RATINGS_IN_WORDS,
     commit,
     confirmed,
     opt_int,
@@ -85,8 +86,8 @@ MARK_PLAYING_SONG_INPUT_SCHEMA: JsonDict = {
             "type": "string",
             "enum": list(RATINGS),
             "description": (
-                "The rating: hmm (undecided), nah (rejected), yah (approved) or star"
-                " (highly curated)."
+                f"The rating: {RATINGS_IN_WORDS}. 'skip' only if the user rates the "
+                "song: 'skip this' alone means the next song (steer_playback)."
             ),
         },
     },
@@ -225,7 +226,8 @@ SPECS: list[dict[str, object]] = [
         "name": "steer_playback",
         "description": (
             "Call this only when the user asks to pause, resume, skip, go back or"
-            " seek. It acts on their device at once, without a confirmation. Send it"
+            " seek. 'Skip this' while a song plays means the next song; the rating"
+            " 'skip' is set with mark_playing_song, only if they ask for a rating. It acts on their device at once, without a confirmation. Send it"
             " once: 'no_answer' means that it may have worked, so read"
             " query_now_playing instead of sending it again. For any other outcome"
             " than 'done', tell the user what 'message' says."

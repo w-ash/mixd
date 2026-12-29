@@ -21,10 +21,8 @@ class TestStatsCommand:
             total_tracks=1234,
             total_plays=98765,
             total_playlists=17,
-            total_liked=321,
             total_favorite_artists=7,
             tracks_by_connector={"spotify": 80, "lastfm": 20},
-            liked_by_connector={"spotify": 50},
             plays_by_connector={"spotify": 3000, "lastfm": 2000},
             playlists_by_connector={"spotify": 10},
             preference_counts={"star": 5, "yah": 12},
@@ -41,7 +39,6 @@ class TestStatsCommand:
         output = plain(result.output)
         assert re.search(r"(?m)^\W*Tracks:\s*1234\b", output)
         assert re.search(r"Playlists:\s*17\b", output)
-        assert re.search(r"Liked Tracks:\s*321\b", output)
         assert re.search(r"Total Plays:\s*98765\b", output)
 
     def test_shows_connector_breakdown(self):
@@ -49,10 +46,8 @@ class TestStatsCommand:
             total_tracks=100,
             total_plays=5000,
             total_playlists=10,
-            total_liked=50,
             total_favorite_artists=7,
             tracks_by_connector={"spotify": 80},
-            liked_by_connector={},
             plays_by_connector={"spotify": 5000},
             playlists_by_connector={},
             preference_counts={},

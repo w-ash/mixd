@@ -10,7 +10,7 @@ describe("useNodeStatuses", () => {
     act(() => {
       result.current.handleNodeStatusEvent({
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "running",
         execution_order: 1,
         total_nodes: 3,
@@ -20,7 +20,7 @@ describe("useNodeStatuses", () => {
     const status = result.current.nodeStatuses.get("src_1");
     expect(status).toEqual({
       nodeId: "src_1",
-      nodeType: "source.liked_tracks",
+      nodeType: "source.preferred_tracks",
       status: "running",
       executionOrder: 1,
       totalNodes: 3,
@@ -37,7 +37,7 @@ describe("useNodeStatuses", () => {
     act(() => {
       result.current.handleNodeStatusEvent({
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "running",
         execution_order: 1,
         total_nodes: 2,
@@ -47,7 +47,7 @@ describe("useNodeStatuses", () => {
     act(() => {
       result.current.handleNodeStatusEvent({
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 2,
@@ -69,7 +69,7 @@ describe("useNodeStatuses", () => {
     act(() => {
       result.current.handleNodeStatusEvent({
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 2,
@@ -94,7 +94,7 @@ describe("useNodeStatuses", () => {
     act(() => {
       result.current.handleNodeStatusEvent({
         node_id: "src_1",
-        node_type: "source.liked_tracks",
+        node_type: "source.preferred_tracks",
         status: "completed",
         execution_order: 1,
         total_nodes: 1,
@@ -119,7 +119,7 @@ describe("useNodeStatuses", () => {
       result.current.mergeNodeStatusEvents([
         {
           node_id: "src_1",
-          node_type: "source.liked_tracks",
+          node_type: "source.preferred_tracks",
           status: "cancelled",
           execution_order: 1,
           total_nodes: 1,

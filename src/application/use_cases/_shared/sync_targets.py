@@ -1,10 +1,11 @@
 """What can sync: one target for each capability to sync that a connector declares.
 
 A target is named ``"<service>:<kind>"``. Nothing lists the targets: a connector
-that declares ``history_import_api``, ``likes_import`` or ``likes_export`` has the
-target ``<service>:plays``, ``<service>:likes`` or ``<service>:likes_export``. The
-schedules, the API, the assistant, the CLI and the activity groups all read them
-from here, so a new connector needs no edit outside its package.
+that declares ``history_import_api``, ``likes_import``, ``likes_export`` or
+``playlist_import`` has the target ``<service>:plays``, ``<service>:likes``,
+``<service>:likes_export`` or ``<service>:playlist_rules``. The schedules, the API,
+the assistant, the CLI and the activity groups all read them from here, so a new
+connector needs no edit outside its package.
 
 The direction is part of the name, because one service can do both, and the two
 directions keep their own checkpoint.
@@ -28,6 +29,10 @@ from attrs import define
 
 from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
+)
+from src.application.use_cases.apply_playlist_assignments import (
+    apply_to_operation_result,
+    run_apply_playlist_assignments,
 )
 from src.application.use_cases.export_likes import run_likes_export
 from src.application.use_cases.import_likes import run_likes_import
@@ -97,7 +102,8 @@ class SyncOptions:
     mode: ImportMode | None = None
     since: datetime | None = None
     until: datetime | None = None
-    # Stop after so many items. An import of likes finishes its page. None moves all.
+    # Stop after so many items. An import of likes finishes its page. None moves all,
+    # and 0 sends none: only an export of likes has other work to do then.
     limit: int | None = None
     # Start again instead of going on from the last run.
     force: bool = False
@@ -117,7 +123,11 @@ class SyncOptions:
             "limit": self.limit,
             "force": self.force,
         }
-        return frozenset(name for name, value in values.items() if value)
+        return frozenset(
+            name
+            for name, value in values.items()
+            if value is not None and value is not False
+        )
 
 
 type SyncRunner = Callable[
@@ -164,9 +174,12 @@ async def _run_likes_export(
 
 
 async def _run_playlist_rules(
-    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
+    user_id: str, service: str, _options: SyncOptions, emitter: ProgressEmitter | None
 ) -> OperationResult:
-    raise NotImplementedError(user_id, service, options, emitter)
+    result = await run_apply_playlist_assignments(
+        user_id, service=service, progress_emitter=emitter
+    )
+    return apply_to_operation_result(result)
 
 
 @define(frozen=True, slots=True)
@@ -180,6 +193,8 @@ class _Kind:
     # The names of the ``SyncOptions`` that it reads for every service. An import
     # of plays also reads those that the connector declares.
     options: frozenset[str]
+    # The smallest ``SyncOptions.limit`` that leaves it something to do.
+    least_limit: int = 1
 
 
 _KINDS: Final[Mapping[SyncKind, _Kind]] = {
@@ -200,6 +215,8 @@ _KINDS: Final[Mapping[SyncKind, _Kind]] = {
         label="Likes to {}",
         run=_run_likes_export,
         options=frozenset({"limit"}),
+        # It takes likes back, whatever the limit.
+        least_limit=0,
     ),
     "playlist_rules": _Kind(
         capability="playlist_import",
@@ -225,6 +242,7 @@ class SyncTargetSpec:
     # advertise itself as runnable and then be refused.
     capability: Capability
     options: frozenset[str]
+    least_limit: int = 1
     # The modes that ``SyncOptions.mode`` can name, the default of a run by hand first.
     modes: tuple[ImportMode, ...] = ()
     # What the user should know about this service before they sync.
@@ -239,10 +257,12 @@ class SyncTargetSpec:
         """Refuse an option that this target would not act on.
 
         Raises:
-            ValueError: If the target doesn't take an option or the mode.
+            ValueError: If the target doesn't take an option, the limit or the mode.
         """
         if unused := sorted(options.asked() - self.options):
             raise ValueError(f"{self.label} takes no {', '.join(unused)}")
+        if options.limit is not None and options.limit < self.least_limit:
+            raise ValueError(f"{self.label} takes no limit below {self.least_limit}")
         if options.mode is not None and options.mode not in self.modes:
             raise ValueError(
                 f"{self.label} takes no mode {options.mode!r}; it takes: "
@@ -311,6 +331,7 @@ def derive_sync_targets(
                 options=work.options | connector.import_options
                 if kind == "plays"
                 else work.options,
+                least_limit=work.least_limit,
                 # A file is uploaded, so it is never a sync.
                 modes=tuple(m for m in connector.import_modes if m != "file")
                 if kind == "plays"

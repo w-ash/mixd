@@ -8,11 +8,13 @@ without importing infrastructure. The per-user runtime half
 half only.
 """
 
+from collections.abc import Mapping
 from operator import attrgetter
 from typing import Protocol
 
 from src.domain.entities.album import ConnectorAlbum
 from src.domain.entities.connector import Capability, ConnectorDescriptor
+from src.domain.entities.shared import JsonValue
 
 
 class ConnectorCatalog(Protocol):
@@ -60,6 +62,22 @@ class ConnectorCatalog(Protocol):
         """
         ...
 
+    def track_url(self, name: str, track_id: str) -> str | None:
+        """Return the connector's own web page for one of its songs.
+
+        None when the connector is unregistered or declares no song link.
+        """
+        ...
+
+    def playlist_url(
+        self, name: str, identifier: str, raw_metadata: Mapping[str, JsonValue]
+    ) -> str | None:
+        """Return the address that opens a playlist, for others too.
+
+        None when the connector is unregistered or the playlist has no address.
+        """
+        ...
+
 
 class _DiscoveryConnectorCatalog:
     """Catalog backed by infrastructure connector discovery."""
@@ -100,6 +118,22 @@ class _DiscoveryConnectorCatalog:
         )
 
         return connector_album_url(album)
+
+    def track_url(self, name: str, track_id: str) -> str | None:
+        from src.infrastructure.connectors._shared.external_urls import (
+            connector_track_url,
+        )
+
+        return connector_track_url(name, track_id)
+
+    def playlist_url(
+        self, name: str, identifier: str, raw_metadata: Mapping[str, JsonValue]
+    ) -> str | None:
+        from src.infrastructure.connectors._shared.external_urls import (
+            connector_playlist_url,
+        )
+
+        return connector_playlist_url(name, identifier, raw_metadata)
 
 
 def descriptors_with(*capabilities: Capability) -> list[ConnectorDescriptor]:

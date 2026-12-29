@@ -1,0 +1,41 @@
+{
+  "id": "late_stars",
+  "name": "Late Stars",
+  "description": "Saved filter: rating=star, tags=mood:late",
+  "version": "1.0",
+  "tasks": [
+    {
+      "id": "source",
+      "type": "source.preferred_tracks",
+      "config": { "states": ["star"], "sort_by": "rated_at_desc" }
+    },
+    {
+      "id": "enrich_tags",
+      "type": "enricher.tags",
+      "config": {},
+      "upstream": ["source"]
+    },
+    {
+      "id": "filter_tags",
+      "type": "filter.by_tag",
+      "config": { "tags": "mood:late", "match_mode": "all" },
+      "upstream": ["enrich_tags"]
+    },
+    {
+      "id": "limit",
+      "type": "selector.limit_tracks",
+      "config": { "count": 100, "method": "first" },
+      "upstream": ["filter_tags"]
+    },
+    {
+      "id": "create_playlist",
+      "type": "destination.create_playlist",
+      "config": {
+        "name": "Late Stars {date}",
+        "description": "Saved filter: rating=star, tags=mood:late ({track_count} tracks)",
+        "connector": "apple"
+      },
+      "upstream": ["limit"]
+    }
+  ]
+}

@@ -275,6 +275,16 @@ class ConnectorRepositoryProtocol(Protocol):
         """
         ...
 
+    def get_identifiers_on(
+        self, connector: str, track_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[dict[UUID, tuple[str, ...]]]:
+        """Every id that a service has for each track, the primary one first.
+
+        A track has several when several of the service's records are mapped to it. One
+        without an id is left out.
+        """
+        ...
+
     @overload
     def get_connector_metadata(
         self,
@@ -483,7 +493,8 @@ class ConnectorRepositoryProtocol(Protocol):
         """Move a mapping to a different canonical track.
 
         Updates track_id and origin on the mapping, resets is_primary to False
-        (primary must be reassigned separately).
+        (primary must be reassigned separately). With its own track, only the
+        origin changes. One that has both already stays as it is.
 
         Args:
             mapping_id: Database ID of the mapping to update.
@@ -728,6 +739,12 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
         """
         ...
 
+    def get_raw_metadata(
+        self, connector: str, identifiers: Sequence[str], *, user_id: str
+    ) -> Awaitable[dict[str, JsonDict]]:
+        """What the adapter stored of each playlist that the user has seen."""
+        ...
+
     def find_seen_names(
         self, connector: str, identifiers: Sequence[str], *, user_id: str
     ) -> Awaitable[dict[str, str]]:
@@ -761,10 +778,6 @@ class ConnectorPlaylistRepositoryProtocol(Protocol):
 
     def has_user_listing(self, connector: str, *, user_id: str) -> Awaitable[bool]:
         """Tell whether the cache holds a listing of the user's account."""
-        ...
-
-    def has_seen(self, connector_playlist_id: UUID, *, user_id: str) -> Awaitable[bool]:
-        """Tell whether the user's own account has shown them this playlist."""
         ...
 
 

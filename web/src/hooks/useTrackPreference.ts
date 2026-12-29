@@ -6,10 +6,10 @@ import type {
 } from "#/api/generated/model";
 import type { PreferenceChangeSchema } from "#/api/generated/model/preferenceChangeSchema";
 import { batchSetTrackPreferencesApiV1TracksPreferencesBatchPost } from "#/api/generated/tracks/tracks";
-import { preferenceName } from "#/components/shared/PreferenceToggle";
 import { useTrackWrite } from "#/hooks/useTrackWrite";
 import { useUndoToast } from "#/hooks/useUndoToast";
 import { tracksLabel } from "#/lib/format";
+import { preferenceName } from "#/lib/preferences";
 
 type RatedTrack = Pick<LibraryTrackSchema, "id" | "title" | "preference">;
 
@@ -46,7 +46,7 @@ export function useOfferPreferenceUndo() {
       undoToast.show({
         message: state
           ? `${what} set to ${preferenceName(state)}`
-          : `Preference cleared for ${what}`,
+          : `Rating cleared for ${what}`,
         undo: () => write(toWrite(old)),
       });
     },
@@ -70,7 +70,7 @@ export function useTrackPreference(): SetTrackPreference {
 
       void write({
         ...toWrite(changing.map(({ id }) => ({ track_id: id, state }))),
-        errorLabel: "Failed to set preference",
+        errorLabel: "Failed to set rating",
         onSaved: (_response, before) => {
           offerUndo(
             changing,

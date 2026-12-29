@@ -20,7 +20,12 @@ from attrs import define, evolve, field
 
 from src.domain.entities import ConnectorPlaylist, ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, PlayPolling
-from src.domain.entities.likes import LikeResult, LikesPage
+from src.domain.entities.likes import (
+    LikeResult,
+    LikesPage,
+    LikeToRemove,
+    RemovalResult,
+)
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
 from src.domain.matching.batch_answers import BatchAnswers
@@ -30,6 +35,7 @@ from src.infrastructure.connectors.apple.client import AppleMusicAPIClient
 from src.infrastructure.connectors.apple.conversions import (
     apple_album_payload,
     apple_connector_track,
+    apple_playlist_url,
     apple_song_from_payload,
 )
 from src.infrastructure.connectors.apple.playlists import (
@@ -37,7 +43,7 @@ from src.infrastructure.connectors.apple.playlists import (
     parse_playlist_id,
 )
 from src.infrastructure.connectors.apple.storefront import resolve_storefront
-from src.infrastructure.connectors.protocols import ConnectorConfig
+from src.infrastructure.connectors.protocols import ConnectorConfig, SignInRules
 
 
 @define(slots=True)
@@ -69,6 +75,10 @@ class AppleMusicConnector:
         """Give each song a heart. Apple also adds it to the user's library."""
         return await hearts.send_hearts(self._client, songs)
 
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+        """Take each heart back. The song stays in the user's library."""
+        return await hearts.remove_hearts(self._client, likes)
+
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
         """Whether each song has a heart, by the song's own id."""
         return await hearts.check_hearts(self._client, songs)
@@ -96,9 +106,11 @@ class AppleMusicConnector:
         """The stored song of a playlist item as a connector track."""
         return apple_song_from_payload(track_data)
 
-    async def create_playlist(self, name: str, description: str) -> str:
-        """Create an empty playlist in the user's library and give its id."""
-        return await self._playlists.create(name, description)
+    async def create_playlist(
+        self, name: str, description: str, *, public: bool = False
+    ) -> ConnectorPlaylist:
+        """Create an empty playlist in the user's library."""
+        return await self._playlists.create(name, description, public=public)
 
     async def has_songs(self, song_ids: Sequence[str]) -> dict[str, bool]:
         """Whether the catalog of the user's country still has each song."""
@@ -192,8 +204,9 @@ def get_connector_config() -> ConnectorConfig:
             ),
             "likes_export": (
                 "Apple Music also adds each song to your library when mixd likes it"
-                " there, and you can only remove it there by hand. A song that Apple"
-                " says you dislike is left alone."
+                " there. It stays in your library when mixd takes the like back, and"
+                " you can only remove it there by hand. A song that Apple says you"
+                " dislike is left alone."
             ),
         },
         "likes": LikeTraits(worth="yah", by_id=True),
@@ -207,6 +220,21 @@ def get_connector_config() -> ConnectorConfig:
         # When the last window isn't found again, one page is all that is stored.
         "play_polling": PlayPolling(window=FINGERPRINT_LENGTH, dated=False),
         "needs_isrc": True,
+        "sign_in": SignInRules(country_key="storefront"),
+        # Each country has its own catalog, and the ids are those of the user's.
+        "track_url": lambda song_id: (
+            f"https://music.apple.com/*/song/{song_id}" if song_id.isdigit() else None
+        ),
+        "playlist_url": lambda _, raw_metadata: apple_playlist_url(raw_metadata),
+        "playlist_without_link": (
+            "This playlist is private, so it has no link. You find it in the Music"
+            " app, in your library under Playlists."
+        ),
+        "public_playlist_note": (
+            "Anyone with the link can open a public playlist. Apple Music also shows"
+            " it on your profile and in search, with your name. It stays public:"
+            " mixd can't change that later."
+        ),
         "artist_url": lambda artist_id: f"https://music.apple.com/artist/{artist_id}",
         # Under the country of the editor who added it.
         "artist_address": lambda artist_id: (

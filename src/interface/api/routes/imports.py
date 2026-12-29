@@ -93,6 +93,7 @@ async def get_checkpoints(
             local_count=s.local_count,
             remote_total=s.remote_total,
             unsent_count=s.unsent_count,
+            to_take_back_count=s.to_take_back_count,
             last_polled_at=s.last_polled_at,
             effective_interval_seconds=s.effective_interval_seconds,
             poll_health=s.poll_health,

@@ -38,13 +38,12 @@ describe("UnlinkMappingDialog", () => {
   it("renders dialog with mapping info when open", async () => {
     renderDialog();
 
-    await waitFor(() => {
-      expect(screen.getByText("Unlink Mapping")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", {
+      name: "Unlink the Spotify record",
     });
-
     expect(screen.getByText("Paranoid Android")).toBeInTheDocument();
-    expect(screen.getByText(/cannot be undone/)).toBeInTheDocument();
-    expect(screen.getByText(/orphan track/)).toBeInTheDocument();
+    expect(screen.getByText("You can't undo this.")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("it becomes a song of its own in mixd");
     expect(screen.getByRole("button", { name: "Unlink" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
@@ -52,7 +51,7 @@ describe("UnlinkMappingDialog", () => {
   it("does not render content when closed", () => {
     renderDialog(false);
 
-    expect(screen.queryByText("Unlink Mapping")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("confirming deletes this mapping from this track and closes", async () => {

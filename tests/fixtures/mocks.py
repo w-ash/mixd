@@ -78,6 +78,7 @@ from src.domain.repositories.schedule import ScheduleRepositoryProtocol
 from src.domain.repositories.stats import StatsRepositoryProtocol
 from src.domain.repositories.tag import TagRepositoryProtocol
 from src.domain.repositories.track import TrackRepositoryProtocol
+from src.domain.repositories.user_settings import UserSettingsRepositoryProtocol
 from src.domain.repositories.workflow import (
     WorkflowRepositoryProtocol,
     WorkflowRunRepositoryProtocol,
@@ -314,8 +315,10 @@ def make_mock_like_repo(**overrides) -> NonCallableMagicMock:
     repo.get_liked_status_batch.return_value = overrides.pop(
         "get_liked_status_batch", {}
     )
-    repo.get_all_liked_tracks.return_value = overrides.pop("get_all_liked_tracks", [])
-    repo.count_liked_tracks.return_value = overrides.pop("count_liked_tracks", 0)
+    repo.get_asked_removals.return_value = overrides.pop("get_asked_removals", {})
+    repo.get_likes_to_take_back.return_value = overrides.pop(
+        "get_likes_to_take_back", []
+    )
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo
@@ -612,6 +615,8 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     repo.get_preferences.return_value = overrides.pop("get_preferences", {})
     repo.set_preferences.return_value = overrides.pop("set_preferences", None)
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
+    repo.count_by_state.return_value = overrides.pop("count_by_state", {})
+    repo.get_last_by_hand.return_value = overrides.pop("get_last_by_hand", {})
     repo.add_events.side_effect = overrides.pop(
         "add_events", lambda events, **kw: list(events)
     )
@@ -643,7 +648,6 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     """Build a mock of :class:`ConnectorPlaylistRepositoryProtocol`."""
     repo = protocol_mock(ConnectorPlaylistRepositoryProtocol)
     repo.upsert_model.side_effect = overrides.pop("upsert_model", lambda cp, **_: cp)
-    repo.has_seen.return_value = overrides.pop("has_seen", True)
     repo.entries_written.return_value = overrides.pop("entries_written", None)
     repo.has_stored_songs.return_value = overrides.pop("has_stored_songs", False)
     repo.has_user_listing.return_value = overrides.pop("has_user_listing", False)
@@ -653,6 +657,7 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     repo.find_by_identifiers.return_value = overrides.pop("find_by_identifiers", [])
     repo.get_identifiers.return_value = overrides.pop("get_identifiers", {})
     repo.get_labels.return_value = overrides.pop("get_labels", {})
+    repo.get_raw_metadata.return_value = overrides.pop("get_raw_metadata", {})
     repo.find_seen_names.return_value = overrides.pop("find_seen_names", {})
     for k, v in overrides.items():
         setattr(repo, k, v)
@@ -681,10 +686,6 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     repo.delete_assignment.return_value = overrides.pop("delete_assignment", True)
     repo.get_members_for_assignments.return_value = overrides.pop(
         "get_members_for_assignments", {}
-    )
-    repo.replace_members_for_assignments.side_effect = overrides.pop(
-        "replace_members_for_assignments",
-        lambda snapshots, **kw: sum(len(m) for m in snapshots.values()),
     )
     for k, v in overrides.items():
         setattr(repo, k, v)
@@ -973,6 +974,11 @@ def make_mock_uow(**repo_overrides) -> MagicMock:
         return_value=repo_overrides.get(
             "match_review_repo", make_mock_match_review_repo()
         )
+    )
+    settings_repo = protocol_mock(UserSettingsRepositoryProtocol)
+    settings_repo.load.return_value = {}
+    uow.get_user_settings_repository = MagicMock(
+        return_value=repo_overrides.get("user_settings_repo", settings_repo)
     )
     uow.get_preference_repository = MagicMock(
         return_value=repo_overrides.get("preference_repo", make_mock_preference_repo())

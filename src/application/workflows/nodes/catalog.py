@@ -28,7 +28,6 @@ from .factories import (
 from .registry import node
 from .source import (
     playlist_source,
-    source_liked_tracks,
     source_played_tracks,
     source_preferred_tracks,
 )
@@ -42,12 +41,6 @@ _ = node(
 )(playlist_source)
 
 _ = node(
-    "source.liked_tracks",
-    description="Retrieves liked tracks from canonical database for composition with filters/sorters",
-    output_type="tracklist",
-)(source_liked_tracks)
-
-_ = node(
     "source.played_tracks",
     description="Retrieves tracks from play history for composition with filters/sorters",
     output_type="tracklist",
@@ -55,7 +48,7 @@ _ = node(
 
 _ = node(
     "source.preferred_tracks",
-    description="Retrieves tracks by preference state (hmm/nah/yah/star)",
+    description="Retrieves the tracks that have one of the chosen ratings",
     output_type="tracklist",
 )(source_preferred_tracks)
 
@@ -93,7 +86,7 @@ _ = node(
 
 _ = node(
     "enricher.preferences",
-    description="Enriches tracks with user preferences (hmm/nah/yah/star) from internal database",
+    description="Enriches tracks with user preferences (star/yah/hmm/skip/nah) from internal database",
     input_type="tracklist",
     output_type="tracklist",
 )(

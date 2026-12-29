@@ -170,10 +170,14 @@ Manage stored playlists, connector links, and sync operations.
 | `mixd playlist unlink LINK_ID` | Remove a connector link |
 | `mixd playlist sync LINK_ID` | Sync a linked playlist with its connector |
 | `mixd playlist sync-preview LINK_ID` | Preview what a sync would change |
+| `mixd playlist assign REF --action ACTION --value VALUE` | Give a service's playlist a rule: its songs get a rating (`set_preference`) or a tag (`add_tag`) |
+| `mixd playlist unassign REF --action ACTION --value VALUE` | Remove a rule. What it gave stays |
 
 **`playlist link` options:** `--connector` / `-c` (required), `--playlist-id` (required), `--direction` / `-d` `push|pull` (default: pull)
 **`playlist sync` and `sync-preview` options:** `--direction` `push|pull` (default: the link's own); `sync` also `--confirm` (goes on with a sync that removes many tracks)
 **`playlist browse`, `import`, `refresh`, `assign` and `unassign` options:** `--connector` / `-c` names the service. It is needed only if you connected several that list playlists.
+
+`mixd sync run <service>:playlist_rules` applies the rules, and `mixd sync schedule` runs them by themselves. A rule handles each song once, when it appears in the playlist, so what you change afterwards stays. A song that leaves the playlist loses what the rule gave it. A rating that you gave it before comes back.
 
 `pull` brings the service's changes to Mixd, `push` sends Mixd's to the service. A service that only takes new songs, such as Apple Music, has no push.
 
@@ -209,7 +213,7 @@ mixd history checkpoints
 
 ### sync
 
-Sync plays and likes with your services. A target is `<service>:<kind>`, for example `lastfm:plays`, `spotify:likes` or `lastfm:likes_export`; an unknown one prints the list.
+Sync plays and likes with your services. A target is `<service>:<kind>`, for example `lastfm:plays`, `spotify:likes`, `lastfm:likes_export` or `spotify:playlist_rules`; an unknown one prints the list.
 
 | Command | Description |
 |---------|-------------|
@@ -219,9 +223,9 @@ Sync plays and likes with your services. A target is `<service>:<kind>`, for exa
 **`sync run` options** (one that the target doesn't take is refused):
 - `--mode` — how far to read plays: `incremental` or `full`
 - `--since`, `--until` — plays between these days (YYYY-MM-DD)
-- `--limit` / `-l` — stop after this many
+- `--limit` / `-l` — stop after this many. An export of likes with 0 only takes likes back
 - `--force` / `-f` — start again instead of going on from the last run
-- `--yes` / `-y` — skip the question that an export asks when it does more than send likes, such as `apple:likes_export` without `--limit`. `sync schedule` takes it too
+- `--yes` / `-y` — skip the question that an export asks when it does more than send likes, such as `apple:likes_export` without `--limit`, or when it takes likes back. `sync schedule` takes it too
 
 ```bash
 mixd sync run lastfm:plays                                          # what is new since the last import
@@ -237,7 +241,7 @@ Track management — search, inspect, merge, and manage connector mappings.
 | Command | Description |
 |---------|-------------|
 | `mixd tracks list` | List/search tracks with filtering |
-| `mixd tracks show TRACK_ID` | Show detailed track info (likes, plays, playlists) |
+| `mixd tracks show TRACK_ID` | Show detailed track info (rating, plays, playlists) |
 | `mixd tracks playlists TRACK_ID` | Show which playlists contain a track |
 | `mixd tracks merge` | Merge two duplicate tracks |
 | `mixd tracks relink TRACK_ID MAPPING_ID` | Move a mapping to a different track |
@@ -246,7 +250,6 @@ Track management — search, inspect, merge, and manage connector mappings.
 
 **`tracks list` options:**
 - `--query` / `-q` — search by title/artist
-- `--liked` / `--not-liked` — filter by liked status
 - `--connector` / `-c` — filter by connector (e.g., `spotify`)
 - `--library` — `in` (default): the tracks with a counted play, a like, a playlist, a rating or a tag; `out`: the ones that are not in your library; `all`: both
 - `--sort` / `-s` — `title_asc`, `title_desc`, `recent` (default: `title_asc`)
@@ -257,7 +260,7 @@ Track management — search, inspect, merge, and manage connector mappings.
 **`tracks relink` options:** `--new-track-id` (required) — UUID of the target track
 
 ```bash
-mixd tracks list --query "Radiohead" --liked --limit 20
+mixd tracks list --query "Radiohead" --limit 20
 mixd tracks show abc-123-uuid
 mixd tracks playlists abc-123-uuid
 mixd tracks merge --winner-id 10 --loser-id 25 --force

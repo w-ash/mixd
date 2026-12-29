@@ -127,7 +127,7 @@ Probe date: 2026-12-26, one account, two songs. `hearts.py` builds on this.
 
 - Answers 204. Within 12 seconds the song is out of the favorites playlist, `inFavorites` is false and the rating is gone.
 - The copy that the heart put into the library stays.
-- mixd sends no `DELETE`. A check sees a heart that was taken back.
+- It deletes a dislike as well. So mixd reads the rating first, and sends the `DELETE` only for an id that has a 1. A check sees a heart that was taken back.
 
 ### What the sign-in can do
 
@@ -150,6 +150,7 @@ Probe date: 2026-12-26, one account, one playlist (`scripts/probe_apple.py playl
 - Documented: a library playlist has a cover and a description, and no number of songs.
 - **A link that others can open needs a `pl.u-` id** (2026-12-27). A create with `isPublic: true` answers with it, as `playParams.globalId`, and `https://music.apple.com/{storefront}/playlist/{globalId}` opens the playlist, also signed out. It shows the owner's name. Apple's example has `isPublic`, its list of fields doesn't.
 - A playlist that was created without `isPublic` has no `globalId`, and its `catalog` relationship is empty. Reported, not tried: it gets one when the user copies its link in the Music app, and `PATCH` refuses `isPublic`.
+- **A link to a song names the country**: `https://music.apple.com/{storefront}/song/{id}`, because each country has its own ids. Search engines list song pages at `/us/song/{name}/{id}` and `/gb/song/{name}/{id}`. That it opens without the name, as artists and albums do: not tried. [Reported](https://community.metabrainz.org/t/itunes-geo-references/103166), not tried: without the country, an id that only one country has leads to "not found". mixd leaves the country out only while it doesn't know it.
 - `https://music.apple.com/{storefront}/library/playlist/p.…` is an address of Apple's web player. Signed out it goes to the home page without a word. `music://` addresses with a `p.` id fail in the Mac's Music app.
 
 ## Error envelope

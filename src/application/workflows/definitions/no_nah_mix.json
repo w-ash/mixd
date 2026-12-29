@@ -1,18 +1,18 @@
 {
   "id": "no_nah_mix",
   "name": "No Nah Mix",
-  "description": "Your liked tracks with the ones you've marked nah filtered out",
+  "description": "What you play, without the tracks you rated Nah or Skip",
   "version": "1.0",
   "tasks": [
     {
-      "id": "source_liked",
-      "type": "source.liked_tracks",
+      "id": "source_played",
+      "type": "source.played_tracks",
       "config": {}
     },
     {
       "id": "enrich_preferences",
       "type": "enricher.preferences",
-      "upstream": ["source_liked"],
+      "upstream": ["source_played"],
       "config": {}
     },
     {
@@ -20,7 +20,7 @@
       "type": "filter.by_preference",
       "upstream": ["enrich_preferences"],
       "config": {
-        "exclude": "nah"
+        "exclude": "nah, skip"
       }
     },
     {
@@ -38,7 +38,7 @@
       "upstream": ["limit_selection"],
       "config": {
         "name": "No Nah Mix {date}",
-        "description": "Liked tracks minus nah'd ones ({track_count} tracks)"
+        "description": "What you play, without Nah and Skip ({track_count} tracks)"
       }
     }
   ]

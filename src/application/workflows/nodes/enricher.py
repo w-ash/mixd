@@ -7,6 +7,7 @@ stores numbers that a service gives, these nodes keep a yes or no in its own tab
 from collections.abc import Mapping
 
 from src.application.connector_protocols import LikesChecker
+from src.application.use_cases._shared.new_likes import record_new_likes
 from src.application.workflows.protocols import NodeResult
 from src.config import get_logger
 from src.domain.entities.connector import ConnectorDescriptor
@@ -24,7 +25,7 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
     """Build the node that asks one service which songs the user likes there.
 
     It marks the songs for the filters that follow, and corrects the stored likes. A
-    song that the service gave no answer for keeps what mixd knew, and a like that is
+    like that mixd did not know rates its song, as in an import of likes. A song that the service gave no answer for keeps what mixd knew, and a like that is
     stored already keeps its date.
 
     A like that the user took back there is deleted, so the song leaves the liked
@@ -53,14 +54,9 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
             stored = await like_repo.get_liked_status_batch(
                 list(liked), [service.name], user_id=user_id
             )
-            _ = await like_repo.save_track_likes_batch(
-                [
-                    (track_id, service.name, None)
-                    for track_id, yes in liked.items()
-                    if yes and track_id not in stored
-                ],
-                user_id=user_id,
-            )
+            # The answer is a yes or no: it doesn't say since when.
+            new = [song for song, yes in liked.items() if yes and song not in stored]
+            await record_new_likes(dict.fromkeys(new), service, uow, user_id=user_id)
             if not gets_likes_from_mixd:
                 _ = await like_repo.delete_track_likes_batch(
                     [(song, service.name) for song in stored if not liked[song]],

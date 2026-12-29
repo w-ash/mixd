@@ -147,7 +147,19 @@ async def test_likes(
     )
     # A batch that fails is written again row by row, which hides the failure.
     assert len(captured_sql) < 200
-    assert await repo.count_liked_tracks("spotify", user_id=TEST_USER_ID) == 50_000
+    assert await repo.count_liked_tracks_by_service(
+        ["spotify"], user_id=TEST_USER_ID
+    ) == {"spotify": 50_000}
+    captured_sql.clear()
+    await repo.ask_removals(
+        [(tid, "spotify", _NOW) for tid in ids], user_id=TEST_USER_ID
+    )
+    # Nobody rated these songs, so every like is one to take back.
+    assert await repo.count_likes_to_take_back(
+        {"spotify": ("yah", "star")}, by_id=(), user_id=TEST_USER_ID
+    ) == {"spotify": 50_000}
+    await repo.cancel_removals([(tid, "spotify") for tid in ids], user_id=TEST_USER_ID)
+    assert len(captured_sql) < 20
 
     removed = await repo.delete_track_likes_batch(
         [(tid, "spotify") for tid in ids], user_id=TEST_USER_ID
@@ -234,16 +246,15 @@ async def test_assignment_members(
         user_id=TEST_USER_ID,
     )
 
-    await repo.replace_members_for_assignments(
-        {
-            assignment.id: [
-                PlaylistAssignmentMember(
-                    user_id=TEST_USER_ID, assignment_id=assignment.id, track_id=tid
-                )
-                for tid in ids
-            ]
-        },
-        user_id=TEST_USER_ID,
+    joined = [
+        PlaylistAssignmentMember(
+            user_id=TEST_USER_ID, assignment_id=assignment.id, track_id=tid
+        )
+        for tid in ids
+    ]
+    now = datetime.now(UTC)
+    await repo.record_run(
+        [assignment.id], joined=joined, left=[], at=now, user_id=TEST_USER_ID
     )
 
     members = await repo.get_members_for_assignments(
