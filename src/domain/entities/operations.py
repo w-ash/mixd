@@ -309,8 +309,8 @@ class PlaySource:
 #   ``track_plays``  — play import, canonical plays created (orchestrator)
 #   ``resolved``     — play resolution phase, connector plays resolved
 #   ``imported``     — likes import; play import (``domain/results``)
-#   ``exported``     — likes export
-#   ``assignments_processed`` — bulk apply of playlist assignments
+#   ``exported``, ``taken_back`` — likes export
+#   ``assignments_processed`` — playlist rules
 _SUCCESS_METRIC_NAMES: Final[frozenset[str]] = frozenset({
     "track_plays",
     "resolved",

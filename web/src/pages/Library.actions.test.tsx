@@ -73,7 +73,6 @@ function installLibrary(...initial: LibraryTrackSchema[]) {
       HttpResponse.json({
         ...tracks.get(String(params.id)),
         connector_mappings: [],
-        like_status: {},
         play_summary: { total_plays: 0 },
         playlists: [],
       }),

@@ -144,25 +144,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             mapper=TrackLikeMapper(),
         )
 
-    @db_operation("get_track_likes")
-    async def get_track_likes(
-        self,
-        track_id: UUID,
-        *,
-        user_id: str,
-        services: list[str] | None = None,
-    ) -> list[TrackLike]:
-        """Get likes for a track across services, scoped to user."""
-        conditions = [
-            self.model_class.track_id == track_id,
-            self.model_class.user_id == user_id,
-        ]
-
-        if services:
-            conditions.append(self.model_class.service.in_(services))
-
-        return await self.find_by(conditions)
-
     @db_operation("get_likes")
     async def get_likes(
         self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str

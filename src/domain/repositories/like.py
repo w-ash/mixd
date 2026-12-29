@@ -20,12 +20,6 @@ from src.domain.entities.preference import PreferenceState
 class LikeRepositoryProtocol(Protocol):
     """Repository interface for like persistence operations."""
 
-    def get_track_likes(
-        self, track_id: UUID, *, user_id: str, services: list[str] | None = None
-    ) -> Awaitable[list[TrackLike]]:
-        """Get likes for a track across services."""
-        ...
-
     def save_track_likes_batch(
         self,
         likes: list[tuple[UUID, str, datetime | None]],

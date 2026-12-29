@@ -69,7 +69,6 @@ describe("RelinkMappingDialog", () => {
                 duration_ms: 387_000,
                 isrc: null,
                 connector_names: [],
-                is_liked: false,
               },
             ],
             total: 1,

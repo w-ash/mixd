@@ -53,7 +53,7 @@ class TestLikeUnlikeRoundTrip:
         # No liked_at given: the like is stamped with the time it was saved.
         assert saved[0].liked_at is not None
         assert before <= saved[0].liked_at <= datetime.now(UTC)
-        stored = await like_repo.get_track_likes(track.id, user_id=user_id)
+        stored = await like_repo.get_likes([track.id], ["spotify"], user_id=user_id)
         assert [(like.track_id, like.service) for like in stored] == [
             (track.id, "spotify")
         ]
@@ -62,7 +62,7 @@ class TestLikeUnlikeRoundTrip:
             [(track.id, "spotify")], user_id=user_id
         )
         assert deleted == 1
-        assert await like_repo.get_track_likes(track.id, user_id=user_id) == []
+        assert await like_repo.get_likes([track.id], ["spotify"], user_id=user_id) == []
 
     async def test_relike_is_an_upsert_on_the_same_row(self, db_session):
         uow = get_unit_of_work(db_session)
@@ -80,7 +80,7 @@ class TestLikeUnlikeRoundTrip:
             [(track.id, "spotify", liked_at)], user_id=user_id
         )
 
-        likes = await like_repo.get_track_likes(track.id, user_id=user_id)
+        likes = await like_repo.get_likes([track.id], ["spotify"], user_id=user_id)
         assert len(likes) == 1
         assert likes[0].liked_at == liked_at
 
@@ -109,7 +109,9 @@ class TestLikeUnlikeRoundTrip:
             == 0
         )
         assert await like_repo.delete_track_likes_batch([], user_id=owner) == 0
-        assert len(await like_repo.get_track_likes(track.id, user_id=owner)) == 1
+        assert (
+            len(await like_repo.get_likes([track.id], ["spotify"], user_id=owner)) == 1
+        )
 
 
 class TestGetLikedStatusBatch:

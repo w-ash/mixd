@@ -65,7 +65,6 @@ describe("MergeTrackDialog", () => {
                 duration_ms: null,
                 isrc: null,
                 connector_names: ["lastfm"],
-                is_liked: false,
               },
             ],
             total: 1,

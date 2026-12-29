@@ -69,12 +69,12 @@ def sort_by_preference(
 ) -> Transform | TrackList:
     """Sort tracks by preference strength.
 
-    Uses ``PREFERENCE_ORDER`` as the ranking (star=3, yah=2, hmm=1, nah=0).
+    Uses ``PREFERENCE_ORDER`` as the ranking (star, yah, hmm, skip, nah).
     Unrated tracks sort below all rated ones.
 
     Args:
         reverse: ``True`` (default) puts strongest preferences first
-            (``star > yah > hmm > nah > unrated``). ``False`` reverses.
+            (``star > yah > hmm > skip > nah > unrated``). ``False`` reverses.
     """
 
     def transform(t: TrackList) -> TrackList:

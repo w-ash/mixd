@@ -254,7 +254,8 @@ Defined in `src/interface/api/schemas/tracks.py`.
   "duration_ms": 180000,
   "isrc": "string | null",
   "connector_names": ["spotify", "lastfm"],
-  "is_liked": true
+  "preference": "star | yah | hmm | skip | nah | null",
+  "tags": ["string"]
 }
 
 // TrackDetailSchema (full detail view)
