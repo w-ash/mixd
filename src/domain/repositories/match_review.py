@@ -53,6 +53,12 @@ class MatchReviewRepositoryProtocol(Protocol):
         """Update a review's status (accept/reject)."""
         ...
 
+    def accept_pending(
+        self, track_id: UUID, connector_track_id: UUID, *, user_id: str
+    ) -> Awaitable[None]:
+        """Accept the open review of a pair, if there is one."""
+        ...
+
     def count_pending(self, *, user_id: str) -> Awaitable[int]:
         """Count pending reviews."""
         ...

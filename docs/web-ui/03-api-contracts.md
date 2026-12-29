@@ -221,6 +221,13 @@ PATCH  /tracks/{id}/mappings/{mapping_id}
 - **Status**: Needs implementation
 
 ```
+PATCH  /tracks/{id}/mappings/{mapping_id}/confirm
+       → TrackDetailSchema
+```
+- **Use case**: `ConfirmMappingUseCase`. The user checked the match and it is right: its `origin` becomes `manual_override`, so no import changes it. It has a new `mapping_id` then, and keeps its confidence and `is_primary`. An open review of the same pair is accepted.
+- **Status**: ✅ Implemented (v0.13.4)
+
+```
 DELETE /tracks/{id}/mappings/{mapping_id}
        → 204
 ```
@@ -464,13 +471,14 @@ GET    /playlist-assignments
 POST   /playlist-assignments
        body: { connector_playlist_ids: uuid[], action_type: "set_preference" | "add_tag",
                action_value: str, only_songs_added_later?: bool }
-       → 202 { assignments: Assignment[], operation: { operation_id, run_id } }
+       → 202 { assignments: Assignment[], operation: { operation_id, run_id } | null }
 
 DELETE /playlist-assignments/{id}   → 204
 ```
 - **All or none**: `404` where the user's account has not shown one of the playlists, `422` where they are on several services, `409` where the user has to sign in first.
 - A rule that is there already stays as it is. A playlist has one rating rule, so a new rating takes the place of the old rule.
-- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. A song that left the playlist loses what the rule gave, unless another rule still gives it. A playlist that gives no answer changes nothing, and the run says so.
+- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. A song that left the playlist loses what the rule gave, unless another rule still gives it. Its rating becomes the last one that the user gave by hand before, else the one that its likes are worth. A playlist that gives no answer changes nothing, and the run says so.
+- `operation` is null when such a sync runs already or none could start. The rules are saved, and the next run applies them.
 - `only_songs_added_later` (Undo of a removed rule): the first run that can read the playlist takes its songs for handled, and gives them nothing.
 - Removing a rule keeps what it gave.
 

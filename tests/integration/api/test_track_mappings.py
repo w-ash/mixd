@@ -23,6 +23,7 @@ async def _create_track_with_mapping(
     artist: str = "Artist",
     connector: str = "spotify",
     external_id: str = "spotify:test123",
+    confidence: int = 100,
 ) -> tuple[UUID, UUID]:
     """Create a track with a connector mapping. Returns (track_id, mapping_id)."""
     from src.application.runner import execute_use_case
@@ -46,7 +47,7 @@ async def _create_track_with_mapping(
                 connector,
                 external_id,
                 match_method="direct",
-                confidence=100,
+                confidence=confidence,
                 auto_set_primary=True,
             )
             await uow.commit()
@@ -97,6 +98,33 @@ async def _add_spotify_mapping(
             )
 
     return await execute_use_case(_add, user_id=TEST_USER_ID)
+
+
+async def _queue_reviews(mapping_id: UUID, *track_ids: UUID) -> None:
+    """Ask if the record of a mapping is one of these tracks."""
+    from src.application.runner import execute_use_case
+    from src.domain.entities.match_review import MatchReview
+
+    async def _queue(uow):
+        async with uow:
+            mapping = await uow.get_connector_repository().get_mapping_by_id(
+                mapping_id, user_id=TEST_USER_ID
+            )
+            await uow.get_match_review_repository().create_reviews_batch([
+                MatchReview(
+                    track_id=track_id,
+                    connector_name=mapping.connector_name,
+                    connector_track_id=mapping.connector_track_id,
+                    match_method="search_fallback",
+                    confidence=60,
+                    match_weight=0.0,
+                    user_id=TEST_USER_ID,
+                )
+                for track_id in track_ids
+            ])
+            await uow.commit()
+
+    await execute_use_case(_queue, user_id=TEST_USER_ID)
 
 
 async def _create_bare_track(
@@ -305,6 +333,66 @@ class TestSetPrimaryMappingEndpoint:
             m["mapping_id"] for m in body["connector_mappings"] if m["is_primary"]
         ]
         assert primaries == [str(live_mapping_id)]
+
+
+class TestConfirmMappingEndpoint:
+    """PATCH /api/v1/tracks/{track_id}/mappings/{mapping_id}/confirm pins a match."""
+
+    async def test_the_match_counts_as_made_by_hand(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        """It stays the main one beside a surer match, and a second time is no error."""
+        track_id, mapping_id = await _create_track_with_mapping(client, confidence=60)
+        _ = await _add_spotify_mapping(
+            track_id, "spotify:second", match_method="direct"
+        )
+
+        for _ in range(2):
+            response = await client.patch(
+                f"/api/v1/tracks/{track_id}/mappings/{mapping_id}/confirm"
+            )
+            assert response.status_code == 200
+            matches = {
+                m["connector_track_id"]: (m["origin"], m["is_primary"], m["confidence"])
+                for m in response.json()["connector_mappings"]
+            }
+            assert matches == {
+                "spotify:test123": ("manual_override", True, 60),
+                "spotify:second": ("automatic", False, 100),
+            }
+            [mapping_id] = [
+                m["mapping_id"]
+                for m in response.json()["connector_mappings"]
+                if m["origin"] == "manual_override"
+            ]
+
+    async def test_an_open_review_of_the_same_pair_is_answered(
+        self, client: httpx2.AsyncClient
+    ) -> None:
+        track_id, mapping_id = await _create_track_with_mapping(client)
+        other_id = await _create_bare_track(client, "Other")
+        await _queue_reviews(mapping_id, track_id, other_id)
+
+        response = await client.patch(
+            f"/api/v1/tracks/{track_id}/mappings/{mapping_id}/confirm"
+        )
+
+        assert response.status_code == 200
+        reviews = (await client.get("/api/v1/reviews")).json()["data"]
+        assert [review["track_id"] for review in reviews] == [str(other_id)]
+
+    async def test_a_match_that_is_not_there(self, client: httpx2.AsyncClient) -> None:
+        track_id, mapping_id = await _create_track_with_mapping(client)
+        other_id = await _create_bare_track(client, "Other")
+
+        gone = await client.patch(
+            f"/api/v1/tracks/{track_id}/mappings/{nonexistent_id()}/confirm"
+        )
+        elsewhere = await client.patch(
+            f"/api/v1/tracks/{other_id}/mappings/{mapping_id}/confirm"
+        )
+
+        assert (gone.status_code, elsewhere.status_code) == (404, 400)
 
 
 class TestMappingExternalUrl:

@@ -1384,8 +1384,8 @@ class TrackConnectorRepository:
         "append-only" means.
 
         ``user_id`` scopes both lookups the same way ``get_mapping_by_id`` and
-        ``delete_mapping`` are scoped (see ``_live_mapping_row``). The sole
-        caller already validates ownership via ``require_owned_mapping``, so
+        ``delete_mapping`` are scoped (see ``_live_mapping_row``). The callers
+        already validate ownership via ``require_owned_mapping``, so
         this is not the only guard — but RLS is only a backstop, and a move
         that can be issued unscoped should not be reachable just because today's caller happens to check first.
         """

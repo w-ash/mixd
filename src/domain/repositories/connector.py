@@ -483,7 +483,8 @@ class ConnectorRepositoryProtocol(Protocol):
         """Move a mapping to a different canonical track.
 
         Updates track_id and origin on the mapping, resets is_primary to False
-        (primary must be reassigned separately).
+        (primary must be reassigned separately). With its own track, only the
+        origin changes. One that has both already stays as it is.
 
         Args:
             mapping_id: Database ID of the mapping to update.

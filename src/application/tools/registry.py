@@ -761,6 +761,10 @@ BLACKLISTED_USE_CASES: frozenset[str] = frozenset({
     # reads the open questions and the answers with ``query_library``.
     "AnswerSameArtistUseCase",
     "UndoSameArtistAnswerUseCase",
+    # Says that the user compared the two songs of a match and that they are the
+    # same. They do that beside both, on the track page. The agent can propose to
+    # accept or reject a queued review with ``manage_track_matches``.
+    "ConfirmMappingUseCase",
 })
 
 # Engine/pipeline plumbing with no direct human surface — the agent reaches

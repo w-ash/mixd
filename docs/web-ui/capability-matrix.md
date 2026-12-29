@@ -10,11 +10,12 @@ table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**107 capabilities: 92 covered, 15 excluded.**
+**108 capabilities: 92 covered, 16 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
 | AnswerSameArtistUseCase | — | blacklisted | Human-only by product decision (D4). |
+| ConfirmMappingUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichAlbumsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | EnrichArtistsUseCase | — | blacklisted | Human-only by product decision (D4). |
 | GetUserSettingsUseCase | — | blacklisted | Interface chrome (theme), not music data; the user decides how mixd looks. |
