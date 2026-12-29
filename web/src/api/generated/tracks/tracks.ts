@@ -832,6 +832,102 @@ export const useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
       > => {
       return useMutation(useSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMutationOptions(options), queryClient);
     }
+    export type confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse200 = {
+  data: TrackDetailSchema
+  status: 200
+}
+
+export type confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseSuccess = (confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse200) & {
+  headers: Headers;
+};
+export type confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseError = (confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse422) & {
+  headers: Headers;
+};
+
+export type confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse = (confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseSuccess | confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseError)
+
+export const getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchUrl = (trackId: string,
+    mappingId: string,) => {
+
+
+
+
+  return `/api/v1/tracks/${trackId}/mappings/${mappingId}/confirm`
+}
+
+/**
+ * Record that the user checked this match and that it is right.
+ * @summary Confirm Mapping
+ */
+export const confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch = async (trackId: string,
+    mappingId: string, options?: Parameters<typeof customFetch>[1]): Promise<confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse> => {
+
+  return customFetch<confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponse>(getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchUrl(trackId,mappingId),
+  {
+    ...options,
+    method: 'PATCH'
+
+
+  }
+);}
+
+
+
+
+
+export const getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationKey = () => ['confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch'] as const;
+
+export const useConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>, TError,ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>, TError,ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables, TContext> => {
+
+const mutationKey = getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>, ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables> = (props) => {
+          const {trackId,mappingId} = props ?? {};
+
+          return  confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch(trackId,mappingId,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/tracks/{trackId}/mappings/{mappingId}/confirm` });
+
+
+  return  customOptions}
+
+    export type ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationResult = NonNullable<Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>>
+
+    export type ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationError = HTTPValidationError
+    export type ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables = {trackId: string;mappingId: string}
+
+    /**
+ * Record that the user checked this match and that it is right.
+ * @summary Confirm Mapping
+ */
+export const useConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>, TError,ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatch>>,
+        TError,
+        ConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationVariables,
+        TContext
+      > => {
+      return useMutation(useConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMutationOptions(options), queryClient);
+    }
     export type setTrackPreferenceApiV1TracksTrackIdPreferencePutResponse200 = {
   data: PreferenceOutcomeSchema
   status: 200
