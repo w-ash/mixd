@@ -7,6 +7,8 @@ import httpx2
 import pytest
 
 from src.application.runner import execute_use_case
+from src.application.services.operation_run_recorder import start_run
+from src.config.constants import SSEConstants
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors._shared.token_storage import (
     StoredToken,
@@ -94,6 +96,32 @@ async def test_one_rule_for_several_playlists_starts_the_sync(signed_in):
         "last_run_at": None,
         "accessible": True,
     }
+
+
+async def test_a_sync_that_runs_already_leaves_the_rule_to_the_next_one(signed_in):
+    playlist = await _seen(TEST_USER_ID, "a")
+    operation_type = "sync:spotify:playlist_rules"
+    run_id = await start_run(user_id=TEST_USER_ID, operation_type=operation_type)
+
+    response = await signed_in.post(_RULES, json=_body(playlist))
+
+    assert response.status_code == 202
+    assert response.json()["operation"] is None
+    assert await _stored(signed_in) == [("a", "star")]
+    runs = await signed_in.get("/api/v1/operation-runs")
+    assert [run["id"] for run in runs.json()["data"]] == [str(run_id)]
+
+
+async def test_a_sync_that_cannot_start_hides_no_saved_rule(signed_in, monkeypatch):
+    """As many operations as the server allows are running."""
+    monkeypatch.setattr(SSEConstants, "MAX_CONCURRENT_OPERATIONS", 0)
+    playlist = await _seen(TEST_USER_ID, "a")
+
+    response = await signed_in.post(_RULES, json=_body(playlist))
+
+    assert response.status_code == 202
+    assert response.json()["operation"] is None
+    assert await _stored(signed_in) == [("a", "star")]
 
 
 async def test_the_request_can_leave_the_songs_that_are_there(signed_in):

@@ -8,10 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 
 from src.application.runner import execute_use_case
-from src.application.use_cases._shared.sync_targets import (
-    SyncOptions,
-    sync_target_name,
-)
+from src.application.use_cases._shared.sync_targets import sync_target_name
 from src.application.use_cases.create_playlist_assignments import (
     run_create_playlist_assignments,
 )
@@ -30,7 +27,7 @@ from src.interface.api.schemas.playlist_assignments import (
     CreateAssignmentsRequest,
     CreateAssignmentsResponse,
 )
-from src.interface.api.services.sync_runs import launch_sync
+from src.interface.api.services.sync_runs import launch_sync_of_saved
 
 router = APIRouter(prefix="/playlist-assignments", tags=["playlist-assignments"])
 
@@ -69,7 +66,7 @@ async def create_assignments(
     target = sync_target_name(result.service, "playlist_rules")
     return CreateAssignmentsResponse(
         assignments=[AssignmentSchema.model_validate(r) for r in result.assignments],
-        operation=await launch_sync(user_id, target, SyncOptions()),
+        operation=await launch_sync_of_saved(user_id, target),
     )
 
 
