@@ -226,7 +226,10 @@ RUN_SYNC_INPUT_SCHEMA: JsonDict = {
         },
         "limit": {
             "type": "integer",
-            "description": "Cap the number of items (1-50000). Omit for all.",
+            "description": (
+                "Cap the number of items (1-50000). Omit for all. For likes_export, 0 "
+                "sends none and only takes likes back."
+            ),
         },
         "force": {
             "type": "boolean",
@@ -243,11 +246,14 @@ async def handle_run_sync(
 ) -> JsonValue:
     target = require_choice(tool_input, "target", tuple(sync_targets()))
     spec = sync_targets()[target]
-    # 0 is the "no cap" sentinel -> None (move all); a real cap is 1-50000.
-    limit = opt_int(tool_input, "limit", default=0, minimum=1, maximum=50000)
+    limit = (
+        None
+        if tool_input.get("limit") is None
+        else opt_int(tool_input, "limit", default=0, minimum=0, maximum=50000)
+    )
     force = opt_bool(tool_input, "force", default=False)
     try:
-        spec.check(SyncOptions(limit=limit or None, force=force))
+        spec.check(SyncOptions(limit=limit, force=force))
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
     if spec.kind == "playlist_rules":
@@ -259,14 +265,16 @@ async def handle_run_sync(
         changes = await likes_to_change(ctx, spec) or [
             "It starts from the beginning" if force else "It adds what is new"
         ]
-    if limit:
+    if limit == 0:
+        changes.append("It sends none, and only takes back")
+    elif limit:
         changes.append(f"It stops after {limit:,}")
     if spec.note:
         changes.append(spec.note)
     details: JsonDict = {
         "operation": "run_sync",
         "target": target,
-        "limit": limit or None,
+        "limit": limit,
         "force": force,
         "changes": changes,
     }

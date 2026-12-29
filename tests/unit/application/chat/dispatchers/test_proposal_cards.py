@@ -497,6 +497,20 @@ async def test_an_export_of_likes_says_how_many_it_sends_and_takes_back(
     ]
 
 
+async def test_an_export_of_likes_can_only_take_back(
+    store: InMemoryPendingActionStore,
+) -> None:
+    ctx = ToolContext(user_id="user-7")
+    proposal = await execute_tool(
+        "run_sync", {"target": "lastfm:likes_export", "limit": 0}, ctx
+    )
+
+    assert proposal["details"]["limit"] == 0
+    assert proposal["details"]["changes"][-1] == "It sends none, and only takes back"
+    with pytest.raises(ToolExecutionError, match="no limit below 1"):
+        await execute_tool("run_sync", {"target": "spotify:likes", "limit": 0}, ctx)
+
+
 @pytest.mark.parametrize(
     "asked",
     [
