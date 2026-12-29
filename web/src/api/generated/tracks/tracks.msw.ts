@@ -71,6 +71,7 @@ import {
   getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock,
   getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock,
   getBatchTagTracksApiV1TracksTagsBatchPostResponseMock,
+  getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseMock,
   getGetTrackDetailApiV1TracksTrackIdGetResponseMock,
   getListTracksApiV1TracksGetResponseMock,
   getMergeTrackApiV1TracksTrackIdMergePostResponseMock,
@@ -80,7 +81,7 @@ import {
   getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock
 } from './tracks.faker.ts';
 
-export { getListTracksApiV1TracksGetResponseMock, getGetTrackDetailApiV1TracksTrackIdGetResponseMock, getMergeTrackApiV1TracksTrackIdMergePostResponseMock, getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponseMock, getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock, getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock, getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock, getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock, getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock, getBatchTagTracksApiV1TracksTagsBatchPostResponseMock } from './tracks.faker.ts';
+export { getListTracksApiV1TracksGetResponseMock, getGetTrackDetailApiV1TracksTrackIdGetResponseMock, getMergeTrackApiV1TracksTrackIdMergePostResponseMock, getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchResponseMock, getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteResponseMock, getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock, getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseMock, getSetTrackPreferenceApiV1TracksTrackIdPreferencePutResponseMock, getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostResponseMock, getAddTrackTagApiV1TracksTrackIdTagsPostResponseMock, getBatchTagTracksApiV1TracksTagsBatchPostResponseMock } from './tracks.faker.ts';
 
 
 export const getListTracksApiV1TracksGetMockHandler = (overrideResponse?: PaginatedLibraryTracksResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PaginatedLibraryTracksResponse> | PaginatedLibraryTracksResponse), options?: RequestHandlerOptions) => {
@@ -150,6 +151,18 @@ export const getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatch
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMockHandler = (overrideResponse?: TrackDetailSchema | ((info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => Promise<TrackDetailSchema> | TrackDetailSchema), options?: RequestHandlerOptions) => {
+  return http.patch<{ trackId: string; mappingId: string }>('*/api/v1/tracks/:trackId/mappings/:mappingId/confirm', async (info: Parameters<HttpResponseResolver<{ trackId: string; mappingId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchResponseMock(),
       { status: 200
       })
   }, options)
@@ -229,6 +242,7 @@ export const getTracksMock = () => [
   getRelinkMappingApiV1TracksTrackIdMappingsMappingIdPatchMockHandler(),
   getUnlinkMappingApiV1TracksTrackIdMappingsMappingIdDeleteMockHandler(),
   getSetPrimaryMappingApiV1TracksTrackIdMappingsMappingIdPrimaryPatchMockHandler(),
+  getConfirmMappingApiV1TracksTrackIdMappingsMappingIdConfirmPatchMockHandler(),
   getSetTrackPreferenceApiV1TracksTrackIdPreferencePutMockHandler(),
   getDeleteTrackPreferenceApiV1TracksTrackIdPreferenceDeleteMockHandler(),
   getBatchSetTrackPreferencesApiV1TracksPreferencesBatchPostMockHandler(),

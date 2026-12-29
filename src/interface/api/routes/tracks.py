@@ -313,6 +313,16 @@ async def set_primary_mapping(
     return to_track_detail(result)
 
 
+@router.patch("/{track_id}/mappings/{mapping_id}/confirm")
+async def confirm_mapping(
+    track_id: UUID,
+    mapping_id: UUID,
+    user_id: str = Depends(get_current_user_id),
+) -> TrackDetailSchema:
+    """Record that the user checked this match and that it is right."""
+    raise NotImplementedError(track_id, mapping_id, user_id)
+
+
 @router.put("/{track_id}/preference")
 async def set_track_preference(
     track_id: UUID,
