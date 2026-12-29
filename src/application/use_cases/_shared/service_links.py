@@ -61,7 +61,8 @@ async def find_playlists(
         uow,
         user_id=user_id,
     )
-    hint = catalog.describe(service).playlist_without_link
+    connector = uow.get_service_connector_provider().describe(service)
+    hint = connector.playlist_without_link
     return {
         identifier: PlaylistPlace(open_url=url, open_hint=None if url else hint)
         for identifier, url in urls.items()

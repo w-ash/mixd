@@ -652,6 +652,7 @@ def make_mock_connector_playlist_repo(**overrides) -> NonCallableMagicMock:
     repo.find_by_identifiers.return_value = overrides.pop("find_by_identifiers", [])
     repo.get_identifiers.return_value = overrides.pop("get_identifiers", {})
     repo.get_labels.return_value = overrides.pop("get_labels", {})
+    repo.get_raw_metadata.return_value = overrides.pop("get_raw_metadata", {})
     repo.find_seen_names.return_value = overrides.pop("find_seen_names", {})
     for k, v in overrides.items():
         setattr(repo, k, v)

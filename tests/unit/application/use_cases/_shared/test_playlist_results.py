@@ -3,6 +3,7 @@
 import json
 
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
+from src.application.use_cases._shared.service_links import PlaylistPlace
 from src.domain.playlist.edits import PlaylistSlot, plan_playlist_edits
 from tests.fixtures import make_track, make_tracks
 
@@ -23,7 +24,11 @@ def test_the_history_names_the_songs_in_plain_json() -> None:
         made.added, made.removed, made.moved, [missing], [unanswered]
     )
 
-    details = json.loads(json.dumps(changes.to_node_details("p1", "spotify")))
+    details = json.loads(
+        json.dumps(
+            changes.to_node_details("p1", "spotify", PlaylistPlace("https://open/p1"))
+        )
+    )
 
     def named(song) -> dict[str, str]:
         return {"track_id": str(song.id), "title": song.title, "artists": "Radiohead"}
@@ -31,6 +36,8 @@ def test_the_history_names_the_songs_in_plain_json() -> None:
     assert details == {
         "playlist_id": "p1",
         "connector": "spotify",
+        "open_url": "https://open/p1",
+        "open_hint": None,
         "tracks_added": [named(comes)],
         "tracks_added_total": 1,
         "tracks_removed": [named(goes)],

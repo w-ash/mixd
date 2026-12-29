@@ -22,9 +22,6 @@ from src.application.use_cases._shared.command_validators import (
     non_empty_string,
     validate_tracklist_has_tracks,
 )
-from src.application.use_cases._shared.connector_catalog import (
-    default_connector_catalog,
-)
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_writer,
 )
@@ -98,10 +95,8 @@ class CreateConnectorPlaylistUseCase:
             refuse_incomplete(target, service, so="no playlist was created")
             refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
-            offers_public = (
-                default_connector_catalog().describe(service).public_playlist_note
-                is not None
-            )
+            connector = uow.get_service_connector_provider().describe(service)
+            offers_public = connector.public_playlist_note is not None
             async with tell_what_is_there(
                 PlaylistWrite(
                     service, command.playlist_name, "create", total=len(target.slots)
