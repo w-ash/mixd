@@ -219,6 +219,34 @@ describe("PlaylistRuleDialog", () => {
     );
   });
 
+  it.each([
+    [["p-1"], "Each song that you add on Spotify from now on gets it."],
+    [
+      ["p-1", "p-2"],
+      "The songs in the other playlist get it now, and so does each song that you add on Spotify later.",
+    ],
+    [
+      ["p-1", "p-2", "p-3"],
+      "The songs in the other 2 playlists get it now, and so does each song that you add on Spotify later.",
+    ],
+  ])(
+    "says which songs get the rating now when the rule replaces one of %j",
+    async (ids, sentence) => {
+      setup(
+        ids.map((id) => playlist(id)),
+        { replaces: [["Playlist p-1", "star"]], song_count: 2 },
+      );
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: /^Yah/ }),
+      );
+
+      expect(
+        await screen.findByText(sentence, { exact: false }),
+      ).toBeInTheDocument();
+    },
+  );
+
   it("replaces a rule without a question when no song has its rating", async () => {
     const { created } = setup([playlist("p-1", STAR)], {
       replaces: [["Playlist p-1", "star"]],

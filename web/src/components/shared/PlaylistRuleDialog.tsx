@@ -176,6 +176,16 @@ export function PlaylistRuleDialog({
   const isReplacing = !isTag && !!preview?.replaces.length;
   const isAsking = isReplacing && preview.song_count > 0;
 
+  // The songs that a replaced rule handled aren't new to the rule that takes its place.
+  const replacedCount = isReplacing ? preview.replaces.length : 0;
+  const firstRuleCount = playlists.length - replacedCount;
+  const these = only ? "this playlist" : "these playlists";
+  const others =
+    firstRuleCount === 1
+      ? "the other playlist"
+      : `the other ${firstRuleCount} playlists`;
+  const which = replacedCount > 0 ? others : these;
+
   const create = useCreateAssignmentsApiV1PlaylistAssignmentsPost({
     mutation: {
       onSuccess: (response) => {
@@ -237,9 +247,9 @@ export function PlaylistRuleDialog({
             : `Rule for ${pluralize(playlists.length, "playlist")}`}
         </DialogTitle>
         <DialogDescription>
-          {isAsking
+          {firstRuleCount === 0
             ? `Each song that you add on ${connector.display_name} from now on gets it.`
-            : `The songs in ${only ? "this playlist" : "these playlists"} get it now, and so does each song that you add on ${connector.display_name} later.`}{" "}
+            : `The songs in ${which} get it now, and so does each song that you add on ${connector.display_name} later.`}{" "}
           What you change in mixd after that stays.
         </DialogDescription>
       </DialogHeader>
