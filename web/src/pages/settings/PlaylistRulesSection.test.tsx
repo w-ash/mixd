@@ -52,6 +52,7 @@ function setup(...rules: AssignmentSchema[]) {
   const deleted: string[] = [];
   const restored: string[] = [];
   const conflicts = new Set<string>();
+  const down = new Set<string>();
   const runs: string[] = [];
   let kept = rules;
   server.use(
@@ -78,6 +79,12 @@ function setup(...rules: AssignmentSchema[]) {
         return HttpResponse.json(
           { error: { code: "CONFLICT", message: "It has another rule" } },
           { status: 409 },
+        );
+      }
+      if (down.has(id)) {
+        return HttpResponse.json(
+          { error: { code: "INTERNAL_ERROR", message: "Something broke" } },
+          { status: 500 },
         );
       }
       restored.push(id);
@@ -108,7 +115,7 @@ function setup(...rules: AssignmentSchema[]) {
       <Toaster />
     </>,
   );
-  return { deleted, restored, conflicts, runs, failing };
+  return { deleted, restored, conflicts, down, runs, failing };
 }
 
 const block = (name: string) =>
@@ -268,6 +275,55 @@ describe("PlaylistRulesSection", () => {
     expect(
       screen.queryByRole("button", { name: "Try again" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("names every playlist with another rating rule, when none comes back", async () => {
+    const { conflicts } = setup(rule("1", "Best"), rule("2", "Best of 2025"));
+    conflicts.add("1").add("2");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove the Star rule" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText(
+        "'Best', 'Best of 2025' have another rating rule now.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a second try when Undo fails for a reason that can pass", async () => {
+    const { conflicts, down, restored } = setup(
+      rule("1", "Best"),
+      rule("2", "Best of 2025"),
+    );
+    conflicts.add("1");
+    down.add("2");
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove the Star rule" }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    conflicts.clear();
+    down.clear();
+    await userEvent.click(again);
+
+    await waitFor(() => expect(restored.toSorted()).toEqual(["1", "2"]));
+  });
+
+  it("says that the songs keep their tag", async () => {
+    setup(rule("1", "Chill", TAG));
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove the mood:chill rule" }),
+    );
+
+    expect(
+      await screen.findByText("Removed the mood:chill rule from 'Chill'"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The songs keep their tag.")).toBeInTheDocument();
   });
 
   it("says once, on the rule, that the service gives no songs for its playlist", async () => {
