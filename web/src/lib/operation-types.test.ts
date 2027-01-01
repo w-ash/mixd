@@ -99,6 +99,11 @@ describe("operationSpec", () => {
       { preferences_applied: 12, tags_applied: 1 },
       "Rated 12 songs, tagged 1 song",
     ],
+    [
+      "playlist_rules",
+      { preferences_applied: 12, playlists_left: 3 },
+      "Rated 12 songs, left 3 playlists for the next run",
+    ],
   ])(
     "tells each thing that a sync of %s with %o did",
     (kind, counts, title) => {

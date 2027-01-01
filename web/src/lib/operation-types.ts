@@ -141,6 +141,8 @@ const SYNC_KINDS: Record<
       summarize(counts, {
         preferences_applied: (n) => `rated ${pluralize(n, "song")}`,
         tags_applied: (n) => `tagged ${pluralize(n, "song")}`,
+        playlists_left: (n) =>
+          `left ${pluralize(n, "playlist")} for the next run`,
       }),
   },
 };
