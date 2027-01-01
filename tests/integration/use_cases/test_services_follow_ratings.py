@@ -8,6 +8,7 @@ dates them. ``test_likes_both_ways.py`` has the import and the export themselves
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
@@ -29,14 +30,20 @@ from src.application.use_cases.user_settings import (
 from src.application.workflows.nodes.enricher import make_liked_status_enricher
 from src.domain.entities import OperationResult, TrackList
 from src.domain.entities.preference import (
-    LikesFrom,
+    LikeMeans,
     PreferenceState,
     plan_preference_changes,
 )
 from src.domain.entities.sourced_metadata import MetadataSource
+from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
+from src.infrastructure.persistence.repositories.track.preferences import (
+    TrackPreferenceRepository,
+)
+from tests.fixtures.connector_transport import FakeTokenStorage
 from tests.fixtures.ratings import rate_by_hand
 from tests.fixtures.service_likes import FakeLikesService, fake_likes_config
 from tests.fixtures.tenants import TEST_USER_ID
@@ -89,9 +96,9 @@ async def _to_take_back(session: AsyncSession) -> int:
     return counts["newfm"]
 
 
-async def _liked_from(session: AsyncSession, level: LikesFrom) -> None:
+async def _like_means(session: AsyncSession, means: LikeMeans) -> None:
     await PatchUserSettingsUseCase().execute(
-        PatchUserSettingsCommand(TEST_USER_ID, {"likes_from": {"newfm": level}}),
+        PatchUserSettingsCommand(TEST_USER_ID, {"like_means": {"newfm": means}}),
         get_unit_of_work(session),
     )
 
@@ -144,7 +151,7 @@ async def _on_record(session: AsyncSession) -> set[str]:
     rows = await session.scalars(
         text(
             "SELECT t.title FROM track_likes l JOIN tracks t ON t.id = l.track_id"
-            " WHERE l.service = 'newfm'"
+            " WHERE l.service = 'newfm' AND l.taken_back_at IS NULL"
         )
     )
     return set(rows)
@@ -358,7 +365,7 @@ class TestALowerRatingByHandTakesTheLikeBack:
         assert await _to_take_back(db_session) == 0
 
         await rate_by_hand(db_session, "Song", "star")
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "star")
         await rate_by_hand(db_session, "Song", "yah")
         await _export(db_session)
 
@@ -411,7 +418,7 @@ class TestALikeStays:
     async def test_when_a_setting_changes(
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "star")
 
         await self._nothing_goes(db_session, service)
 
@@ -422,7 +429,7 @@ class TestALikeStays:
         await rate_by_hand(db_session, "Song", "nah")
         await rate_by_hand(db_session, "Song", "yah")
 
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "star")
 
         await self._nothing_goes(db_session, service)
 
@@ -430,13 +437,13 @@ class TestALikeStays:
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
         """Under the first change the Yah was enough, so the request ended."""
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "star")
         await rate_by_hand(db_session, "Song", "star")
         await rate_by_hand(db_session, "Song", "yah")
         assert await _to_take_back(db_session) == 1
 
-        await _liked_from(db_session, "yah")
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "yah")
+        await _like_means(db_session, "star")
 
         await self._nothing_goes(db_session, service)
 
@@ -444,7 +451,7 @@ class TestALikeStays:
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
         """The user left the like alone at the first change, and only that one asks."""
-        await _liked_from(db_session, "star")
+        await _like_means(db_session, "star")
         await rate_by_hand(db_session, "Song", "hmm")
 
         await self._nothing_goes(db_session, service)
@@ -589,6 +596,209 @@ class TestTheUserActsWhileTheExportRuns:
         assert len(service.sent) == 50
 
 
+class TestALikeThatMixdTookBack:
+    """The service can list it a while longer, and an import can have read it before."""
+
+    @pytest.fixture
+    async def taken_back(
+        self, db_session: AsyncSession, install: Install, dated: bool, state: str | None
+    ) -> FakeLikesService:
+        """Liked, turned down, seen by one more import, and taken back."""
+        service = install(dated=dated)
+        for title in ("Other", "Song"):
+            service.like(title, LONG_AGO if dated else None)
+        await _import(db_session)
+        # The first import was an hour ago, and the rating came after it.
+        await db_session.execute(
+            text(
+                "UPDATE track_preference_events"
+                " SET created_at = created_at - interval '1 hour'"
+            )
+        )
+        await rate_by_hand(
+            db_session, "Song", state, at=datetime.now(UTC) - timedelta(minutes=5)
+        )
+        await _import(db_session)
+        await _export(db_session)
+        assert _there(service) == {"Other"}
+        return service
+
+    @pytest.mark.parametrize("dated", [True, False])
+    @pytest.mark.parametrize("state", ["nah", "skip", "hmm", None])
+    async def test_an_import_that_still_sees_it_changes_nothing(
+        self,
+        db_session: AsyncSession,
+        taken_back: FakeLikesService,
+        dated: bool,
+        state: str | None,
+    ):
+        taken_back.like("Song", LONG_AGO if dated else None)
+
+        await _import(db_session)
+        await _import(db_session)
+
+        rating = await _rating(db_session, "Song")
+        assert (rating and rating[0]) == state
+        assert await _on_record(db_session) == {"Other"}
+
+    @pytest.mark.parametrize("dated", [False])
+    @pytest.mark.parametrize("state", ["nah"])
+    async def test_an_import_that_saw_it_is_no_proof_that_it_was_gone(
+        self, db_session: AsyncSession, taken_back: FakeLikesService
+    ):
+        # mixd took it back an hour ago, and the last import was before that.
+        await db_session.execute(
+            text(
+                "UPDATE track_likes SET taken_back_at = now() - interval '1 hour'"
+                " WHERE taken_back_at IS NOT NULL"
+            )
+        )
+        before = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+        await db_session.execute(
+            text("UPDATE sync_checkpoints SET cursor = :mark WHERE cursor <> ''"),
+            {"mark": f"{before}|thom"},
+        )
+        taken_back.like("Song", None)
+
+        await _import(db_session)
+        await _import(db_session)
+
+        rating = await _rating(db_session, "Song")
+        assert rating is not None
+        assert rating[0] == "nah"
+
+    @pytest.mark.parametrize("dated", [True, False])
+    @pytest.mark.parametrize("state", ["nah"])
+    async def test_a_like_that_the_user_sets_again_is_new(
+        self, db_session: AsyncSession, taken_back: FakeLikesService, dated: bool
+    ):
+        # An hour passes, in which an import reads the list without the song.
+        await db_session.execute(
+            text(
+                "UPDATE track_likes SET taken_back_at = now() - interval '1 hour'"
+                " WHERE taken_back_at IS NOT NULL"
+            )
+        )
+        await _import(db_session)
+        taken_back.like("Song", datetime.now(UTC) if dated else None)
+
+        await _import(db_session)
+
+        rating = await _rating(db_session, "Song")
+        assert rating is not None
+        assert rating[:2] == ("yah", "service_import")
+        assert await _on_record(db_session) == {"Other", "Song"}
+        assert await _to_take_back(db_session) == 0
+
+    @pytest.mark.parametrize("dated", [True])
+    @pytest.mark.parametrize("state", ["nah"])
+    async def test_a_yah_by_hand_sends_it_again(
+        self, db_session: AsyncSession, taken_back: FakeLikesService
+    ):
+        await rate_by_hand(db_session, "Song", "yah")
+        await _export(db_session)
+
+        assert _there(taken_back) == {"Other", "Song"}
+        assert await _on_record(db_session) == {"Other", "Song"}
+
+
+class TestWhatALikeMeans:
+    async def test_a_new_like_gives_the_rating_that_the_user_chose(
+        self, db_session: AsyncSession, service: FakeLikesService
+    ):
+        await _like_means(db_session, "star")
+        service.like("Song", LONG_AGO)
+
+        await _import(db_session)
+
+        assert await _rating(db_session, "Song") == ("star", "service_import", LONG_AGO)
+
+    async def test_another_meaning_changes_no_rating(
+        self, db_session: AsyncSession, liked: None
+    ):
+        await _like_means(db_session, "star")
+        await _import(db_session)
+
+        assert await _rating(db_session, "Song") == ("yah", "service_import", LONG_AGO)
+
+    @pytest.mark.parametrize("state", ["nah", "skip"])
+    async def test_a_yah_that_is_turned_down_loses_an_old_love_too(
+        self,
+        db_session: AsyncSession,
+        liked: None,
+        service: FakeLikesService,
+        state: PreferenceState,
+    ):
+        """A like means Star there, and the song was only a Yah."""
+        await _like_means(db_session, "star")
+
+        await rate_by_hand(db_session, "Song", state)
+        await _export(db_session)
+
+        assert _there(service) == set()
+
+    async def test_a_yah_that_is_turned_down_by_mistake_keeps_it(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ):
+        await _like_means(db_session, "star")
+
+        await rate_by_hand(db_session, "Song", "nah")
+        await rate_by_hand(db_session, "Song", "yah")
+        await _export(db_session)
+
+        assert _there(service) == {"Song"}
+
+
+@pytest.mark.parametrize("state", ["nah", "hmm"])
+async def test_a_first_rating_by_hand_during_an_import_wins(
+    db_session: AsyncSession,
+    service: FakeLikesService,
+    monkeypatch: pytest.MonkeyPatch,
+    state: PreferenceState,
+):
+    """No lock holds a rating that isn't there yet."""
+    service.like("Song", LONG_AGO)
+    look = TrackPreferenceRepository.get_preferences
+    looks: list[object] = []
+
+    async def then_the_user_rates(repo, *args, **options):
+        looks.append(None)
+        found = await look(repo, *args, **options)
+        if len(looks) == 1:
+            await rate_by_hand(db_session, "Song", state)
+        return found
+
+    monkeypatch.setattr(
+        TrackPreferenceRepository, "get_preferences", then_the_user_rates
+    )
+
+    await _import(db_session)
+
+    rating = await _rating(db_session, "Song")
+    assert rating is not None
+    assert rating[:2] == (state, "manual")
+    events = await db_session.scalars(
+        text("SELECT source FROM track_preference_events")
+    )
+    assert events.all() == ["manual"]
+
+
+async def test_an_export_without_the_permission_says_to_connect_again(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    """A schedule and the CLI start it without asking first."""
+    storage = FakeTokenStorage({"access_token": "at", "scope": "user-library-read"})
+    monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
+
+    with pytest.raises(
+        ConnectorAuthRequiredError, match=r"needs a new permission.*Reconnect it"
+    ):
+        await ExportLikesUseCase().execute(
+            ExportLikesCommand(user_id=TEST_USER_ID, connector="spotify"),
+            get_unit_of_work(db_session),
+        )
+
+
 class TestAMerge:
     @pytest.mark.parametrize("both_turned_down", [False, True])
     async def test_two_likes_go_only_if_the_user_asked_that_of_both(
@@ -617,6 +827,71 @@ class TestAMerge:
         assert rating is not None
         assert rating[0] == "nah"
         assert ("One" in _there(service)) is not both_turned_down
+
+    @pytest.mark.parametrize("into", ["One", "Two"])
+    async def test_a_mark_that_rests_under_a_yah_is_gone(
+        self, db_session: AsyncSession, service: FakeLikesService, into: str
+    ):
+        """Else a later setting would wake it."""
+        ids = await self._one_is_turned_down_and_two_is_a_yah(db_session, service)
+        [other] = ids.keys() - {into}
+
+        await (
+            get_unit_of_work(db_session)
+            .get_track_repository()
+            .move_references_to_track(ids[other], ids[into])
+        )
+        await _like_means(db_session, "star")
+        await _export(db_session)
+
+        rating = await _rating(db_session, into)
+        assert rating is not None
+        assert rating[0] == "yah"
+        assert service.removed == []
+
+    async def _one_is_turned_down_and_two_is_a_yah(
+        self, session: AsyncSession, service: FakeLikesService
+    ) -> dict[str, UUID]:
+        service.like("Two", LONG_AGO)
+        service.like("One", LONG_AGO)
+        await _import(session)
+        del service.likes[:]
+        service.like("One", LONG_AGO)
+        rows = await session.execute(text("SELECT title, id FROM tracks"))
+        ids = dict(rows.tuples().all())
+        await session.execute(
+            text("DELETE FROM track_likes WHERE track_id = :two"), {"two": ids["Two"]}
+        )
+        await rate_by_hand(session, "Two", "star")
+        await rate_by_hand(session, "Two", "yah")
+        await rate_by_hand(session, "One", "nah")
+        return ids
+
+    @pytest.mark.parametrize("into", ["Gone", "There"])
+    async def test_a_like_that_is_there_outlives_one_that_was_taken_back(
+        self, db_session: AsyncSession, service: FakeLikesService, into: str
+    ):
+        service.like("Gone", LONG_AGO)
+        service.like("There", LAST_YEAR)
+        await _import(db_session)
+        await rate_by_hand(db_session, "Gone", "nah")
+        await _export(db_session)
+        rows = await db_session.execute(text("SELECT title, id FROM tracks"))
+        ids = dict(rows.tuples().all())
+        [other] = ids.keys() - {into}
+
+        await (
+            get_unit_of_work(db_session)
+            .get_track_repository()
+            .move_references_to_track(ids[other], ids[into])
+        )
+        await _export(db_session)
+
+        likes = await db_session.execute(
+            text("SELECT liked_at, removal_asked_at, taken_back_at FROM track_likes")
+        )
+        assert [tuple(like) for like in likes] == [(LAST_YEAR, None, None)]
+        assert _there(service) == {"There"}
 
 
 async def test_an_export_of_none_only_takes_back(

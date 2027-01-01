@@ -12,10 +12,13 @@ from src.domain.entities.preference import (
     TrackPreference,
 )
 
-type RatedSortBy = Literal["rated_at_desc", "rated_at_asc", "title_asc", "random"]
+type RatedSortBy = Literal[
+    "rated_at_desc", "rated_at_asc", "played_at_desc", "title_asc", "random"
+]
 RATED_SORTS: Final[tuple[RatedSortBy, ...]] = (
     "rated_at_desc",
     "rated_at_asc",
+    "played_at_desc",
     "title_asc",
     "random",
 )
@@ -52,6 +55,16 @@ class PreferenceRepositoryProtocol(Protocol):
         self, preferences: Sequence[TrackPreference], *, user_id: str
     ) -> Awaitable[None]:
         """Upsert preferences. A track occurs at most once in the batch."""
+        ...
+
+    def add_first_preferences(
+        self, preferences: Sequence[TrackPreference], *, user_id: str
+    ) -> Awaitable[set[UUID]]:
+        """Store the preferences of tracks that have none. Gives those tracks.
+
+        No lock holds a preference that isn't there. A track that got one since the
+        caller looked keeps it, and is not among the tracks given.
+        """
         ...
 
     def remove_preferences(

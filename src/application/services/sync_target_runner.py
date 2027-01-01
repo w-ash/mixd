@@ -42,7 +42,10 @@ from src.config import get_logger, settings
 from src.domain.entities.operation_run import FAILED_STATUSES
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import ProgressEmitter
-from src.domain.exceptions import SyncAlreadyRunningError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    SyncAlreadyRunningError,
+)
 
 logger = get_logger(__name__)
 
@@ -87,11 +90,16 @@ def safe_failure_message(exc: Exception) -> str:
     ``SpotifyAuthError``) is enough to triage; full detail lives in the per-run
     audit row that ``triggered_by_schedule_id`` links back to.
 
+    A sign-in that the user has to renew is the exception. mixd writes that message
+    itself, and nothing else tells the user what to do.
+
     Public and shared with the scheduler, which needs the same guarantee for the
     errors that reach it outside a dispatch. A second copy would let the rule
     fork — one caller widening the redaction while the other keeps persisting a
     raw connector message the UI renders.
     """
+    if isinstance(exc, ConnectorAuthRequiredError):
+        return str(exc)
     return type(exc).__name__
 
 

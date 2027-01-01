@@ -29,6 +29,7 @@ from src.domain.entities import (
     OperationResult,
     SyncCheckpoint,
     Track,
+    TrackLike,
 )
 from src.domain.entities.connector import Connection, LikeTraits
 from src.domain.entities.likes import LikedSong, LikeResult, LikesPage
@@ -61,7 +62,7 @@ def _wire(connector: object, kind: SyncKind) -> tuple[MagicMock, list[SyncCheckp
     provider.describe.return_value = evolve(
         provider.describe.return_value,
         capabilities=frozenset({"likes_import", "likes_export"}),
-        likes=LikeTraits(worth="yah", newest_first=True),
+        likes=LikeTraits(means="yah", newest_first=True),
     )
     uow.get_connection_provider().connection = AsyncMock(
         return_value=Connection(state="usable", account_id="thom")
@@ -140,14 +141,18 @@ class _World:
             self.uow.get_connector_repository(),
         )
         records.find_tracks_by_connectors.side_effect = self._find
-        likes.get_liked_status_batch.side_effect = self._liked_on
+        likes.get_records.side_effect = self._records
         likes.save_track_likes_batch.side_effect = self._save
 
     async def _find(self, keys: Sequence[tuple[str, str]], **_: object):
         return {key: self.library[key[1]] for key in keys if key[1] in self.library}
 
-    async def _liked_on(self, ids: Sequence[UUID], places: list[str], **_: object):
-        return {one: set(places) for one in ids if one in self.liked}
+    async def _records(self, ids: Sequence[UUID], service: str, **_: object):
+        return {
+            one: TrackLike(track_id=one, service=service, user_id=TEST_USER_ID)
+            for one in ids
+            if one in self.liked
+        }
 
     async def _save(self, rows: Sequence[tuple[UUID, str, datetime]], **_: object):
         self.liked |= {row[0] for row in rows}

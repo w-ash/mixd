@@ -16,6 +16,7 @@ from src.application.use_cases.export_likes import (
     ExportLikesUseCase,
 )
 from src.domain.entities import SyncCheckpoint, Track
+from src.domain.entities.connector import Connection
 from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
 from src.domain.entities.preference import TrackPreference
 from src.domain.entities.progress import ProgressEmitter
@@ -65,6 +66,9 @@ async def _export(
         provider.describe.return_value, display_name="Last.fm"
     )
     uow = make_mock_uow(connector_provider=provider)
+    uow.get_connection_provider().connection = AsyncMock(
+        return_value=Connection(state="usable")
+    )
     songs = {song.id: song for song in make_tracks(likes)}
     like_repo = uow.get_like_repository()
     like_repo.get_unsynced_likes.return_value = dict.fromkeys(songs, LONG_AGO)
@@ -333,7 +337,7 @@ async def test_an_outage_ends_the_removals_and_keeps_every_mark():
     result, uow = await _export(writer, likes=0, to_take_back=make_tracks(120))
 
     assert len(writer.removals) == 1
-    [call] = uow.get_like_repository().delete_track_likes_batch.await_args_list
+    [call] = uow.get_like_repository().mark_taken_back.await_args_list
     assert call.args[0] == []
     assert result.failure_message == "50 of 50 likes could not be taken back (e.g. 503)"
 

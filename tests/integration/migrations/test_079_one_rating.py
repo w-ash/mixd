@@ -50,8 +50,11 @@ class _Rows:
         *,
         rated: Rating | None = None,
         user_id: str = "u1",
+        sent: str | None = None,
         **likes: datetime | None,
     ) -> None:
+        """One import stores its likes at once. ``sent`` is the service of a later one."""
+        imported_at = datetime.now(UTC)
         artists = json.dumps({"names": ["Caribou"]})
         song = self._insert(
             "tracks", user_id=user_id, title=title, artists=artists, version=1
@@ -63,6 +66,7 @@ class _Rows:
                 track_id=song,
                 service=service,
                 liked_at=liked_at,
+                created_at=datetime.now(UTC) if service == sent else imported_at,
             )
         if rated:
             state, source, preferred_at = rated
@@ -150,6 +154,8 @@ def test_a_liked_song_becomes_at_least_yah(rows: _Rows) -> None:
         "nah by a playlist", rated=("nah", "playlist_assignment", _LATE), mixd=_LIKED
     )
     rows.song("loved on Last.fm only", lastfm=_LIKED)
+    rows.song("only a heart", apple=_LIKED, mixd=_LIKED)
+    rows.song("sent to Apple", apple=_LIKED, mixd=_LIKED, sent="apple")
     rows.song("not liked", rated=("hmm", *by_hand))
 
     command.upgrade(alembic_config(), _HEAD)
@@ -164,7 +170,9 @@ def test_a_liked_song_becomes_at_least_yah(rows: _Rows) -> None:
         "yah": ("yah", *by_hand),
         "star": ("star", *by_hand),
         "nah after": ("nah", *by_hand),
-        "nah before": from_the_like,
+        "nah before": ("nah", "manual", _EARLY),
+        "only a heart": from_the_like,
+        "sent to Apple": from_the_like,
         "nah by a playlist": from_the_like,
         "not liked": ("hmm", *by_hand),
     }
@@ -174,7 +182,8 @@ def test_a_liked_song_becomes_at_least_yah(rows: _Rows) -> None:
         ("another user's", None, "yah"),
         ("no date", None, "yah"),
         ("hmm", "hmm", "yah"),
-        ("nah before", "nah", "yah"),
+        ("only a heart", None, "yah"),
+        ("sent to Apple", None, "yah"),
         ("nah by a playlist", "nah", "yah"),
     }
     assert ("hmm", "hmm", "yah", "service_import", _LIKED) in rows.events()
@@ -189,6 +198,9 @@ def test_a_liked_song_becomes_at_least_yah(rows: _Rows) -> None:
         ("hmm", "spotify"),
         ("yah", "spotify"),
         ("nah by a playlist", "spotify"),
+        ("sent to Apple", "spotify"),
+        ("sent to Apple", "apple"),
+        ("only a heart", "apple"),
         ("loved on Last.fm only", "lastfm"),
     }
     with rows.engine.connect() as conn:
@@ -207,6 +219,13 @@ def test_down_makes_likes_again_and_up_ends_them(rows: _Rows) -> None:
             sa.text("UPDATE track_preferences SET state = 'skip' WHERE state = 'hmm'")
         )
         conn.execute(sa.text("UPDATE track_likes SET removal_asked_at = now()"))
+    rows.song("taken back", rated=("skip", "manual", _LATE), lastfm=_LIKED)
+    with rows.engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE track_likes SET taken_back_at = now() WHERE service = 'lastfm'"
+            )
+        )
 
     command.downgrade(cfg, _PRE)
 
@@ -219,6 +238,7 @@ def test_down_makes_likes_again_and_up_ends_them(rows: _Rows) -> None:
         "liked": "yah",
         "star": "star",
         "later a skip": "nah",
+        "taken back": "nah",
     }
 
     command.upgrade(cfg, _HEAD)
@@ -262,7 +282,8 @@ def test_saved_workflows_start_from_ratings(rows: _Rows) -> None:
             },
         },
         _FILTER,
-        _STAR_SOURCE | {"config": {"states": ["star"], "limit": 5}},
+        _STAR_SOURCE
+        | {"config": {"states": ["star"], "limit": 5, "sort_by": "played_at_desc"}},
         _BARE_SOURCE
         | {"type": "source.preferred_tracks", "config": {"states": ["yah", "star"]}},
     ]

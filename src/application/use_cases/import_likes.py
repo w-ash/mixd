@@ -16,7 +16,7 @@ from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import resolve_likes_reader
-from src.application.use_cases._shared.new_likes import record_new_likes
+from src.application.use_cases._shared.new_likes import is_new_like, record_new_likes
 from src.config import get_logger
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikesPage
@@ -199,8 +199,9 @@ class ImportLikesUseCase:
     ) -> None:
         """Store the likes of one page that are new here.
 
-        A like on a service that was not there at the last complete import was set
-        after it.
+        On a service without dates, a like that was not there at the last complete
+        import was set after it. One that mixd took back and that is still listed is
+        noted again, because only an import after that can miss it.
         """
         service, user_id = command.connector, command.user_id
         likes = {like.song.connector_track_identifier: like for like in page.songs}
@@ -236,20 +237,19 @@ class ImportLikesUseCase:
             liked_at[track.id] = max(dates, default=None)
         songs = list(liked_at)
         like_repo = uow.get_like_repository()
-        stored = await like_repo.get_liked_status_batch(
-            songs, [service], user_id=user_id
-        )
-        turned_down = await like_repo.get_asked_removals(
-            songs, service, user_id=user_id
-        )
-        # A like that is here already keeps its date, unless the user turned the song
-        # down and liked it there again.
+        records = await like_repo.get_records(songs, service, user_id=user_id)
+        # A like that is here already keeps its date.
         new = {
             song: at
             for song, at in liked_at.items()
-            if song not in stored
-            or (at is not None and song in turned_down and at > turned_down[song])
+            if is_new_like(records.get(song), at, last_complete=last_complete)
         }
+        still_listed = [
+            (song, service)
+            for song, record in records.items()
+            if record.taken_back_at and liked_at[song] is None and song not in new
+        ]
+        await like_repo.mark_taken_back(still_listed, user_id=user_id)
         await record_new_likes(
             new,
             uow.get_service_connector_provider().describe(service),

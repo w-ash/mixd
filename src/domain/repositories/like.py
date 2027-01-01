@@ -26,7 +26,9 @@ class LikeRepositoryProtocol(Protocol):
         *,
         user_id: str,
     ) -> Awaitable[list[TrackLike]]:
-        """Insert or refresh like rows in bulk. A refreshed one is not to be removed.
+        """Insert or refresh like rows in bulk.
+
+        A refreshed one is a like again: not to be taken back, nor taken back already.
 
         Args:
             likes: List of (track_id, service, liked_at) tuples. A ``None``
@@ -60,21 +62,6 @@ class LikeRepositoryProtocol(Protocol):
         self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str
     ) -> Awaitable[list[TrackLike]]:
         """The likes of these songs on the given services, with their dates."""
-        ...
-
-    def get_liked_status_batch(
-        self,
-        track_ids: list[UUID],
-        services: list[str] | None = None,
-        *,
-        user_id: str,
-    ) -> Awaitable[dict[UUID, set[str]]]:
-        """Find which services each track is liked on: any, or the given ones.
-
-        Returns:
-            Mapping of track_id → set of services with a like row. A track
-            with no like on any requested service is absent.
-        """
         ...
 
     def count_liked_tracks_by_service(
@@ -147,10 +134,19 @@ class LikeRepositoryProtocol(Protocol):
         """Count what ``get_likes_to_take_back`` gives for each service, in one query."""
         ...
 
-    def get_asked_removals(
+    def get_records(
         self, track_ids: Sequence[UUID], service: str, *, user_id: str
-    ) -> Awaitable[dict[UUID, datetime]]:
-        """When the user turned each song down whose like is still on record."""
+    ) -> Awaitable[dict[UUID, TrackLike]]:
+        """What is on record for each song, also the likes that mixd took back.
+
+        Every other read leaves those out.
+        """
+        ...
+
+    def mark_taken_back(
+        self, likes: Sequence[tuple[UUID, str]], *, user_id: str
+    ) -> Awaitable[None]:
+        """Note that mixd took these likes back by now. The rows stay."""
         ...
 
     def ask_removals(

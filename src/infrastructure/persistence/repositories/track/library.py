@@ -36,8 +36,13 @@ def in_library(user_id: str, *, few: bool = False) -> ColumnElement[bool]:
     """
     marks = [
         select(mark.track_id).where(mark.user_id == user_id)
-        for mark in (DBTrackLike, DBTrackPreference, DBTrackTag)
+        for mark in (DBTrackPreference, DBTrackTag)
     ]
+    marks.append(
+        select(DBTrackLike.track_id).where(
+            DBTrackLike.user_id == user_id, DBTrackLike.taken_back_at.is_(None)
+        )
+    )
     # ``playlist_tracks`` has no user and no policy: the playlist names the owner.
     # An entry that matches no track has a NULL, which would make NOT IN unknown.
     playlist_entries = (

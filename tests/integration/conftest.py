@@ -583,6 +583,7 @@ def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     storage = FakeTokenStorage({
         "access_token": "at",
+        "scope": "user-library-read user-library-modify",
         "account_name": "thom",
         "extra_data": {"account_id": "thom"},
     })

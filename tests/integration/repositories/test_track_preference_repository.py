@@ -11,7 +11,7 @@ from uuid import UUID, uuid7
 
 from attrs import evolve
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -401,6 +401,22 @@ class TestListRated:
 
         assert found.track_ids == [rated[title] for title in order]
         assert found.total == 3
+
+    async def test_the_song_played_last_comes_first_and_one_never_played_last(
+        self, db_session: AsyncSession, rated: dict[str, UUID]
+    ) -> None:
+        for day, title in enumerate("AC", start=1):
+            await db_session.execute(
+                update(DBTrack)
+                .where(DBTrack.id == rated[title])
+                .values(last_played_at=datetime(2025, 1, day, tzinfo=UTC))
+            )
+
+        found = await TrackPreferenceRepository(db_session).list_rated(
+            ("yah", "star"), user_id=TEST_USER_ID, sort_by="played_at_desc", limit=10
+        )
+
+        assert found.track_ids == [rated[title] for title in "CAD"]
 
     async def test_the_total_counts_what_the_limit_leaves_out(
         self, db_session: AsyncSession, rated: dict[str, UUID]

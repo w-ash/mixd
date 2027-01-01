@@ -317,8 +317,8 @@ class DBTrackMetric(BaseEntity):
 class DBTrackLike(BaseEntity):
     """A track liked on one service.
 
-    Presence row, with no status flag. The domain's ``TrackLike`` says what becomes
-    of it when the user takes the like back there.
+    A row with ``taken_back_at`` is no like any more, and every reader leaves it out.
+    The domain's ``TrackLike`` says what it is for.
     """
 
     __tablename__: str = "track_likes"
@@ -335,6 +335,7 @@ class DBTrackLike(BaseEntity):
     service: Mapped[str] = mapped_column(String(32))
     liked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     removal_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    taken_back_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relationships
     track: Mapped[DBTrack] = relationship(

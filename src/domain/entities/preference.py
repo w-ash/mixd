@@ -33,11 +33,12 @@ PREFERENCE_STATES: Final[tuple[PreferenceState, ...]] = tuple(
     sorted(PREFERENCE_ORDER, key=PREFERENCE_ORDER.__getitem__, reverse=True)
 )
 
-type LikesFrom = Literal["yah", "star"]
-"""The lowest rating that mixd sends to a service as a like."""
+type LikeMeans = Literal["yah", "star"]
+"""What a like on a service means: the rating that a new like gives at least, and the
+lowest one that mixd sends there as a like."""
 
 # The user listened and turned the song down.
-_TURNED_DOWN: Final[frozenset[PreferenceState]] = frozenset({"nah", "skip"})
+TURNED_DOWN: Final[frozenset[PreferenceState]] = frozenset({"nah", "skip"})
 
 
 def states_from(lowest: PreferenceState) -> tuple[PreferenceState, ...]:
@@ -129,7 +130,7 @@ def turned_down_since(existing: TrackPreference | None, signal_at: datetime) -> 
     return (
         existing is not None
         and existing.source == "manual"
-        and existing.state in _TURNED_DOWN
+        and existing.state in TURNED_DOWN
         and existing.preferred_at >= signal_at
     )
 

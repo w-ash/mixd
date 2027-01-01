@@ -355,7 +355,7 @@ async def test_a_heart_becomes_a_yah_and_a_love_where_the_user_wants_one(
     assert remote.liked == {}
 
     await PatchUserSettingsUseCase().execute(
-        PatchUserSettingsCommand(TEST_USER_ID, {"likes_from": {"lastfm": "yah"}}),
+        PatchUserSettingsCommand(TEST_USER_ID, {"like_means": {"lastfm": "yah"}}),
         get_unit_of_work(db_session),
     )
     for _ in range(2):

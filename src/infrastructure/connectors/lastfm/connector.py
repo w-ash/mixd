@@ -207,7 +207,7 @@ def get_connector_config() -> ConnectorConfig:
             "likes_export",
             "track_enrichment",
         }),
-        "likes": LikeTraits(likes_from="star"),
+        "likes": LikeTraits(means="star"),
         "sign_in": SignInRules(from_settings=_sign_in_from_settings),
         "build_auth_url": build_auth_url,
         "play_importer_factories": {

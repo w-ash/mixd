@@ -1,20 +1,23 @@
 """One rating per song: likes become ratings, and mixd's own like ends.
 
 A song that is liked in mixd, on Spotify or on Apple Music becomes at least ``yah``,
-with the date of its earliest like and an event. Only a ``nah`` that the user gave by
-hand after that like stays. The ``mixd`` likes go: the ratings say the same. The likes
-on record for a service stay, and none is marked to be taken back there.
+with the date of its earliest like and an event. A ``nah`` that the user gave by hand
+stays, because many likes carry the date of their import and can't say which came first.
+The ``mixd`` likes go: the ratings say the same. The likes on record for a service stay,
+and none is marked to be taken back there.
 
 mixd starts to send likes to Spotify with this release. A like that the user took back
 there was deleted from its record until now, and only its ``mixd`` like is left. It goes
-on record again, so that no export likes the song there against the user's will.
+on record again, so that no export likes the song there against the user's will. Only a
+song that one import from Apple Music brought is known to have had no like there.
 
-``track_likes.removal_asked_at`` marks a like that the next export takes back, and the
-stored ratings can be ``skip``.
+``track_likes.removal_asked_at`` marks a like that the next export takes back, and
+``taken_back_at`` one that it took back. The stored ratings can be ``skip``.
 
 Saved workflows, and their versions, that started from the liked songs start from
-``yah`` and ``star``. A choice of one service is dropped, because a rating has none. The
-definitions that a run stored stay as they ran.
+``yah`` and ``star``. A choice of one service is dropped, because a rating has none.
+Those that started from one rating keep their order, last played first. The definitions
+that a run stored stay as they ran.
 
 The downgrade makes ``mixd`` likes from ``yah`` and ``star``. It can't restore the
 earlier ratings, and ``skip`` becomes ``nah``, which that release doesn't tell apart.
@@ -50,10 +53,7 @@ _RATE_LIKED_SONGS = """
           ON rated.user_id = liked.user_id AND rated.track_id = liked.track_id
         WHERE rated.state IS NULL
            OR rated.state = 'hmm'
-           OR (
-               rated.state IN ('nah', 'skip')
-               AND NOT (rated.source = 'manual' AND rated.preferred_at >= liked.liked_at)
-           )
+           OR (rated.state = 'nah' AND rated.source <> 'manual')
     ),
     events AS (
         INSERT INTO track_preference_events (
@@ -75,8 +75,10 @@ _RATE_LIKED_SONGS = """
         preferred_at = EXCLUDED.preferred_at, updated_at = EXCLUDED.updated_at
 """
 
-# Every import stored the ``mixd`` like beside the one of its service. The likes that a
-# downgrade makes tell of no service, and it gives them equal dates.
+# Every import stored the ``mixd`` like beside the one of its service, both with one
+# ``created_at``. So an ``apple`` like with another one was sent there by mixd, or came
+# when the song was liked already. The likes that a downgrade makes tell of no service,
+# and it gives them equal dates.
 _REMEMBER_TAKEN_BACK = """
     INSERT INTO track_likes (
         id, user_id, track_id, service, liked_at, created_at, updated_at
@@ -89,7 +91,10 @@ _REMEMBER_TAKEN_BACK = """
       AND NOT EXISTS (
           SELECT FROM track_likes there
           WHERE there.user_id = here.user_id AND there.track_id = here.track_id
-            AND there.service IN ('spotify', 'apple')
+            AND (
+                there.service = 'spotify'
+                OR (there.service = 'apple' AND there.created_at = here.created_at)
+            )
       )
 """
 
@@ -120,7 +125,7 @@ _START_FROM_RATINGS = """
                END
     )
     WHEN 'source.preferred_tracks' THEN task || jsonb_build_object(
-        'config', config - 'state'
+        'config', '{"sort_by": "played_at_desc"}' || config - 'state'
             || CASE jsonb_typeof(config -> 'state')
                WHEN 'string' THEN
                    jsonb_build_object('states', jsonb_build_array(config -> 'state'))
@@ -196,10 +201,11 @@ def _allow_ratings(*states: str) -> None:
 
 def upgrade() -> None:
     _prepare()
-    op.add_column(
-        "track_likes",
-        sa.Column("removal_asked_at", sa.DateTime(timezone=True), nullable=True),
-    )
+    for column in ("removal_asked_at", "taken_back_at"):
+        op.add_column(
+            "track_likes",
+            sa.Column(column, sa.DateTime(timezone=True), nullable=True),
+        )
     _allow_ratings("hmm", "nah", "skip", "yah", "star")
     op.execute(sa.text(_RATE_LIKED_SONGS))
     op.execute(sa.text(_REMEMBER_TAKEN_BACK))
@@ -211,6 +217,8 @@ def downgrade() -> None:
     """Go back to likes. The ratings from before the upgrade are gone."""
     _prepare()
     _rewrite_definitions(_START_FROM_LIKES)
+    # The earlier release knows a like only by its row.
+    op.execute(sa.text("DELETE FROM track_likes WHERE taken_back_at IS NOT NULL"))
     op.execute(sa.text(_LIKE_RATED_SONGS))
     for table, column in (
         ("track_preferences", "state"),
@@ -237,4 +245,5 @@ def downgrade() -> None:
             " WHERE action_type = 'set_preference' AND action_value = 'skip'"
         )
     )
+    op.drop_column("track_likes", "taken_back_at")
     op.drop_column("track_likes", "removal_asked_at")

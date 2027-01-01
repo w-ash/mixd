@@ -394,7 +394,7 @@ def get_connector_config() -> ConnectorConfig:
                 " play is never counted twice."
             ),
         },
-        "likes": LikeTraits(worth="yah", by_id=True, newest_first=True),
+        "likes": LikeTraits(means="yah", by_id=True, newest_first=True),
         "sign_in": SignInRules(
             scopes=CAPABILITY_SCOPES,
             lifetime=SIGN_IN_LIFETIME,

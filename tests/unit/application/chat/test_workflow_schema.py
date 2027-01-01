@@ -78,6 +78,7 @@ class TestSchemaShape:
         assert set(config["sort_by"]["enum"]) == {
             "rated_at_desc",
             "rated_at_asc",
+            "played_at_desc",
             "title_asc",
             "random",
         }

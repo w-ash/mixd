@@ -7,7 +7,7 @@ stores numbers that a service gives, these nodes keep a yes or no in its own tab
 from collections.abc import Mapping
 
 from src.application.connector_protocols import LikesChecker
-from src.application.use_cases._shared.new_likes import record_new_likes
+from src.application.use_cases._shared.new_likes import is_new_like, record_new_likes
 from src.application.workflows.protocols import NodeResult
 from src.config import get_logger
 from src.domain.entities.connector import ConnectorDescriptor
@@ -25,8 +25,10 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
     """Build the node that asks one service which songs the user likes there.
 
     It marks the songs for the filters that follow, and corrects the stored likes. A
-    like that mixd did not know rates its song, as in an import of likes. A song that the service gave no answer for keeps what mixd knew, and a like that is
-    stored already keeps its date.
+    like that mixd did not know rates its song, as in an import of likes. A song that
+    the service gave no answer for keeps what mixd knew, and a like that is stored
+    already keeps its date. One that mixd took back can still show here for a while,
+    so only an import says that the user set it again.
 
     A like that the user took back there is deleted, so the song leaves the liked
     songs of that service. It stays on record at a service that mixd sends likes to:
@@ -51,15 +53,19 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
         async def _correct_stored_likes(uow: UnitOfWorkProtocol) -> None:
             like_repo = uow.get_like_repository()
             user_id = workflow_context.user_id
-            stored = await like_repo.get_liked_status_batch(
-                list(liked), [service.name], user_id=user_id
+            records = await like_repo.get_records(
+                list(liked), service.name, user_id=user_id
             )
             # The answer is a yes or no: it doesn't say since when.
-            new = [song for song, yes in liked.items() if yes and song not in stored]
+            new = [
+                song
+                for song, yes in liked.items()
+                if yes and is_new_like(records.get(song), None)
+            ]
             await record_new_likes(dict.fromkeys(new), service, uow, user_id=user_id)
             if not gets_likes_from_mixd:
                 _ = await like_repo.delete_track_likes_batch(
-                    [(song, service.name) for song in stored if not liked[song]],
+                    [(song, service.name) for song in records if not liked[song]],
                     user_id=user_id,
                 )
             await uow.commit()

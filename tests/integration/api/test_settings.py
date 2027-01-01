@@ -53,15 +53,15 @@ class TestPatchSettings:
         assert resp.status_code == 422
 
 
-class TestLikesFrom:
-    """From which rating mixd likes a song on each service."""
+class TestLikeMeans:
+    """What a like means on each service."""
 
-    async def test_every_service_that_takes_likes_has_a_default(
+    async def test_every_service_with_likes_has_a_default(
         self, client: httpx2.AsyncClient
     ) -> None:
         body = (await client.get(_URL)).json()
 
-        assert body["likes_from"] == {
+        assert body["like_means"] == {
             "apple": "yah",
             "lastfm": "star",
             "spotify": "yah",
@@ -70,23 +70,23 @@ class TestLikesFrom:
     async def test_a_patch_changes_only_the_services_in_it(
         self, client: httpx2.AsyncClient
     ) -> None:
-        await client.patch(_URL, json={"likes_from": {"spotify": "star"}})
+        await client.patch(_URL, json={"like_means": {"spotify": "star"}})
 
-        patched = await client.patch(_URL, json={"likes_from": {"lastfm": "yah"}})
+        patched = await client.patch(_URL, json={"like_means": {"lastfm": "yah"}})
         await client.patch(_URL, json={"theme_mode": "light"})
 
         expected = {"apple": "yah", "lastfm": "yah", "spotify": "star"}
-        assert patched.json()["likes_from"] == expected
-        assert (await client.get(_URL)).json()["likes_from"] == expected
+        assert patched.json()["like_means"] == expected
+        assert (await client.get(_URL)).json()["like_means"] == expected
 
     @pytest.mark.parametrize(
-        "likes_from", [{"napster": "yah"}, {"tidal": "yah"}, {"spotify": "hmm"}]
+        "like_means", [{"napster": "yah"}, {"tidal": "yah"}, {"spotify": "hmm"}]
     )
-    async def test_what_no_service_can_take_is_a_422(
-        self, client: httpx2.AsyncClient, likes_from: dict[str, str]
+    async def test_a_service_without_likes_or_another_rating_is_a_422(
+        self, client: httpx2.AsyncClient, like_means: dict[str, str]
     ) -> None:
         resp = await client.patch(
-            _URL, json={"theme_mode": "light", "likes_from": likes_from}
+            _URL, json={"theme_mode": "light", "like_means": like_means}
         )
 
         assert resp.status_code == 422

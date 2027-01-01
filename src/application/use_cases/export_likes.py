@@ -1,7 +1,7 @@
 """Make the likes on a service follow the user's ratings.
 
 Works for any connector that declares ``likes_export``. The songs from the user's
-setting up get a like (``_shared/likes_from.py``). A like is taken back only where the
+setting up get a like (``_shared/like_means.py``). A like is taken back only where the
 user rated the song lower by hand, which marks it; nothing else takes one back.
 """
 
@@ -22,7 +22,7 @@ from src.application.use_cases._shared.connector_resolver import (
     resolve_likes_reader,
     resolve_likes_writer,
 )
-from src.application.use_cases._shared.likes_from import liked_ratings
+from src.application.use_cases._shared.like_means import liked_ratings
 from src.application.use_cases._shared.service_ids import (
     SongsOnService,
     with_service_ids,
@@ -38,7 +38,10 @@ from src.domain.entities.progress import (
     create_progress_event,
     tracked_operation,
 )
-from src.domain.exceptions import ConnectorActionRequiredError
+from src.domain.exceptions import (
+    ConnectorActionRequiredError,
+    ConnectorAuthRequiredError,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -136,7 +139,7 @@ class ExportLikesUseCase:
 
         Raises:
             ValueError: If the connector takes no likes.
-            ConnectorActionRequiredError: If the user has to sign in again first.
+            ConnectorActionRequiredError: If the user has to connect again first.
         """
         emitter = progress_emitter or NullProgressEmitter()
         began_at, limit = self.clock(), command.time_limit
@@ -148,6 +151,7 @@ class ExportLikesUseCase:
 
         async with uow:
             service = uow.get_service_connector_provider().describe(command.connector)
+            await _require_permission(service, uow, user_id=command.user_id)
             async with tracked_operation(
                 emitter, f"Exporting Likes to {service.display_name}"
             ) as operation_id:
@@ -167,10 +171,30 @@ class ExportLikesUseCase:
                 return await _send_missing(run)
 
 
-async def _take_back(run: _Export) -> None:
-    """Remove the marked likes at the service, then their rows here.
+async def _require_permission(
+    service: ConnectorDescriptor, uow: UnitOfWorkProtocol, *, user_id: str
+) -> None:
+    """Refuse the run if the sign-in lacks the permission to change likes.
 
-    A like that fails keeps its row and its mark, so the next export tries again.
+    An earlier sign-in can lack it. A schedule and the CLI ask nobody before, and the
+    service would only say that it refuses each like.
+    """
+    connection = await uow.get_connection_provider().connection(
+        service.name, user_id, "likes_export"
+    )
+    if connection.state == "scope_missing":
+        raise ConnectorAuthRequiredError(
+            service.name,
+            "scope_missing",
+            label=service.display_name,
+            missing_scopes=connection.missing_scopes,
+        )
+
+
+async def _take_back(run: _Export) -> None:
+    """Remove the marked likes at the service, and note that here.
+
+    A like that fails keeps its mark, so the next export tries again.
     """
     uow, service, user_id = run.uow, run.service.name, run.command.user_id
     like_repo = uow.get_like_repository()
@@ -208,7 +232,7 @@ async def _take_back(run: _Export) -> None:
         ]
         answers = await _remove(run.writer, likes)
         removed = [like.song.id for like, r in answers if r.outcome == "removed"]
-        _ = await like_repo.delete_track_likes_batch(
+        await like_repo.mark_taken_back(
             [(song, service) for song in removed], user_id=user_id
         )
         await commit_batch(uow)
@@ -238,9 +262,14 @@ async def _liked_again(run: _Export, marked: Sequence[UUID]) -> set[UUID]:
     ):
         return set()
     service, user_id = run.service.name, run.command.user_id
-    asked_at = await run.uow.get_like_repository().get_asked_removals(
+    records = await run.uow.get_like_repository().get_records(
         marked, service, user_id=user_id
     )
+    asked_at = {
+        song: record.removal_asked_at
+        for song, record in records.items()
+        if record.removal_asked_at
+    }
     ids = await run.uow.get_connector_repository().get_identifiers_on(
         service, marked, user_id=user_id
     )

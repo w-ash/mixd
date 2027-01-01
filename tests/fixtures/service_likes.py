@@ -407,7 +407,7 @@ def fake_likes_config(
         "auth_method": "none",
         "capabilities": frozenset({"likes_import", "likes_export", "likes_check"}),
         "likes": LikeTraits(
-            worth="yah", newest_first=newest_first, by_id=service.by_id
+            means="yah", newest_first=newest_first, by_id=service.by_id
         ),
         "matching_provider_factory": lambda _: FakeSearch(service),
         "needs_isrc": True,

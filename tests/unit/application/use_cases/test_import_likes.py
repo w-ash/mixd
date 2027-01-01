@@ -82,14 +82,13 @@ def uow():
     provider.describe.return_value = evolve(
         provider.describe.return_value,
         display_name="Spotify",
-        likes=LikeTraits(worth="yah", newest_first=True),
+        likes=LikeTraits(means="yah", newest_first=True),
     )
     uow = make_mock_uow(connector_provider=provider)
     uow.get_connection_provider().connection = AsyncMock(
         return_value=Connection(state="usable", account_id="thom")
     )
     uow.get_connector_repository().find_tracks_by_connectors.return_value = {}
-    uow.get_like_repository().get_liked_status_batch.return_value = {}
     stored = [
         SyncCheckpoint(
             user_id=TEST_USER_ID,
