@@ -49,17 +49,25 @@ class TestJudgeConnection:
 
     def test_a_dead_sign_in_is_not_a_missing_permission(self) -> None:
         """One sign-in fixes both, and only the first says what is wrong."""
-        dead = StoredSignIn(rejected=True, account_name="ash", ends_at=_NOW + 1)
+        dead = StoredSignIn(
+            rejected=True, account_name="ash", country="us", ends_at=_NOW + 1
+        )
 
         assert judge_connection(dead, needs={"plays"}, now=_NOW) == Connection(
-            state="reconnect", account_name="ash"
+            state="reconnect", account_name="ash", country="us"
         )
 
     def test_a_working_sign_in_says_whose_it_is_and_when_it_ends(self) -> None:
-        sign_in = StoredSignIn(account_name="ash", account_id="a1", ends_at=_NOW + 60)
+        sign_in = StoredSignIn(
+            account_name="ash", account_id="a1", country="us", ends_at=_NOW + 60
+        )
 
         assert judge_connection(sign_in, now=_NOW) == Connection(
-            state="usable", account_name="ash", account_id="a1", ends_at=_NOW + 60
+            state="usable",
+            account_name="ash",
+            account_id="a1",
+            country="us",
+            ends_at=_NOW + 60,
         )
 
 

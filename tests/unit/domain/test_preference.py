@@ -179,6 +179,11 @@ class TestResolvePreferenceChange:
         existing = ("hmm", "playlist_assignment")
         assert self._applies(existing, (decision, "service_import")) is True
 
+    @pytest.mark.parametrize("weaker", ["nah", "skip"])
+    def test_a_playlist_rule_leaves_a_hmm_by_hand_alone(self, weaker: str) -> None:
+        new = (weaker, "playlist_assignment")
+        assert self._applies(("hmm", "manual"), new) is False
+
 
 class TestPlanPreferenceChanges:
     """The preferences to store and the events to log for a batch."""
