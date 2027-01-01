@@ -10,7 +10,7 @@ table is generated from
 `src/application/tools/registry.py` and enforced by
 `tests/unit/application/tools/test_registry_parity.py`.
 
-**106 capabilities: 90 covered, 16 excluded.**
+**108 capabilities: 92 covered, 16 excluded.**
 
 | Capability (use case) | Chat tool | Disposition | Rationale |
 | --- | --- | --- | --- |
@@ -87,6 +87,7 @@ table is generated from
 | MergeTrackAndFetchDetailsUseCase | merge_tracks | covered | — |
 | MergeTracksUseCase | merge_tracks | covered | — |
 | MintArtistsUseCase | mint_artists | covered | — |
+| PreviewPlaylistAssignmentsUseCase | manage_playlist_assignments | covered | — |
 | PreviewPlaylistSyncUseCase | query_playlist_links | covered | — |
 | PreviewWorkflowUseCase | preview_workflow | covered | — |
 | ReadCanonicalPlaylistUseCase | query_playlists | covered | — |
@@ -99,6 +100,7 @@ table is generated from
 | ReorderPlaylistEntriesUseCase | manage_playlist_entries | covered | — |
 | RepairUnresolvedEntriesUseCase | manage_playlist_entries | covered | — |
 | ResolveMatchReviewUseCase | manage_track_matches | covered | — |
+| RestorePlaylistAssignmentUseCase | manage_playlist_assignments | covered | — |
 | RevertWorkflowVersionUseCase | manage_workflow | covered | — |
 | RunWorkflowUseCase | run_workflow | covered | — |
 | SetPrimaryMappingUseCase | manage_track_matches | covered | — |
@@ -157,7 +159,7 @@ Control tools stay chat-only, because they act without a confirmation.
 | manage_playlist_entries | write | exposed | Call this to propose changing a canonical playlist's entries — appending tracks, removing or reordering entries, or repairing unresolved ones. |
 | manage_connector_playlist | write | exposed | Call this to propose re-fetching cached snapshots of external connector playlists. |
 | manage_playlist_link | write | exposed | Call this to propose a sync-link change between a canonical Mixd playlist and an external connector playlist — creating a link, changing an existing link's direction, or deleting one. |
-| manage_playlist_assignments | write | exposed | Call this to propose a playlist rule, or the removal of one. |
+| manage_playlist_assignments | write | exposed | Call this to propose a playlist rule, the removal of one, or its return. |
 | manage_workflow | write | exposed | Call this to propose a change to the user's saved workflows — creating one from a complete definition, cloning an existing one, deleting one, or reverting it to a saved version. |
 | manage_schedule | write | exposed | Call this to propose a change to a workflow's or sync's automated schedule — creating or replacing it, enabling or disabling it, or removing it. |
 | favorite_artist | write | exposed | Call this to propose favoriting (or unfavoriting) one of the user's artists. |

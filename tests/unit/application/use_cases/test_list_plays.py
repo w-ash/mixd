@@ -144,7 +144,7 @@ class TestGetPlaysHistogramUseCase:
     async def test_explicit_range_picks_bucket_from_span(self):
         since = datetime(2026, 6, 1, tzinfo=UTC)
         until = datetime(2026, 7, 1, tzinfo=UTC)
-        plays_repo = make_mock_plays_repo(get_play_histogram=[(since, 5)])
+        plays_repo = make_mock_plays_repo(get_play_histogram=[(_naive(since), 5)])
         uow = make_mock_uow(plays_repo=plays_repo)
 
         result = await GetPlaysHistogramUseCase().execute(
@@ -185,43 +185,69 @@ class TestGetPlaysHistogramUseCase:
         assert plays_repo.get_play_histogram.await_count == 1
 
     @pytest.mark.parametrize(
-        ("since", "bucket", "played", "shown"),
+        ("since", "until", "bucket", "played", "shown"),
         [
             # Over the end of February, and the night when the clocks change.
             (
                 datetime(2026, 2, 1, tzinfo=UTC),
+                datetime(2026, 3, 4, tzinfo=UTC),
                 "day",
                 [("2026-02-27", 2), ("2026-03-02", 1)],
-                [("02-27", 2), ("02-28", 0), ("03-01", 0), ("03-02", 1)],
+                [("02-27", 2), ("02-28", 0), ("03-01", 0), ("03-02", 1), ("03-03", 0)],
             ),
             (
                 datetime(2025, 1, 1, tzinfo=UTC),
+                datetime(2026, 3, 24, tzinfo=UTC),
                 "week",
-                [("2026-02-23", 2), ("2026-03-16", 1)],
-                [("02-23", 2), ("03-02", 0), ("03-09", 0), ("03-16", 1)],
+                [("2026-02-23", 2), ("2026-03-09", 1)],
+                [("02-23", 2), ("03-02", 0), ("03-09", 1), ("03-16", 0), ("03-23", 0)],
             ),
             (
                 datetime(2020, 1, 1, tzinfo=UTC),
+                datetime(2026, 4, 1, tzinfo=UTC),
                 "month",
-                [("2025-11-01", 2), ("2026-02-01", 1)],
-                [("11-01", 2), ("12-01", 0), ("01-01", 0), ("02-01", 1)],
+                [("2025-11-01", 2), ("2026-01-01", 1)],
+                [("11-01", 2), ("12-01", 0), ("01-01", 1), ("02-01", 0), ("03-01", 0)],
             ),
         ],
     )
-    async def test_a_pause_shows_as_empty_periods(self, since, bucket, played, shown):
-        """Only between the first and the last play, and as local dates."""
+    async def test_a_pause_shows_as_empty_periods(
+        self, since, until, bucket, played, shown
+    ):
+        """From the first play to the end of the range, as local dates."""
         bins = [(datetime.fromisoformat(day), count) for day, count in played]
         uow = make_mock_uow(plays_repo=make_mock_plays_repo(get_play_histogram=bins))
 
         result = await GetPlaysHistogramUseCase().execute(
-            GetPlaysHistogramCommand(
-                user_id="u1", since=since, until=datetime(2026, 4, 1, tzinfo=UTC)
-            ),
+            GetPlaysHistogramCommand(user_id="u1", since=since, until=until),
             uow,
         )
 
         assert result.bucket == bucket
         assert [(f"{b.bucket_start:%m-%d}", b.count) for b in result.bins] == shown
+
+    async def test_the_chart_goes_on_to_today_in_the_users_timezone(self):
+        """A song that was dropped looks dropped, also with a range into the future."""
+        now = datetime.now(UTC)
+        first = _naive(datetime(2024, 1, 1, tzinfo=UTC))
+        uow = make_mock_uow(
+            plays_repo=make_mock_plays_repo(get_play_histogram=[(first, 7)])
+        )
+
+        for until in (None, now + timedelta(days=400)):
+            # Most of the year this zone has the next day already.
+            result = await GetPlaysHistogramUseCase().execute(
+                GetPlaysHistogramCommand(
+                    user_id="u1", until=until, tz="Pacific/Kiritimati"
+                ),
+                uow,
+            )
+
+            assert result.bins[0].count == 7
+            assert {b.count for b in result.bins[1:]} == {0}
+            today = now + timedelta(hours=14)
+            last = result.bins[-1].bucket_start
+            assert (last.year, last.month, last.day) == (today.year, today.month, 1)
 
 
 class TestNaiveDatetimesAreNormalized:

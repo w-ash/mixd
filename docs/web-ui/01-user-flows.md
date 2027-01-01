@@ -853,10 +853,11 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. A rule never lowers a rating that a song has.
-2. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
-3. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist.
-4. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got, and Undo leaves them as they are now. If a playlist is no longer in the account, its rule can't be made again, so the user confirms first.
+1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. A song you add becomes a Star, unless you rated it Nah or Skip since.
+2. **If a playlist has another rating rule**, the dialog names it, says how many songs still have its rating, and asks: change them too, or keep them. Nothing is chosen beforehand, and the rule can't be saved without a choice. Ratings by hand stay in both cases. If the new rating is lower, the dialog also says that no like is taken back.
+3. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
+4. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist, so a rating or tag that the user changes later stays.
+5. **Remove** takes the rule from all of its playlists, or from one, with Undo. The songs keep what they got. Undo brings the same rule back: it still knows which songs it handled, and a song added in between gets its rating at the next run.
 
 The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule" too.
 
@@ -864,14 +865,19 @@ The menu of a playlist in the import dialog has "Add a rule…" and "Remove rule
 | Action | Endpoint |
 |--------|----------|
 | List the rules | `GET /playlist-assignments` |
+| See which rating rules a new one replaces | `POST /playlist-assignments/preview` |
 | Make a rule for several playlists | `POST /playlist-assignments` |
 | Remove one | `DELETE /playlist-assignments/{id}` |
+| Undo | `POST /playlist-assignments/{id}/restore` |
 | Run now | `POST /sync/targets/{service}:playlist_rules/run` |
 
 **Edge cases**:
-- A playlist has one rating rule, so a new one takes the place of the old, and the dialog says so.
-- A song that leaves a playlist loses what the rule gave it. Its rating falls back to that of another rule, to the one that the user gave it by hand before, or to Yah if it is liked on a service. The section and the rule dialog say so. The section says to remove the rule before you empty a playlist.
-- A playlist that the account no longer shows stays in the list and says so. Its rule can only be removed.
+- A playlist has one rating rule, so a new one takes the place of the old.
+- A song that leaves a playlist keeps its rating and tags, also when the playlist is emptied.
+- A song that was taken out and added again counts as new where the service says when it was added, as Spotify does. Apple Music doesn't, so there it doesn't.
+- Without a date, a Nah or Skip by hand always stands.
+- A playlist that is deleted or empty gives no songs, and nobody can tell which. Its rule says so, with the day since when. It is no error of the run.
+- A playlist that the account no longer shows stays in the list and says so. Its rule can only be removed, and Undo works there too.
 
 ---
 

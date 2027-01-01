@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from attrs import define, field
 
@@ -59,21 +60,23 @@ def _next_period(start: datetime, bucket: HistogramBucket) -> datetime:
 
 
 def _with_empty_periods(
-    bins: Sequence[tuple[datetime, int]], bucket: HistogramBucket
+    bins: Sequence[tuple[datetime, int]], bucket: HistogramBucket, end: datetime
 ) -> list[HistogramBin]:
-    """Every period from the first with a play to the last, so that a pause shows.
+    """Every period from the first with a play until ``end``.
 
-    The starts are local dates without an offset, so a change of the clocks moves
-    none. The bucket keeps the number of bins low: about 90 days, 105 weeks, or the
-    months of the user's whole history.
+    So a pause shows, and a song that the user dropped looks dropped. ``end`` and the
+    starts are local dates without an offset, so a change of the clocks moves none.
+    The bucket keeps the number of bins low: about 90 days, 105 weeks, or the months
+    of the user's whole history.
     """
+    if not bins:
+        return []
+    counts = dict(bins)
+    start, last = min(counts), max(counts)
     filled: list[HistogramBin] = []
-    for start, count in bins:
-        while (
-            filled and (pause := _next_period(filled[-1].bucket_start, bucket)) < start
-        ):
-            filled.append(HistogramBin(pause, 0))
-        filled.append(HistogramBin(start, count))
+    while start <= last or start < end:
+        filled.append(HistogramBin(start, counts.get(start, 0)))
+        start = _next_period(start, bucket)
     return filled
 
 
@@ -84,7 +87,8 @@ class GetPlaysHistogramUseCase:
         command: GetPlaysHistogramCommand,
         uow: UnitOfWorkProtocol,
     ) -> GetPlaysHistogramResult:
-        until = command.until or datetime.now(UTC)
+        now = datetime.now(UTC)
+        until = min(command.until or now, now)
 
         async with uow:
             plays_repo = uow.get_plays_repository()
@@ -126,6 +130,10 @@ class GetPlaysHistogramUseCase:
                         )
 
         return GetPlaysHistogramResult(
-            bins=_with_empty_periods(bins, bucket),
+            bins=_with_empty_periods(
+                bins,
+                bucket,
+                until.astimezone(ZoneInfo(command.tz)).replace(tzinfo=None),
+            ),
             bucket=bucket,
         )

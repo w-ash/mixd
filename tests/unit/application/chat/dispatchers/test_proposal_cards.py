@@ -228,6 +228,12 @@ CARDS: list[tuple[str, dict[str, object], str, str]] = [
         "Delete rule",
     ),
     (
+        "manage_playlist_assignments",
+        {"operation": "restore", "assignment_id": A},
+        "Restore a rule of “Discover Weekly”",
+        "Restore rule",
+    ),
+    (
         "manage_connector_playlist",
         {"operation": "refresh", "connector": "spotify", "identifiers": ["a", "b"]},
         "Refresh 2 playlists from Spotify",
@@ -366,6 +372,7 @@ ABSENT_TARGETS: list[tuple[str, dict[str, object]]] = [
         },
     ),
     ("manage_playlist_assignments", {"operation": "delete", "assignment_id": GONE}),
+    ("manage_playlist_assignments", {"operation": "restore", "assignment_id": GONE}),
     ("manage_workflow", {"operation": "delete", "workflow_id": GONE}),
     (
         "manage_workflow",
@@ -543,7 +550,7 @@ async def test_a_pause_sends_nothing(store: InMemoryPendingActionStore) -> None:
     assert proposal["details"]["changes"] == ["It keeps its times, and does not run"]
 
 
-async def test_a_sync_of_the_rules_says_what_it_takes_back(
+async def test_a_sync_of_the_rules_says_that_it_only_gives(
     store: InMemoryPendingActionStore,
 ) -> None:
     proposal = await execute_tool(
@@ -553,7 +560,7 @@ async def test_a_sync_of_the_rules_says_what_it_takes_back(
     assert proposal["description"] == "Sync Spotify playlist rules"
     assert proposal["details"]["changes"] == [
         "Songs that are new in a playlist get its rating or tag",
-        "Songs that left lose what no other rule gives them",
+        "Songs that left keep theirs",
     ]
 
 

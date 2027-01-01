@@ -9,8 +9,10 @@ path never touches a database; the success paths run the real factory into a
 patched use-case ``execute`` to see the Command the dispatcher built.
 """
 
+from typing import ClassVar
 from uuid import UUID, uuid4
 
+from attrs import evolve
 import pytest
 
 from src.application.chat.dispatchers import _common, assignments_write
@@ -24,8 +26,16 @@ from src.application.use_cases.create_playlist_assignments import (
 from src.application.use_cases.delete_playlist_assignment import (
     DeletePlaylistAssignmentResult,
 )
+from src.application.use_cases.preview_playlist_assignments import (
+    PreviewPlaylistAssignmentsResult,
+    PreviewPlaylistAssignmentsUseCase,
+)
 from src.domain.entities.playlist_assignment import PlaylistRuleSummary
-from src.domain.exceptions import NotFoundError, ToolExecutionError
+from src.domain.exceptions import (
+    NotFoundError,
+    PlaylistHasRatingRuleError,
+    ToolExecutionError,
+)
 from tests.fixtures import InMemoryPendingActionStore
 
 _CTX = ToolContext(user_id="default")
@@ -68,6 +78,16 @@ def _capture(
     return seen
 
 
+async def _pending(details: dict[str, object]) -> PendingAction:
+    return await InMemoryPendingActionStore().create(
+        user_id="default",
+        tool_name="manage_playlist_assignments",
+        tool_input={},
+        description="Assignment op",
+        details=details,
+    )
+
+
 def _made_rule(cp_id: UUID) -> PlaylistRuleSummary:
     return PlaylistRuleSummary(
         id=uuid4(),
@@ -79,6 +99,7 @@ def _made_rule(cp_id: UUID) -> PlaylistRuleSummary:
         action_value="mood:chill",
         song_count=0,
         last_run_at=None,
+        unreadable_since=None,
         accessible=True,
     )
 
@@ -133,16 +154,6 @@ class TestManagePlaylistAssignmentsPropose:
 
 
 class TestExecManagePlaylistAssignments:
-    async def _action(self, details: dict[str, object]) -> PendingAction:
-        store = InMemoryPendingActionStore()
-        return await store.create(
-            user_id="default",
-            tool_name="manage_playlist_assignments",
-            tool_input={},
-            description="Assignment op",
-            details=details,
-        )
-
     async def test_create_commits_and_projects(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -152,7 +163,7 @@ class TestExecManagePlaylistAssignments:
             CreatePlaylistAssignmentsUseCase,
             CreatePlaylistAssignmentsResult("spotify", [_made_rule(cp_id)], created=1),
         )
-        action = await self._action({
+        action = await _pending({
             "operation": "create",
             "connector_playlist_ids": [str(cp_id)],
             "action_type": "add_tag",
@@ -183,7 +194,7 @@ class TestExecManagePlaylistAssignments:
             "execute_use_case",
             _fake_runner(DeletePlaylistAssignmentResult(deleted=True)),
         )
-        action = await self._action({
+        action = await _pending({
             "operation": "delete",
             "assignment_id": str(assignment_id),
         })
@@ -203,7 +214,7 @@ class TestExecManagePlaylistAssignments:
             raise ValueError("action_value for set_preference must be one of ...")
 
         monkeypatch.setattr(_common, "execute_use_case", _raise)
-        action = await self._action({
+        action = await _pending({
             "operation": "create",
             "connector_playlist_ids": [str(uuid4())],
             "action_type": "set_preference",
@@ -220,7 +231,7 @@ class TestExecManagePlaylistAssignments:
             raise NotFoundError("gone")
 
         monkeypatch.setattr(_common, "execute_use_case", _raise)
-        action = await self._action({
+        action = await _pending({
             "operation": "delete",
             "assignment_id": str(uuid4()),
         })
@@ -235,10 +246,96 @@ class TestExecManagePlaylistAssignments:
             raise AssertionError("not reached")
 
         monkeypatch.setattr(_common, "execute_use_case", _raise)
-        action = await self._action({
+        action = await _pending({
             "operation": "delete",
             "assignment_id": "not-a-uuid",
         })
 
         with pytest.raises(ToolExecutionError, match="must be a UUID string"):
             await assignments_write.exec_manage_playlist_assignments(action, "default")
+
+
+class TestReplacedRatings:
+    """A new rating rule on a playlist that has one. The user chooses, not the model."""
+
+    _INPUT: ClassVar[dict[str, object]] = {
+        "operation": "create",
+        "connector_playlist_ids": [str(UUID(int=1))],
+        "action_type": "set_preference",
+        "action_value": "yah",
+    }
+
+    @pytest.fixture(autouse=True)
+    def _a_star_rule(
+        self,
+        fresh_store: InMemoryPendingActionStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        star = evolve(
+            _made_rule(UUID(int=1)), action_type="set_preference", action_value="star"
+        )
+
+        async def _preview(self: object, command: object, uow: object) -> object:
+            return PreviewPlaylistAssignmentsResult([star], song_count=12)
+
+        monkeypatch.setattr(PreviewPlaylistAssignmentsUseCase, "execute", _preview)
+
+    async def test_without_the_choice_nothing_is_proposed(self) -> None:
+        with pytest.raises(ToolExecutionError) as refused:
+            _ = await assignments_write.handle_manage_playlist_assignments(
+                self._INPUT, _CTX
+            )
+
+        text = str(refused.value)
+        for part in ("Chill", "star", "12 songs", "Ask the user", "replaced_ratings"):
+            assert part in text
+
+    @pytest.mark.parametrize(
+        ("choice", "about_the_songs"),
+        [
+            (
+                "change",
+                [
+                    "12 songs that it rated before change to <user_data>yah</user_data>",
+                    "That is lower, and it takes no like back at a service",
+                ],
+            ),
+            ("keep", ["12 songs that it rated before keep their rating"]),
+        ],
+    )
+    async def test_the_card_says_what_is_replaced_and_what_was_chosen(
+        self, choice: str, about_the_songs: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        proposal = await assignments_write.handle_manage_playlist_assignments(
+            self._INPUT | {"replaced_ratings": choice}, _CTX
+        )
+
+        changes = proposal["details"]["changes"]
+        assert any(line.startswith("It replaces the rule of") for line in changes)
+        for line in about_the_songs:
+            assert line in changes
+
+        seen = _capture(
+            monkeypatch,
+            CreatePlaylistAssignmentsUseCase,
+            CreatePlaylistAssignmentsResult("spotify", [], created=1, changed_count=12),
+        )
+        action = await _pending(proposal["details"])
+        out = await assignments_write.exec_manage_playlist_assignments(
+            action, "default"
+        )
+        assert seen["command"].replaced_ratings == choice
+        assert out["changed_count"] == 12
+
+
+async def test_a_rule_whose_place_is_taken_is_actionable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _raise(factory: object, user_id: str | None = None) -> object:
+        raise PlaylistHasRatingRuleError("Chill", "yah")
+
+    monkeypatch.setattr(_common, "execute_use_case", _raise)
+    action = await _pending({"operation": "restore", "assignment_id": str(uuid4())})
+
+    with pytest.raises(ToolExecutionError, match="another rating rule now"):
+        _ = await assignments_write.exec_manage_playlist_assignments(action, "default")

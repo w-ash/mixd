@@ -5,19 +5,17 @@ The domain calls it a ``PlaylistAssignment``.
 """
 
 from datetime import datetime
-from typing import Literal, Self
+from typing import Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
+    ReplacedRatings,
     validate_action_value,
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
-
-# What happens to the songs that still have the rating of a replaced rule.
-type ReplacedRatings = Literal["change", "keep"]
 
 
 class CreateAssignmentsRequest(BaseModel):
@@ -59,6 +57,8 @@ class ReplacedRuleSchema(BaseModel):
 
 class AssignmentPreviewResponse(BaseModel):
     """The rules that a new rating rule replaces. Empty: there is nothing to ask."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     replaces: list[ReplacedRuleSchema]
     # Different songs that still have a rating from one of these rules.

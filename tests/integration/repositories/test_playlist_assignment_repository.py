@@ -1,8 +1,7 @@
 """Integration tests for PlaylistAssignmentRepository.
 
 Covers UNIQUE enforcement on (connector_playlist_id, action_type,
-action_value), CASCADE from DBConnectorPlaylist, member-snapshot
-replacement semantics, and the Epic 7 decoupling guarantee: an assignment
+action_value), CASCADE from DBConnectorPlaylist, and the Epic 7 decoupling guarantee: an assignment
 can exist for a ConnectorPlaylist that has NO canonical Playlist or
 PlaylistLink.
 """
@@ -134,46 +133,6 @@ class TestCreateAssignments:
         assert len(created) == 2
         assert len(listed) == 2
 
-    async def test_a_new_rating_takes_the_place_of_the_old_one(self, db_session):
-        """The tag of the same playlist stays, and so does another playlist's rating."""
-        first, other = (
-            await _setup_connector_playlist(db_session),
-            await _setup_connector_playlist(db_session),
-        )
-
-        def rule(cp_id: UUID, action_type, value: str) -> PlaylistAssignment:
-            return PlaylistAssignment(
-                user_id=TEST_USER_ID,
-                connector_playlist_id=cp_id,
-                action_type=action_type,
-                action_value=value,
-            )
-
-        uow = get_unit_of_work(db_session)
-        async with uow:
-            repo = uow.get_playlist_assignment_repository()
-            _ = await repo.create_assignments(
-                [
-                    rule(first, "set_preference", "yah"),
-                    rule(first, "add_tag", "gym"),
-                    rule(other, "set_preference", "yah"),
-                ],
-                user_id=TEST_USER_ID,
-            )
-            new = rule(first, "set_preference", "star")
-            created = await repo.create_assignments([new], user_id=TEST_USER_ID)
-            stored = await repo.list_for_user(user_id=TEST_USER_ID)
-            await uow.commit()
-
-        assert created == [new]
-        assert {
-            (r.connector_playlist_id, r.action_type, r.action_value) for r in stored
-        } == {
-            (first, "set_preference", "star"),
-            (first, "add_tag", "gym"),
-            (other, "set_preference", "yah"),
-        }
-
 
 class TestCascadeDelete:
     async def test_deleting_connector_playlist_cascades_to_assignments(
@@ -202,40 +161,3 @@ class TestCascadeDelete:
             repo = uow.get_playlist_assignment_repository()
             remaining = await repo.list_for_user(user_id=TEST_USER_ID)
         assert all(a.connector_playlist_id != cp_id for a in remaining)
-
-
-class TestDeleteAssignment:
-    async def test_delete_returns_true_and_removes(self, db_session):
-        cp_id = await _setup_connector_playlist(db_session)
-
-        assignment = PlaylistAssignment.create(
-            user_id=TEST_USER_ID,
-            connector_playlist_id=cp_id,
-            action_type="add_tag",
-            raw_action_value="mood:chill",
-        )
-        uow = get_unit_of_work(db_session)
-        async with uow:
-            repo = uow.get_playlist_assignment_repository()
-            await repo.create_assignments([assignment], user_id=TEST_USER_ID)
-            await uow.commit()
-
-        async with uow:
-            repo = uow.get_playlist_assignment_repository()
-            removed = await repo.delete_assignment(assignment.id, user_id=TEST_USER_ID)
-            await uow.commit()
-        assert removed is True
-
-        async with uow:
-            repo = uow.get_playlist_assignment_repository()
-            remaining = await repo.list_for_connector_playlist(
-                cp_id, user_id=TEST_USER_ID
-            )
-        assert all(a.id != assignment.id for a in remaining)
-
-    async def test_delete_missing_returns_false(self, db_session):
-        uow = get_unit_of_work(db_session)
-        async with uow:
-            repo = uow.get_playlist_assignment_repository()
-            removed = await repo.delete_assignment(uuid4(), user_id=TEST_USER_ID)
-        assert removed is False

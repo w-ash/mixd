@@ -20,6 +20,13 @@ from src.application.use_cases.list_playlist_assignments import (
     ListPlaylistAssignmentsCommand,
     ListPlaylistAssignmentsUseCase,
 )
+from src.application.use_cases.preview_playlist_assignments import (
+    run_preview_playlist_assignments,
+)
+from src.application.use_cases.restore_playlist_assignment import (
+    RestorePlaylistAssignmentCommand,
+    RestorePlaylistAssignmentUseCase,
+)
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.playlist_assignments import (
     AssignmentListResponse,
@@ -61,6 +68,7 @@ async def create_assignments(
             body.connector_playlist_ids,
             body.action_type,
             body.action_value,
+            replaced_ratings=body.replaced_ratings,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -68,6 +76,7 @@ async def create_assignments(
     return CreateAssignmentsResponse(
         assignments=[AssignmentSchema.model_validate(r) for r in result.assignments],
         operation=await launch_sync_of_saved(user_id, target),
+        changed_count=result.changed_count,
     )
 
 
@@ -77,9 +86,13 @@ async def preview_assignments(
     user_id: str = Depends(get_current_user_id),
 ) -> AssignmentPreviewResponse:
     """Tell which rating rules a new one would replace. Changes nothing."""
-    raise HTTPException(
-        status_code=501, detail=f"Not built: {user_id} {body.action_value}"
-    )
+    try:
+        result = await run_preview_playlist_assignments(
+            user_id, body.connector_playlist_ids, body.action_value
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return AssignmentPreviewResponse.model_validate(result)
 
 
 @router.post("/{assignment_id}/restore")
@@ -91,7 +104,12 @@ async def restore_assignment(
 
     409 if the playlist has another rating rule since.
     """
-    raise HTTPException(status_code=501, detail=f"Not built: {user_id} {assignment_id}")
+    command = RestorePlaylistAssignmentCommand(user_id, assignment_id)
+    result = await execute_use_case(
+        lambda uow: RestorePlaylistAssignmentUseCase().execute(command, uow),
+        user_id=user_id,
+    )
+    return AssignmentSchema.model_validate(result.assignment)
 
 
 @router.delete("/{assignment_id}", status_code=204)

@@ -174,10 +174,13 @@ async def _run_likes_export(
 
 
 async def _run_playlist_rules(
-    user_id: str, service: str, _options: SyncOptions, emitter: ProgressEmitter | None
+    user_id: str, service: str, options: SyncOptions, emitter: ProgressEmitter | None
 ) -> OperationResult:
     result = await run_apply_playlist_assignments(
-        user_id, service=service, progress_emitter=emitter
+        user_id,
+        service=service,
+        time_limit=options.time_limit,
+        progress_emitter=emitter,
     )
     return apply_to_operation_result(result)
 

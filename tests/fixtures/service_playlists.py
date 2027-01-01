@@ -381,13 +381,15 @@ SERVICE_PLAYLISTS: Final[Mapping[str, Callable[[RemotePlaylists], object]]] = {
 class FakePlaylistService:
     """A connector that reads, fills and edits the playlists of a ``RemotePlaylists``.
 
-    A song goes by its id everywhere. ``isrcs`` says which ISRC an id has.
+    A song goes by its id everywhere. ``isrcs`` says which ISRC an id has, and
+    ``dates`` when it was added. Without a date the service gives none.
     """
 
     def __init__(self, remote: RemotePlaylists, name: str = "newfm") -> None:
         self.remote = remote
         self.name = name
         self.isrcs: dict[str, str] = {}
+        self.dates: dict[str, str] = {}
         # What was asked of the service, in order.
         self.asked: list[str] = []
         # What the next write raises.
@@ -427,7 +429,9 @@ class FakePlaylistService:
         }
         if self.gives_payloads:
             extras["full_track_data"] = {"id": song_id}
-        return ConnectorPlaylistItem(song_id, position, extras=extras)
+        return ConnectorPlaylistItem(
+            song_id, position, added_at=self.dates.get(song_id), extras=extras
+        )
 
     async def get_playlist(
         self, playlist_id: str, *, on_page: object = None

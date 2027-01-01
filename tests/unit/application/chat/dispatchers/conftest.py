@@ -192,7 +192,9 @@ def library(monkeypatch: pytest.MonkeyPatch):
     async def names(connector: str, identifiers: Sequence[str], *, user_id: str):
         return dict.fromkeys(identifiers, "Discover Weekly")
 
-    async def assignments(ids: Sequence[UUID], *, user_id: str):
+    async def assignments(
+        ids: Sequence[UUID], *, user_id: str, with_removed: bool = False
+    ):
         return [
             PlaylistAssignment(
                 id=id_,

@@ -33,14 +33,19 @@ async def in_users_country(
 ) -> dict[str, str | None]:
     """Complete the addresses whose service has a catalog for each country.
 
-    An id of one country can lead nowhere in another. Where the country is not known,
-    the address leaves it out, and the service decides.
+    An id of one country can lead nowhere in another, so there is no address where the
+    country is not known.
     """
     if not any(url and _COUNTRY in url for url in urls.values()):
         return dict(urls)
     connection = await uow.get_connection_provider().connection(service, user_id)
-    country = f"/{connection.country}" if connection.country else ""
-    return {key: url and url.replace(_COUNTRY, country, 1) for key, url in urls.items()}
+    country = connection.country
+    return {
+        key: (url.replace(_COUNTRY, f"/{country}", 1) if country else None)
+        if url and _COUNTRY in url
+        else url
+        for key, url in urls.items()
+    }
 
 
 async def find_playlists(

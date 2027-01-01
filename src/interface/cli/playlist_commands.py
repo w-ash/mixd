@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from rich.panel import Panel
-from rich.prompt import Confirm
+from rich.prompt import Confirm, Prompt
 from rich.table import Table
 import typer
 
@@ -15,6 +15,10 @@ from src.application.use_cases.list_connector_playlists import (
 )
 from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.playlist import Playlist
+from src.domain.entities.playlist_assignment import (
+    ReplacedRatings,
+    as_replaced_ratings,
+)
 from src.domain.entities.playlist_link import SyncDirection
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import NotFoundError
@@ -1173,16 +1177,25 @@ def assign_playlist(
             "--connector", "-c", help="The service. Needed if you connected several."
         ),
     ] = None,
+    replaced_ratings: Annotated[
+        str | None,
+        typer.Option(
+            "--replaced-ratings",
+            help="For the songs that a replaced rating rule rated: change or keep. "
+            "Without it, the command asks.",
+        ),
+    ] = None,
 ) -> None:
     """Give a playlist on a service a rule: its songs get a tag or a rating.
 
     ``mixd sync run <service>:playlist_rules`` applies it, to the songs that are
-    there and to those that you add later. A new rating takes the place of the
-    playlist's old one.
+    there and to those that you add later. A new rating rule replaces the playlist's
+    old one, and you choose what happens to the songs that the old one rated.
 
     Examples:
         mixd playlist assign "Chill Vibes" --action add_tag --value "mood:chill"
         mixd playlist assign "Starred" --action set_preference --value star
+        mixd playlist assign "Starred" -a set_preference -v yah --replaced-ratings keep
     """
     from src.interface.cli.cli_helpers import (
         validate_assignment_action,
@@ -1191,8 +1204,14 @@ def assign_playlist(
 
     action_type = validate_assignment_action(action)
     canonical_value = validate_assignment_action_value(value, action_type=action_type)
+    try:
+        choice = as_replaced_ratings(replaced_ratings) if replaced_ratings else None
+    except ValueError as e:
+        raise typer.BadParameter("--replaced-ratings must be change or keep") from e
 
     cp_id = _resolve_connector_playlist_id(playlist_ref, connector)
+    if action_type == "set_preference":
+        choice = _choose_for_replaced(cp_id, canonical_value, choice)
 
     from src.application.use_cases.create_playlist_assignments import (
         run_create_playlist_assignments,
@@ -1205,6 +1224,7 @@ def assign_playlist(
                 connector_playlist_ids=[cp_id],
                 action_type=action_type,
                 raw_action_value=canonical_value,
+                replaced_ratings=choice,
             )
         )
     except Exception as e:
@@ -1216,10 +1236,43 @@ def assign_playlist(
             f"{action_type}={canonical_value}. Run "
             f"`mixd sync run {result.service}:playlist_rules` to apply it."
         )
+        if result.changed_count:
+            console.print(f"Songs changed to {canonical_value}: {result.changed_count}")
     else:
         console.print(
             f"[dim]The rule {action_type}={canonical_value} is there already[/dim]"
         )
+
+
+def _choose_for_replaced(
+    connector_playlist_id: UUID, rating: str, choice: ReplacedRatings | None
+) -> ReplacedRatings | None:
+    """Say which rating rule the new one replaces, and ask what happens to its songs."""
+    from src.application.use_cases.preview_playlist_assignments import (
+        run_preview_playlist_assignments,
+    )
+
+    try:
+        replaced = run_async(
+            run_preview_playlist_assignments(
+                get_cli_user_id(), [connector_playlist_id], rating
+            )
+        )
+    except Exception as e:
+        handle_cli_error(e, "Failed to look up the playlist's rules")
+    for rule in replaced.replaces:
+        console.print(
+            f"This replaces the rule {rule.action_type}={rule.action_value} of "
+            f"{rule.playlist_name}. Songs that still have its rating: "
+            f"{replaced.song_count}"
+        )
+    if not replaced.replaces or choice is not None:
+        return choice
+    console.print(
+        f"Change them to {rating} too, also if that is lower, or keep them? Ratings by "
+        "hand stay in both cases, and no like is taken back at a service."
+    )
+    return as_replaced_ratings(Prompt.ask("change or keep", choices=["change", "keep"]))
 
 
 @app.command(name="unassign")

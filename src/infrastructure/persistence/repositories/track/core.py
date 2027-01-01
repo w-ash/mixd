@@ -375,19 +375,27 @@ moved_tag_events AS (
     RETURNING id
 ),
 -- A playlist rule handles a song once. Without its row the winner would look new
--- to the rule, and get back a rating or tag that the user has changed since.
-rule_member_conflicts AS (
-    SELECT loser.id AS loser_id
+-- to the rule, and get back a rating or tag that the user has changed since. Where
+-- the rule handled both, the later date counts. A row without a date stands for all
+-- that was added before the rule handled it.
+joined_rule_members AS (
+    UPDATE playlist_assignment_members winner
+    SET added_at = GREATEST(
+            COALESCE(winner.added_at, winner.synced_at),
+            COALESCE(loser.added_at, loser.synced_at)
+        ),
+        synced_at = GREATEST(winner.synced_at, loser.synced_at),
+        updated_at = :now
     FROM playlist_assignment_members loser
-    JOIN playlist_assignment_members winner
-      ON loser.assignment_id = winner.assignment_id
-    WHERE loser.track_id = :from_id AND winner.track_id = :to_id
+    WHERE loser.assignment_id = winner.assignment_id
+      AND loser.track_id = :from_id AND winner.track_id = :to_id
+    RETURNING loser.id AS loser_id
 ),
 moved_rule_members AS (
     UPDATE playlist_assignment_members
     SET track_id = :to_id, updated_at = :now
     WHERE track_id = :from_id
-      AND id NOT IN (SELECT loser_id FROM rule_member_conflicts)
+      AND id NOT IN (SELECT loser_id FROM joined_rule_members)
     RETURNING id
 )
 SELECT

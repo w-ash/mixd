@@ -17,8 +17,10 @@ from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
     PlaylistRuleSummary,
+    RestoredRule,
 )
 from src.domain.entities.playlist_link import SyncDirection, SyncStatus
+from src.domain.entities.preference import PreferenceState
 
 type PlaylistSortBy = Literal[
     "name_asc",
@@ -209,20 +211,26 @@ class PlaylistSyncBaseRepositoryProtocol(Protocol):
 
 
 class PlaylistAssignmentRepositoryProtocol(Protocol):
-    """The user's playlist rules, and the songs that each one has handled."""
+    """The user's playlist rules, and the songs that each one has handled.
+
+    A removed rule is in no answer, unless a method says so.
+    """
 
     def list_for_user(
         self, *, user_id: str, for_update: bool = False
     ) -> Awaitable[list[PlaylistAssignment]]:
         """All rules of a user, on every service.
 
-        ``for_update`` lets one run at a time compare and store the handled songs.
-        A rule can't be removed meanwhile. Both wait until the transaction ends.
+        ``for_update`` keeps each of them as it is until the transaction ends.
         """
         ...
 
     def list_for_ids(
-        self, assignment_ids: Sequence[UUID], *, user_id: str
+        self,
+        assignment_ids: Sequence[UUID],
+        *,
+        user_id: str,
+        with_removed: bool = False,
     ) -> Awaitable[list[PlaylistAssignment]]:
         """Fetch the given subset of rules in one round-trip."""
         ...
@@ -232,9 +240,13 @@ class PlaylistAssignmentRepositoryProtocol(Protocol):
         ...
 
     def list_for_connector_playlist(
-        self, connector_playlist_id: UUID, *, user_id: str
+        self, connector_playlist_id: UUID, *, user_id: str, for_update: bool = False
     ) -> Awaitable[list[PlaylistAssignment]]:
-        """All rules on one connector playlist."""
+        """All rules on one connector playlist.
+
+        ``for_update`` lets one run at a time compare and store the handled songs.
+        A rule can't be removed meanwhile. Both wait until the transaction ends.
+        """
         ...
 
     def create_assignments(
@@ -242,31 +254,65 @@ class PlaylistAssignmentRepositoryProtocol(Protocol):
     ) -> Awaitable[list[PlaylistAssignment]]:
         """Store the rules. Gives those that are new.
 
-        A playlist has one rating rule at most: a new one takes the place of the
-        old, which goes with its members. A rule that is there already stays.
+        A rule that is there already stays, and so does another rating rule of the
+        playlist: it has one at most.
         """
         ...
 
-    def delete_assignment(
+    def change_rating(
+        self, assignment_ids: Sequence[UUID], rating: PreferenceState, *, user_id: str
+    ) -> Awaitable[None]:
+        """Let these rules give another rating. They keep the songs they handled."""
+        ...
+
+    def list_songs_rated_by(
+        self, assignment_ids: Sequence[UUID], *, user_id: str
+    ) -> Awaitable[list[UUID]]:
+        """The songs that have their rating from these rules and from no other.
+
+        A song that the user rated since isn't one, and neither is one that another
+        rule has handled and gives the same rating.
+        """
+        ...
+
+    def remove_assignment(
         self, assignment_id: UUID, *, user_id: str
     ) -> Awaitable[bool]:
-        """Delete one rule. Returns True if a row was removed."""
+        """Remove one rule. False if there is none."""
+        ...
+
+    def restore_assignment(
+        self, assignment_id: UUID, *, user_id: str
+    ) -> Awaitable[RestoredRule | None]:
+        """Bring a removed rule back, with the songs that it handled.
+
+        Its place can be taken, by the same rule made again or by another rating rule
+        of the playlist. Then that one stays. None: the user has no such rule.
+        """
         ...
 
     def get_members_for_assignments(
         self, assignment_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[dict[UUID, list[PlaylistAssignmentMember]]]:
-        """The songs that each rule has handled and last found in its playlist."""
+        """The songs that each rule has handled."""
         ...
 
     def record_run(
         self,
         assignment_ids: Sequence[UUID],
+        handled: Sequence[PlaylistAssignmentMember],
         *,
-        joined: Sequence[PlaylistAssignmentMember],
-        left: Sequence[PlaylistAssignmentMember],
         at: datetime,
         user_id: str,
     ) -> Awaitable[None]:
-        """Store that these rules ran, and which songs came and went."""
+        """Store that these rules read their playlist, and the songs they handled."""
+        ...
+
+    def mark_unreadable(
+        self, connector_playlist_id: UUID, *, at: datetime, user_id: str
+    ) -> Awaitable[None]:
+        """Note on the playlist's rules that the service gives no songs for it.
+
+        The first such date stays until a run can read the playlist.
+        """
         ...

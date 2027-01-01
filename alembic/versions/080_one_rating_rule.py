@@ -1,6 +1,8 @@
 """Let a playlist have one rating rule, and keep what a run needs to know of each.
 
-That is when it last ran, and if it leaves the songs that its first run finds.
+That is when it last ran, since when its playlist can't be read, and for each song that
+it handled when that was added to the playlist. A removed rule stays, so that it can
+come back with its songs. So only the rules that aren't removed have to differ.
 
 A playlist could have two rules with different ratings. The stronger rating won on
 each run, so that rule stays.
@@ -22,7 +24,9 @@ down_revision: str | None = "079_one_rating"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_INDEX = "uq_playlist_assignments_one_rating"
+_ONE_RATING = "uq_playlist_assignments_one_rating"
+_ONE_OF_EACH = "uq_playlist_assignments_action"
+_ACTION = ["connector_playlist_id", "user_id", "action_type", "action_value"]
 
 _KEEP_THE_STRONGEST = """
     DELETE FROM playlist_assignments
@@ -62,25 +66,40 @@ def upgrade() -> None:
         sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.execute(sa.text(_FILL_LAST_RUN))
+    for name in ("unreadable_since", "removed_at"):
+        op.add_column(
+            "playlist_assignments",
+            sa.Column(name, sa.DateTime(timezone=True), nullable=True),
+        )
     op.add_column(
+        "playlist_assignment_members",
+        sa.Column("added_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.drop_constraint(_ONE_OF_EACH, "playlist_assignments", type_="unique")
+    op.create_index(
+        _ONE_OF_EACH,
         "playlist_assignments",
-        sa.Column(
-            "only_songs_added_later",
-            sa.Boolean(),
-            server_default=sa.false(),
-            nullable=False,
-        ),
+        _ACTION,
+        unique=True,
+        postgresql_where=sa.text("removed_at IS NULL"),
     )
     op.create_index(
-        _INDEX,
+        _ONE_RATING,
         "playlist_assignments",
         ["connector_playlist_id", "user_id"],
         unique=True,
-        postgresql_where=sa.text("action_type = 'set_preference'"),
+        postgresql_where=sa.text(
+            "action_type = 'set_preference' AND removed_at IS NULL"
+        ),
     )
 
 
 def downgrade() -> None:
-    op.drop_index(_INDEX, table_name="playlist_assignments")
-    op.drop_column("playlist_assignments", "only_songs_added_later")
-    op.drop_column("playlist_assignments", "last_run_at")
+    op.execute(sa.text("SET LOCAL row_security = off"))
+    op.execute(sa.text("DELETE FROM playlist_assignments WHERE removed_at IS NOT NULL"))
+    op.drop_index(_ONE_RATING, table_name="playlist_assignments")
+    op.drop_index(_ONE_OF_EACH, table_name="playlist_assignments")
+    op.create_unique_constraint(_ONE_OF_EACH, "playlist_assignments", _ACTION)
+    op.drop_column("playlist_assignment_members", "added_at")
+    for name in ("removed_at", "unreadable_since", "last_run_at"):
+        op.drop_column("playlist_assignments", name)

@@ -15,7 +15,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
-from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.entities.tag import TagEvent, TrackTag, normalize_tag, parse_tag
 from src.infrastructure.persistence.database.models import (
     DBTrackTag,
@@ -116,20 +115,16 @@ class TrackTagRepository(BaseRepository[DBTrackTag, TrackTag]):
         pairs: Sequence[tuple[UUID, str]],
         *,
         user_id: str,
-        source: MetadataSource | None = None,
     ) -> list[tuple[UUID, str]]:
         """Returns only the pairs actually removed (missing rows skipped silently)."""
         if not pairs:
             return []
-        where_clauses = [
-            self.model_class.user_id == user_id,
-            in_batch([self.model_class.track_id, self.model_class.tag], pairs),
-        ]
-        if source is not None:
-            where_clauses.append(self.model_class.source == source)
         stmt = (
             delete(self.model_class)
-            .where(*where_clauses)
+            .where(
+                self.model_class.user_id == user_id,
+                in_batch([self.model_class.track_id, self.model_class.tag], pairs),
+            )
             .returning(self.model_class.track_id, self.model_class.tag)
         )
         result = await self.session.execute(stmt)

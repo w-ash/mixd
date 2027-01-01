@@ -10,7 +10,7 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, literal, select
-from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -19,7 +19,6 @@ from src.domain.entities.preference import (
     PreferenceState,
     TrackPreference,
 )
-from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.repositories.preference import RatedSortBy, RatedTracks
 from src.infrastructure.persistence.database.models import (
     DBTrack,
@@ -70,7 +69,12 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
             self.model_class.user_id == user_id,
         )
         if for_update:
-            stmt = stmt.order_by(self.model_class.track_id).with_for_update()
+            stmt = (
+                stmt
+                .order_by(self.model_class.track_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         prefs = await self.mapper.map_collection(await self._execute_query(stmt))
         return {p.track_id: p for p in prefs}
 
@@ -114,24 +118,17 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
 
     @db_operation("remove_preferences")
     async def remove_preferences(
-        self,
-        track_ids: Sequence[UUID],
-        *,
-        user_id: str,
-        source: MetadataSource | None = None,
+        self, track_ids: Sequence[UUID], *, user_id: str
     ) -> int:
         """Remove preferences for a set of tracks. Returns the count removed."""
         if not track_ids:
             return 0
-        where_clauses = [
-            self.model_class.track_id.in_(track_ids),
-            self.model_class.user_id == user_id,
-        ]
-        if source is not None:
-            where_clauses.append(self.model_class.source == source)
         stmt = (
             delete(self.model_class)
-            .where(*where_clauses)
+            .where(
+                self.model_class.track_id.in_(track_ids),
+                self.model_class.user_id == user_id,
+            )
             .returning(self.model_class.id)
         )
         result = await self.session.execute(stmt)
@@ -159,28 +156,6 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         self.session.add_all(db_events)
         await self.session.flush()
         return [await self._event_mapper.to_domain(m) for m in db_events]
-
-    @db_operation("get_last_by_hand")
-    async def get_last_by_hand(
-        self, track_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, PreferenceEvent]:
-        """The last change by hand of each track. A cleared rating is one too."""
-        if not track_ids:
-            return {}
-        event = DBTrackPreferenceEvent
-        rows = await self.session.scalars(
-            select(event)
-            .ext(distinct_on(event.track_id))
-            .where(
-                event.user_id == user_id,
-                event.track_id.in_(track_ids),
-                event.source == "manual",
-            )
-            .order_by(event.track_id, event.created_at.desc(), event.id.desc())
-        )
-        return {
-            row.track_id: await self._event_mapper.to_domain(row) for row in rows.all()
-        }
 
     @db_operation("list_by_state")
     async def list_by_state(

@@ -11,7 +11,6 @@ from src.domain.entities.preference import (
     PreferenceState,
     TrackPreference,
 )
-from src.domain.entities.sourced_metadata import MetadataSource
 
 type RatedSortBy = Literal["rated_at_desc", "rated_at_asc", "title_asc", "random"]
 RATED_SORTS: Final[tuple[RatedSortBy, ...]] = (
@@ -56,30 +55,15 @@ class PreferenceRepositoryProtocol(Protocol):
         ...
 
     def remove_preferences(
-        self,
-        track_ids: Sequence[UUID],
-        *,
-        user_id: str,
-        source: MetadataSource | None = None,
+        self, track_ids: Sequence[UUID], *, user_id: str
     ) -> Awaitable[int]:
-        """Remove preferences for a set of tracks. Returns the count removed.
-
-        When ``source`` is provided, only preferences matching that source
-        are removed — used by the playlist-metadata-mapping flow to clear
-        only its own contributions without touching manual preferences.
-        """
+        """Remove preferences for a set of tracks. Returns the count removed."""
         ...
 
     def add_events(
         self, events: Sequence[PreferenceEvent], *, user_id: str
     ) -> Awaitable[list[PreferenceEvent]]:
         """Append preference change events. Events are never updated."""
-        ...
-
-    def get_last_by_hand(
-        self, track_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[dict[UUID, PreferenceEvent]]:
-        """The last change by hand of each track. A cleared rating is one too."""
         ...
 
     def list_by_state(

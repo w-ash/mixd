@@ -153,20 +153,21 @@ class TestWhatTheServiceSays:
 
         result = await _apply()
 
-        assert (result.assignments_processed, result.tags_cleared) == (2, 0)
+        assert (result.assignments_processed, result.tags_applied) == (2, 0)
         assert list(result.skipped) == []
         assert await _tags() == {"from:mix", "from:linked"}
         assert spotify.get_playlist.await_count == 2
 
-    async def test_a_playlist_that_the_service_refuses_is_skipped(
+    async def test_a_playlist_that_the_service_refuses_is_no_error(
         self, spotify: AsyncMock
     ) -> None:
+        """Or it would turn every later run into one."""
         _serve(spotify, _MIX)
 
         result = await _apply()
 
         assert result.assignments_processed == 1
-        assert [f.connector_playlist_identifier for f in result.skipped] == ["linked"]
+        assert list(result.skipped) == []
         assert await _tags() == {"from:mix", "from:linked"}
         assert await _alice_can_see() == {"mix"}
 
@@ -206,9 +207,8 @@ class TestAnotherUserFetchedIt:
     ) -> None:
         _serve(spotify, _MIX)
 
-        result = await _apply()
+        _ = await _apply()
 
-        assert [f.connector_playlist_identifier for f in result.skipped] == ["linked"]
         assert await _tags() == {"from:mix", "from:linked"}
         assert await _alice_can_see() == {"mix"}
         async with get_system_session() as session:
