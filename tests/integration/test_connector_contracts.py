@@ -492,11 +492,12 @@ class TestLikes:
         assert remote.liked == {}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
-    async def test_an_id_that_fails_keeps_only_itself(self, name: str):
+    @pytest.mark.parametrize("refused", ["Airbag", "Creep"])
+    async def test_an_id_that_fails_keeps_only_itself(self, name: str, refused: str):
         """Its like stays marked, so that the next export takes the rest."""
         ids = ("Airbag", "Creep")
         remote = RemoteLikes(
-            dict.fromkeys(ids, _LONG_AGO), refuses=frozenset({"Creep"})
+            dict.fromkeys(ids, _LONG_AGO), refuses=frozenset({refused})
         )
         [song] = _songs(name, "Airbag")
         known = tuple(f"radiohead::{i}" for i in ids) if name == "lastfm" else ids
@@ -506,7 +507,7 @@ class TestLikes:
         ])
 
         assert result.outcome == _refused_by(name)
-        assert remote.liked.keys() == {"Creep"}
+        assert remote.liked.keys() == {refused}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
     async def test_a_removal_without_an_answer_has_failed(self, name: str):

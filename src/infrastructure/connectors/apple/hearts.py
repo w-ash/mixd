@@ -190,13 +190,15 @@ async def remove_hearts(
             return LikeResult("unsendable")
         if any(apple_id not in ratings for apple_id in like.service_ids):
             return LikeResult("failed", _NO_RATING_TOLD, shares_request=True)
-        try:
-            for apple_id in like.service_ids:
-                if ratings[apple_id] == _LIKED:
-                    await client.unlike_song(apple_id)
-        except (httpx2.HTTPError, ServiceUnavailableError) as error:
-            return _failed(error)
-        return LikeResult("done")
+        failures: list[LikeResult] = []
+        for apple_id in like.service_ids:
+            if ratings[apple_id] != _LIKED:
+                continue
+            try:
+                await client.unlike_song(apple_id)
+            except (httpx2.HTTPError, ServiceUnavailableError) as error:
+                failures.append(_failed(error))
+        return failures[0] if failures else LikeResult("done")
 
     return await bounded_fan_out(
         likes,
