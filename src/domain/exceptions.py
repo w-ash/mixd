@@ -44,6 +44,13 @@ class PlaylistTracksUnavailableError(DomainError):
         )
 
 
+class PlaylistHasRatingRuleError(DomainError):
+    """Raised when a rating rule can't come back, because another one took its place."""
+
+    def __init__(self, playlist_name: str, rating: str) -> None:
+        super().__init__(f"'{playlist_name}' has another rating rule now: {rating}")
+
+
 class ServiceUnavailableError(DomainError):
     """Raised when another service gave no usable answer. A later retry can work.
 

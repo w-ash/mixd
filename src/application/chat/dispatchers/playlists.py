@@ -163,6 +163,7 @@ async def _list_rules(ctx: ToolContext) -> JsonValue:
                 "action_value": user_text(rule.action_value),
                 "song_count": rule.song_count,
                 "last_run_at": iso(rule.last_run_at),
+                "unreadable_since": iso(rule.unreadable_since),
                 "accessible": rule.accessible,
             }
             for rule in result.assignments
@@ -273,7 +274,9 @@ SPECS: list[dict[str, object]] = [
             "the songs of a service's playlist a rating or a tag. "
             "accessible=false marks a playlist that has not been seen in "
             "the user's account, so its name is only an id. The user may still "
-            "have access: the next sync of the playlist rules checks again."
+            "have access: the next sync of the playlist rules checks again. "
+            "unreadable_since says since when the service gives no songs for the "
+            "playlist: it is deleted or empty."
         ),
         "input_schema": QUERY_PLAYLISTS_INPUT_SCHEMA,
         "dispatch": handle_query_playlists,

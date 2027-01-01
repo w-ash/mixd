@@ -43,6 +43,7 @@ from src.domain.exceptions import (
     NotFoundError,
     OptimisticLockError,
     PlaylistBusyError,
+    PlaylistHasRatingRuleError,
     PlaylistNotEditableError,
     PlaylistTracksUnavailableError,
     ScheduleAlreadyExistsError,
@@ -357,6 +358,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     )
     app.add_exception_handler(
         PlaylistBusyError, _simple_handler(PlaylistBusyError, 409, "PLAYLIST_BUSY")
+    )
+    app.add_exception_handler(
+        PlaylistHasRatingRuleError,
+        _simple_handler(PlaylistHasRatingRuleError, 409, "PLAYLIST_HAS_RATING_RULE"),
     )
     app.add_exception_handler(AddressChangeRefusedError, address_change_refused_handler)
     app.add_exception_handler(ScheduleAlreadyExistsError, schedule_exists_handler)

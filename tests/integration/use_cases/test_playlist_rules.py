@@ -1,12 +1,13 @@
 """Playlist rules, from the sync down to the ratings and tags that they give.
 
 "newfm" has the playlists p1, p2 and p3. Each test says which songs they hold. The
-service gives no dates, as Apple Music.
+service gives no dates, as Apple Music, unless a test sets ``dates``.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from attrs import evolve
@@ -14,21 +15,51 @@ import pytest
 
 from src.application.runner import execute_use_case
 from src.application.use_cases.apply_playlist_assignments import (
+    ApplyPlaylistAssignmentsCommand,
+    ApplyPlaylistAssignmentsUseCase,
     run_apply_playlist_assignments,
 )
+from src.application.use_cases.create_playlist_assignments import (
+    CreatePlaylistAssignmentsCommand,
+    CreatePlaylistAssignmentsResult,
+    CreatePlaylistAssignmentsUseCase,
+)
 from src.application.use_cases.export_likes import count_exports
+from src.application.use_cases.preview_playlist_assignments import (
+    PreviewPlaylistAssignmentsCommand,
+    PreviewPlaylistAssignmentsResult,
+    PreviewPlaylistAssignmentsUseCase,
+)
+from src.application.use_cases.restore_playlist_assignment import (
+    RestorePlaylistAssignmentCommand,
+    RestorePlaylistAssignmentUseCase,
+)
 from src.application.use_cases.set_track_preferences import (
     PreferenceChange,
     SetTrackPreferencesCommand,
     SetTrackPreferencesUseCase,
 )
 from src.domain.entities.playlist import ConnectorPlaylistItem
-from src.domain.entities.playlist_assignment import AssignmentActionType
+from src.domain.entities.playlist_assignment import (
+    AssignmentActionType,
+    PlaylistRuleSummary,
+    ReplacedRatings,
+)
 from src.domain.entities.preference import PreferenceState, TrackPreference
-from src.domain.exceptions import ServiceUnavailableError
+from src.domain.exceptions import (
+    PlaylistAccessRefusedError,
+    ServiceUnavailableError,
+)
 from src.domain.repositories.uow import UnitOfWorkProtocol
 from src.infrastructure.connectors import discovery
+from src.infrastructure.connectors._shared.token_storage import (
+    StoredToken,
+    get_token_storage,
+)
 from src.infrastructure.connectors.discovery import discover_connectors
+from src.infrastructure.persistence.repositories.track.preferences import (
+    TrackPreferenceRepository,
+)
 from tests.fixtures.db_seeds import commit_playlist_rule
 from tests.fixtures.service_playlists import (
     FakePlaylistService,
@@ -40,13 +71,19 @@ from tests.fixtures.tenants import TEST_USER_ID
 pytestmark = pytest.mark.usefixtures("empty_database")
 
 
-@pytest.fixture
-def new_fm(monkeypatch: pytest.MonkeyPatch) -> FakePlaylistService:
+def _register[S: FakePlaylistService](monkeypatch: pytest.MonkeyPatch, service: S) -> S:
     """Adds the service "newfm" to the registry."""
-    service = FakePlaylistService(RemotePlaylists({"p1": [], "p2": [], "p3": []}))
     registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
     monkeypatch.setattr(discovery, "_connectors_cache", registry)
     return service
+
+
+@pytest.fixture
+def new_fm(monkeypatch: pytest.MonkeyPatch) -> FakePlaylistService:
+    return _register(
+        monkeypatch,
+        FakePlaylistService(RemotePlaylists({"p1": [], "p2": [], "p3": []})),
+    )
 
 
 async def _in_uow[T](work: Callable[[UnitOfWorkProtocol], Awaitable[T]]) -> T:
@@ -59,14 +96,9 @@ async def _in_uow[T](work: Callable[[UnitOfWorkProtocol], Awaitable[T]]) -> T:
     return await execute_use_case(run, user_id=TEST_USER_ID)
 
 
-async def _rule(
-    service: FakePlaylistService,
-    playlist: str,
-    action_type: AssignmentActionType,
-    value: str,
-    *,
-    only_later: bool = False,
-) -> UUID:
+async def _cached(service: FakePlaylistService, playlist: str) -> UUID:
+    """The playlist as the user's account has shown it."""
+
     async def cache(uow: UnitOfWorkProtocol) -> UUID:
         [listed] = [
             p
@@ -78,12 +110,17 @@ async def _rule(
         )
         return stored.id
 
+    return await _in_uow(cache)
+
+
+async def _rule(
+    service: FakePlaylistService,
+    playlist: str,
+    action_type: AssignmentActionType,
+    value: str,
+) -> UUID:
     return await commit_playlist_rule(
-        TEST_USER_ID,
-        await _in_uow(cache),
-        action_type,
-        value,
-        only_later=only_later,
+        TEST_USER_ID, await _cached(service, playlist), action_type, value
     )
 
 
@@ -165,19 +202,7 @@ async def _untag_by_hand(identifier: str, tag: str) -> None:
 
 STAR = ("star", "playlist_assignment")
 YAH = ("yah", "playlist_assignment")
-
-
-async def test_a_song_that_moves_between_two_star_playlists_stays_a_star(new_fm):
-    _ = await _rule(new_fm, "p1", "set_preference", "star")
-    _ = await _rule(new_fm, "p2", "set_preference", "star")
-    new_fm.remote.songs["p1"] = ["A"]
-    _ = await _run()
-    assert await _rating("A") == STAR
-
-    new_fm.remote.songs |= {"p1": [], "p2": ["A"]}
-    _ = await _run()
-
-    assert await _rating("A") == STAR
+HMM = ("hmm", "manual")
 
 
 async def test_a_song_added_later_is_rated_at_the_next_run(new_fm):
@@ -244,20 +269,6 @@ async def test_adding_a_song_raises_a_rating_by_hand(new_fm):
     assert await _rating("C") == ("nah", "manual")
 
 
-async def test_a_song_turned_down_before_it_was_added_gets_the_rating(new_fm):
-    """No date, but it was not there at the last run."""
-    _ = await _rule(new_fm, "p1", "set_preference", "star")
-    _ = await _rule(new_fm, "p2", "add_tag", "known")
-    new_fm.remote.songs |= {"p1": ["A"], "p2": ["B"]}
-    _ = await _run()
-    await _rate_by_hand("B", "nah", datetime.now(UTC) - timedelta(days=9))
-
-    new_fm.remote.songs["p1"] = ["A", "B"]
-    _ = await _run()
-
-    assert await _rating("B") == STAR
-
-
 async def test_a_new_rule_leaves_a_song_that_was_turned_down(new_fm):
     """Without a date nobody knows if the user turned it down before or after."""
     _ = await _rule(new_fm, "p2", "add_tag", "known")
@@ -271,88 +282,6 @@ async def test_a_new_rule_leaves_a_song_that_was_turned_down(new_fm):
 
     assert await _rating("A") == ("nah", "manual")
     assert await _rating("B") == STAR
-
-
-async def test_a_song_that_left_gets_what_still_speaks_for_it(new_fm):
-    """Another rule, else a like, else nothing. A rating by hand stays."""
-    _ = await _rule(new_fm, "p1", "set_preference", "star")
-    _ = await _rule(new_fm, "p2", "set_preference", "yah")
-    _ = await _rule(new_fm, "p3", "set_preference", "hmm")
-    liked_at = datetime(2020, 5, 1, tzinfo=UTC)
-    new_fm.remote.songs |= {
-        "p1": ["held", "liked", "bare", "mine", "stays"],
-        "p2": ["held"],
-        "p3": ["held", "liked"],
-    }
-    _ = await _run()
-    await _like("liked", "spotify", liked_at)
-    # mixd reads no likes from Last.fm, so one there says nothing.
-    await _like("bare", "lastfm", liked_at)
-    await _rate_by_hand("mine", "star", datetime.now(UTC))
-
-    new_fm.remote.songs["p1"] = ["stays"]
-    result = await _run()
-
-    assert await _rating("held") == YAH
-    assert await _rating("liked") == ("yah", "service_import")
-    assert await _rating("bare") is None
-    assert await _rating("mine") == ("star", "manual")
-    assert await _rating("stays") == STAR
-    assert result.preferences_cleared == 3
-
-    liked = await _stored_rating("liked")
-    assert liked is not None
-    assert liked.preferred_at == liked_at
-
-
-async def test_a_rating_by_hand_comes_back_when_the_song_leaves(new_fm):
-    """The last one from before the rule, unless the user took it off again."""
-    _ = await _rule(new_fm, "p1", "set_preference", "star")
-    _ = await _rule(new_fm, "p2", "add_tag", "known")
-    songs = ["back", "cleared", "held"]
-    new_fm.remote.songs["p2"] = songs
-    _ = await _run()
-    rated_at = datetime(2026, 3, 1, tzinfo=UTC)
-    for song in songs:
-        await _rate_by_hand(song, "hmm", rated_at - timedelta(days=9))
-        await _rate_by_hand(song, "yah", rated_at)
-        await _like(song, "spotify", rated_at)
-    await _rate_by_hand("cleared", None, datetime.now(UTC))
-
-    new_fm.remote.songs["p1"] = songs
-    _ = await _run()
-    assert {await _rating(song) for song in songs} == {STAR}
-    _ = await _rule(new_fm, "p3", "set_preference", "yah")
-    new_fm.remote.songs |= {"p1": [], "p3": ["held"]}
-    _ = await _run()
-
-    assert await _rating("back") == ("yah", "manual")
-    back = await _stored_rating("back")
-    assert back is not None
-    assert back.preferred_at == rated_at
-    assert await _rating("cleared") == ("yah", "service_import")
-    assert await _rating("held") == YAH
-
-    # A second time as well: what came back is still the user's own rating.
-    new_fm.remote.songs["p1"] = ["back"]
-    _ = await _run()
-    assert await _rating("back") == STAR
-    new_fm.remote.songs["p1"] = []
-    _ = await _run()
-    assert await _rating("back") == ("yah", "manual")
-
-
-async def test_a_tag_stays_while_another_rule_gives_it(new_fm):
-    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
-    _ = await _rule(new_fm, "p2", "add_tag", "mood:late")
-    new_fm.remote.songs |= {"p1": ["A", "B"], "p2": ["A"]}
-    _ = await _run()
-
-    new_fm.remote.songs["p1"] = []
-    result = await _run()
-
-    assert (await _tags("A"), await _tags("B")) == (["mood:late"], [])
-    assert result.tags_cleared == 1
 
 
 class _Refusing(FakePlaylistService):
@@ -369,8 +298,7 @@ class _Refusing(FakePlaylistService):
 async def test_a_playlist_without_an_answer_changes_nothing(monkeypatch):
     """The other playlists are read all the same, and don't take away what it gave."""
     service = _Refusing(RemotePlaylists({"p1": ["A", "B"], "p2": ["A"], "p3": []}))
-    registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
-    monkeypatch.setattr(discovery, "_connectors_cache", registry)
+    _ = _register(monkeypatch, service)
     _ = await _rule(service, "p1", "set_preference", "star")
     _ = await _rule(service, "p1", "add_tag", "mood:late")
     _ = await _rule(service, "p2", "set_preference", "star")
@@ -398,33 +326,6 @@ class _LeavesTheCatalog(FakePlaylistService):
         return evolve(shown, connector_track_identifier=song_id, extras=name)
 
 
-@pytest.mark.parametrize(
-    ("entries", "kept"),
-    [
-        # "A" is there by its name, and "B" is not.
-        (["i.A", "C"], {"A", "C"}),
-        # The first entry doesn't say what it is, so both can be there.
-        (["?", "C"], {"A", "B", "C"}),
-    ],
-)
-async def test_a_song_that_can_still_be_there_loses_nothing(
-    monkeypatch, entries: list[str], kept: set[str]
-):
-    service = _LeavesTheCatalog(RemotePlaylists({"p1": ["A", "B", "C"]}))
-    registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
-    monkeypatch.setattr(discovery, "_connectors_cache", registry)
-    _ = await _rule(service, "p1", "set_preference", "star")
-    _ = await _run()
-
-    service.remote.songs["p1"] = entries
-    _ = await _run()
-
-    assert {song for song in "ABC" if await _rating(song) == STAR} == kept
-    # It is handled only once, also when the service shows it again.
-    service.remote.songs["p1"] = ["A", "C"]
-    assert (await _run()).preferences_applied == 0
-
-
 async def test_songs_that_a_service_shows_late_are_not_gone(new_fm):
     """mixd filled the playlist a moment ago, and the service shows the old one."""
     _ = await _rule(new_fm, "p1", "set_preference", "star")
@@ -442,64 +343,6 @@ async def test_songs_that_a_service_shows_late_are_not_gone(new_fm):
 
     assert len(result.skipped) == 1
     assert (await _rating("A"), await _rating("B")) == (STAR, STAR)
-
-
-async def test_removing_a_rule_keeps_what_it_gave(new_fm):
-    rule = await _rule(new_fm, "p1", "set_preference", "star")
-    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
-    new_fm.remote.songs["p1"] = ["A"]
-    _ = await _run()
-
-    await _in_uow(
-        lambda uow: uow.get_playlist_assignment_repository().delete_assignment(
-            rule, user_id=TEST_USER_ID
-        )
-    )
-    new_fm.remote.songs["p1"] = []
-    _ = await _run()
-
-    assert (await _rating("A"), await _tags("A")) == (STAR, [])
-
-
-async def test_a_rule_that_comes_back_leaves_the_songs_that_are_there(monkeypatch):
-    """The user changed their mind about removing it, and about two songs before."""
-    service = _Refusing(RemotePlaylists({"p1": ["A", "B", "C"], "p2": [], "p3": []}))
-    registry = discover_connectors() | {"newfm": fake_playlists_config(service)}
-    monkeypatch.setattr(discovery, "_connectors_cache", registry)
-    rules = [
-        await _rule(service, "p1", "set_preference", "star"),
-        await _rule(service, "p1", "add_tag", "mood:late"),
-    ]
-    _ = await _run()
-    await _rate_by_hand("A", "yah", datetime.now(UTC))
-    await _untag_by_hand("A", "mood:late")
-
-    async def remove(uow: UnitOfWorkProtocol) -> None:
-        for rule in rules:
-            _ = await uow.get_playlist_assignment_repository().delete_assignment(
-                rule, user_id=TEST_USER_ID
-            )
-
-    await _in_uow(remove)
-    _ = await _rule(service, "p1", "set_preference", "star", only_later=True)
-    _ = await _rule(service, "p1", "add_tag", "mood:late", only_later=True)
-
-    # The service is down at first, so this run learns nothing.
-    service.silent = frozenset({"p1"})
-    _ = await _run()
-    service.silent = frozenset()
-    back = await _run()
-    assert (back.preferences_applied, back.tags_applied) == (0, 0)
-    assert (await _rating("A"), await _tags("A")) == (("yah", "manual"), [])
-
-    service.remote.songs["p1"] = ["A", "C", "D"]
-    _ = await _run()
-
-    assert (await _rating("A"), await _tags("A")) == (("yah", "manual"), [])
-    assert (await _rating("C"), await _tags("C")) == (STAR, ["mood:late"])
-    assert (await _rating("D"), await _tags("D")) == (STAR, ["mood:late"])
-    # It left, and the rule is what gave it both.
-    assert (await _rating("B"), await _tags("B")) == (None, [])
 
 
 async def test_without_a_rule_the_service_is_asked_nothing(new_fm):
@@ -567,8 +410,83 @@ async def test_the_run_is_on_record(new_fm):
     )
     [checkpoint] = [c for c in checkpoints if c.entity_type == "playlist_rules"]
     assert checkpoint.service == "newfm"
-    assert rated.last_run_at == tagged.last_run_at == checkpoint.last_timestamp
-    assert checkpoint.last_timestamp >= before
+    assert rated.last_run_at is not None
+    assert tagged.last_run_at is not None
+    assert before < rated.last_run_at < tagged.last_run_at
+    assert checkpoint.last_timestamp == tagged.last_run_at
+
+
+def _day(number: int) -> str:
+    return f"2026-03-{number:02}T00:00:00Z"
+
+
+async def _replace(
+    service: FakePlaylistService,
+    playlists: list[str],
+    value: PreferenceState,
+    choice: ReplacedRatings | None,
+) -> CreatePlaylistAssignmentsResult:
+    """Make a rating rule as the user does, and say what happens to the old songs."""
+    token = StoredToken(access_token="token")
+    await get_token_storage().save_token("newfm", TEST_USER_ID, token)
+    command = CreatePlaylistAssignmentsCommand(
+        user_id=TEST_USER_ID,
+        connector_playlist_ids=[await _cached(service, p) for p in playlists],
+        action_type="set_preference",
+        raw_action_value=value,
+        replaced_ratings=choice,
+    )
+    return await execute_use_case(
+        lambda uow: CreatePlaylistAssignmentsUseCase().execute(command, uow),
+        user_id=TEST_USER_ID,
+    )
+
+
+async def _preview(
+    service: FakePlaylistService, playlists: list[str], value: PreferenceState
+) -> PreviewPlaylistAssignmentsResult:
+    command = PreviewPlaylistAssignmentsCommand(
+        user_id=TEST_USER_ID,
+        connector_playlist_ids=[await _cached(service, p) for p in playlists],
+        raw_action_value=value,
+    )
+    return await execute_use_case(
+        lambda uow: PreviewPlaylistAssignmentsUseCase().execute(command, uow),
+        user_id=TEST_USER_ID,
+    )
+
+
+async def _remove(rule: UUID) -> None:
+    removed = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().remove_assignment(
+            rule, user_id=TEST_USER_ID
+        )
+    )
+    assert removed
+
+
+async def _restore(rule: UUID) -> None:
+    command = RestorePlaylistAssignmentCommand(TEST_USER_ID, rule)
+    _ = await execute_use_case(
+        lambda uow: RestorePlaylistAssignmentUseCase().execute(command, uow),
+        user_id=TEST_USER_ID,
+    )
+
+
+async def _listed(playlist: str = "p1") -> PlaylistRuleSummary:
+    """The one rule of a playlist, as the list of rules shows it."""
+    rules = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+    [rule] = [rule for rule in rules if rule.playlist_name == playlist]
+    return rule
+
+
+async def _merge(kept: str, gone: str) -> None:
+    ids = await _song(kept), await _song(gone)
+    _ = await _in_uow(lambda uow: uow.get_track_merge_service().merge_tracks(*ids, uow))
 
 
 async def _likes_to_change(service: str) -> tuple[int, int]:
@@ -579,34 +497,439 @@ async def _likes_to_change(service: str) -> tuple[int, int]:
     return to_send[service], to_take_back[service]
 
 
-async def test_a_rule_that_rated_a_song_since_keeps_its_like(new_fm):
-    """Last.fm takes only Stars. The rule spoke after the user, also when it is gone."""
+async def test_a_song_that_leaves_keeps_its_rating_and_tag(new_fm):
+    """Also when the playlist is emptied, and when a removed rule gave them."""
+    rule = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
+    new_fm.remote.songs["p1"] = ["A", "B"]
+    _ = await _run()
+
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    await _remove(rule)
+    new_fm.remote.songs["p1"] = []
+    _ = await _run()
+
+    for song in "AB":
+        assert (await _rating(song), await _tags(song)) == (STAR, ["mood:late"])
+    assert await _likes_to_change("lastfm") == (2, 0)
+
+
+async def test_a_song_that_comes_back_without_a_date_is_not_new(new_fm):
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+    await _untag_by_hand("A", "mood:late")
+
+    for songs in ([], ["A"]):
+        new_fm.remote.songs["p1"] = songs
+        _ = await _run()
+
+    assert (await _rating("A"), await _tags("A")) == (HMM, [])
+
+
+async def test_a_song_that_was_added_again_is_new(new_fm):
+    """The service says so with a later date, and the user's Hmm is older."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
+    new_fm.remote.songs["p1"] = ["A"]
+    new_fm.dates["A"] = _day(1)
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime(2026, 3, 2, tzinfo=UTC))
+    await _untag_by_hand("A", "mood:late")
+    _ = await _run()
+    assert (await _rating("A"), await _tags("A")) == (HMM, [])
+
+    new_fm.dates["A"] = _day(3)
+    _ = await _run()
+    assert (await _rating("A"), await _tags("A")) == (STAR, ["mood:late"])
+
+    # Once: the later date is on record now.
+    await _rate_by_hand("A", "hmm", datetime(2026, 3, 4, tzinfo=UTC))
+    _ = await _run()
+    assert await _rating("A") == HMM
+    assert (await _listed_song_counts()) == {1}
+
+
+async def _listed_song_counts() -> set[int]:
+    rules = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+    return {rule.song_count for rule in rules}
+
+
+async def test_a_date_decides_if_a_song_was_turned_down_since(new_fm):
+    """Without one, a Nah or Skip by hand always stands, also on a later run."""
     _ = await _rule(new_fm, "p1", "set_preference", "star")
     _ = await _rule(new_fm, "p2", "add_tag", "known")
-    new_fm.remote.songs["p2"] = ["A"]
+    new_fm.remote.songs |= {"p1": [], "p2": ["before", "after", "undated"]}
     _ = await _run()
-    await _rate_by_hand("A", "star", datetime.now(UTC) - timedelta(days=1))
-    await _like("A", "lastfm", datetime.now(UTC) - timedelta(days=1))
-    await _rate_by_hand("A", "yah", datetime.now(UTC))
-    assert await _likes_to_change("lastfm") == (0, 1)
+    for song in new_fm.remote.songs["p2"]:
+        await _rate_by_hand(song, "nah", datetime(2026, 3, 5, tzinfo=UTC))
 
+    new_fm.remote.songs["p1"] = ["before", "after", "undated"]
+    new_fm.dates |= {"before": _day(4), "after": _day(6)}
+    _ = await _run()
+
+    assert await _rating("before") == ("nah", "manual")
+    assert await _rating("after") == STAR
+    assert await _rating("undated") == ("nah", "manual")
+
+
+class _MaybeEmpty(FakePlaylistService):
+    """Answers for a playlist as Apple does with a 404: deleted, or empty."""
+
+    unsure = False
+
+    async def get_playlist(self, playlist_id: str, *, on_page: object = None):
+        if self.unsure:
+            return evolve(
+                self._playlist(playlist_id, tracks_known=False), maybe_empty=True
+            )
+        return await super().get_playlist(playlist_id)
+
+
+class _Gone(FakePlaylistService):
+    """Answers that the user has no such playlist."""
+
+    unsure = False
+
+    async def get_playlist(self, playlist_id: str, *, on_page: object = None):
+        if self.unsure:
+            raise PlaylistAccessRefusedError("New FM", playlist_id)
+        return await super().get_playlist(playlist_id)
+
+
+@pytest.mark.parametrize("kind", [_MaybeEmpty, _Gone])
+async def test_a_playlist_that_is_gone_is_said_once_on_its_rule(
+    monkeypatch, kind: type[_MaybeEmpty | _Gone]
+):
+    """It is no run and no error, and the rule forgets nothing."""
+    service = _register(monkeypatch, kind(RemotePlaylists({"p1": ["A"]})))
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+    ran = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_for_user(
+            user_id=TEST_USER_ID
+        )
+    )
+
+    service.unsure = True
+    first = await _run()
+    [gone] = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+    _ = await _run()
+    [still_gone] = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+    assert (list(first.skipped), first.assignments_processed) == ([], 0)
+    assert gone.last_run_at == ran[0].last_run_at
+    assert gone.last_run_at is not None
+    assert gone.unreadable_since is not None
+    assert gone.unreadable_since > gone.last_run_at
+    assert still_gone.unreadable_since == gone.unreadable_since
+
+    service.unsure = False
+    _ = await _run()
+    assert (await _listed()).unreadable_since is None
+    assert await _rating("A") == HMM
+
+
+async def test_a_song_that_was_unreadable_for_a_while_is_not_new(monkeypatch):
+    """mixd can have another title for it, so a name says nothing."""
+    service = _register(monkeypatch, _LeavesTheCatalog(RemotePlaylists({"p1": ["A"]})))
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+
+    for entry in ("i.A", "?", "B", "A"):
+        service.remote.songs["p1"] = [entry]
+        _ = await _run()
+
+    assert await _rating("A") == HMM
+
+
+async def test_only_an_entry_that_was_matched_gets_something(monkeypatch):
+    """A song that only might be there gets nothing from a rule made since."""
+    service = _register(
+        monkeypatch, _LeavesTheCatalog(RemotePlaylists({"p1": ["A", "B", "C"]}))
+    )
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _run()
+    service.remote.songs["p1"] = ["i.A", "?", "C"]
+    _ = await _rule(service, "p1", "add_tag", "new")
+
+    _ = await _run()
+
+    assert [await _tags(song) for song in "ABC"] == [[], [], ["new"]]
+
+
+async def test_a_merge_keeps_what_was_handled_for_either_song(new_fm):
+    """The service gave "A" another id, which mixd took for another song."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p1", "add_tag", "mood:late")
     new_fm.remote.songs["p1"] = ["A"]
+    new_fm.dates |= {"A": _day(1), "A2": _day(5)}
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime(2026, 3, 2, tzinfo=UTC))
+    await _untag_by_hand("A", "mood:late")
+    new_fm.remote.songs["p1"] = ["A2"]
+    _ = await _run()
+    assert await _rating("A2") == STAR
+    await _untag_by_hand("A2", "mood:late")
+
+    await _merge("A", "A2")
+    _ = await _run()
+    assert (await _rating("A"), await _tags("A")) == (HMM, [])
+
+    # The later of the two dates counts.
+    new_fm.dates["A2"] = _day(4)
+    _ = await _run()
+    assert await _rating("A") == HMM
+    new_fm.dates["A2"] = _day(6)
     _ = await _run()
     assert await _rating("A") == STAR
-    assert await _likes_to_change("lastfm") == (0, 0)
 
-    new_fm.remote.songs["p1"] = []
+
+async def test_a_merge_while_a_run_stores_does_not_end_it(new_fm, monkeypatch):
+    """The run reads its songs again, and goes on."""
+    new_fm.remote.songs |= {"p1": ["A"], "p2": ["A", "B"]}
+    _ = await _rule(new_fm, "p2", "add_tag", "known")
     _ = await _run()
-    assert await _rating("A") == ("yah", "manual")
-    assert await _likes_to_change("lastfm") == (0, 0)
-
-
-async def test_a_star_of_a_rule_is_sent_only_while_the_rule_gives_it(new_fm):
     _ = await _rule(new_fm, "p1", "set_preference", "star")
+    read, merged = TrackPreferenceRepository.get_preferences, False
+
+    async def merge_first(self: TrackPreferenceRepository, *args: Any, **kwargs: Any):
+        nonlocal merged
+        if not merged:
+            merged = True
+            await _merge("B", "A")
+        return await read(self, *args, **kwargs)
+
+    monkeypatch.setattr(TrackPreferenceRepository, "get_preferences", merge_first)
+    result = await _run()
+
+    assert merged
+    assert list(result.skipped) == []
+    assert await _song("A") == await _song("B")
+    assert await _rating("B") == STAR
+
+
+class _Slow(FakePlaylistService):
+    """Waits once before it answers about a playlist."""
+
+    def __init__(self, remote: RemotePlaylists) -> None:
+        super().__init__(remote)
+        self.waits_at: str | None = None
+        self.reached, self.gate = asyncio.Event(), asyncio.Event()
+
+    async def get_playlist(self, playlist_id: str, *, on_page: object = None):
+        answer = await super().get_playlist(playlist_id)
+        if playlist_id == self.waits_at:
+            self.waits_at = None
+            self.reached.set()
+            _ = await self.gate.wait()
+        return answer
+
+
+async def test_a_slow_run_with_an_old_answer_makes_no_song_new(monkeypatch):
+    service = _register(monkeypatch, _Slow(RemotePlaylists({"p1": ["A"], "p2": []})))
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _rule(service, "p1", "add_tag", "mood:late")
+    _ = await _run()
+    service.waits_at = "p1"
+    async with asyncio.TaskGroup() as tasks:
+        _ = tasks.create_task(_run())
+        _ = await service.reached.wait()
+        service.remote.songs["p1"] = ["A", "B"]
+        other = tasks.create_task(_run())
+        # The read of one playlist waits for the other, as a write would.
+        _ = await asyncio.wait({other}, timeout=1)
+        service.gate.set()
+    assert await _rating("B") == STAR
+    await _rate_by_hand("B", "hmm", datetime.now(UTC))
+    await _untag_by_hand("B", "mood:late")
+
+    _ = await _run()
+
+    assert (await _rating("B"), await _tags("B")) == (HMM, [])
+
+
+async def test_a_run_stores_each_playlist_when_it_is_done(monkeypatch):
+    """So a run that is stopped keeps what it did."""
+    service = _register(monkeypatch, _Slow(RemotePlaylists({"p1": ["A"], "p2": ["B"]})))
+    _ = await _rule(service, "p1", "set_preference", "star")
+    _ = await _rule(service, "p2", "set_preference", "star")
+    service.waits_at = "p2"
+    run = asyncio.create_task(_run())
+    _ = await service.reached.wait()
+
+    assert await _rating("A") == STAR
+    _ = run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        _ = await run
+
+
+async def test_a_run_ends_at_its_time_limit_and_the_next_one_goes_on(new_fm):
+    """The playlists that waited longest come first, so each gets its turn."""
+    for playlist in ("p1", "p2", "p3"):
+        _ = await _rule(new_fm, playlist, "set_preference", "star")
+    seconds = iter(range(0, 1000, 60))
+    command = ApplyPlaylistAssignmentsCommand(
+        user_id=TEST_USER_ID, service="newfm", time_limit=timedelta(minutes=1)
+    )
+
+    async def limited() -> tuple[int, int]:
+        result = await execute_use_case(
+            lambda uow: ApplyPlaylistAssignmentsUseCase(
+                clock=lambda: float(next(seconds))
+            ).execute(command, uow),
+            user_id=TEST_USER_ID,
+        )
+        return result.assignments_processed, result.playlists_left
+
+    assert await limited() == (1, 2)
+    assert await limited() == (1, 2)
+    assert await limited() == (1, 2)
+    for playlist in ("p1", "p2", "p3"):
+        assert (await _listed(playlist)).last_run_at is not None
+
+
+async def test_the_strongest_rule_wins_over_all_playlists_of_a_run(new_fm):
+    """Each playlist is stored on its own, and sees what the one before gave."""
+    _ = await _rule(new_fm, "p3", "add_tag", "known")
+    new_fm.remote.songs["p3"] = ["A"]
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p2", "set_preference", "yah")
+    new_fm.remote.songs |= {"p1": ["A"], "p2": ["A"]}
+
+    _ = await _run()
+
+    assert await _rating("A") == STAR
+
+
+async def test_a_removed_rule_comes_back_as_it_was(new_fm):
+    """What it handled stays handled, and a song added in between is still new."""
+    rule = await _rule(new_fm, "p1", "set_preference", "star")
     new_fm.remote.songs["p1"] = ["A"]
     _ = await _run()
-    assert await _likes_to_change("lastfm") == (1, 0)
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+    before = await _listed()
+    new_fm.remote.songs["p1"] = ["A", "B"]
 
-    new_fm.remote.songs["p1"] = []
+    await _remove(rule)
+    assert (await _run()).assignments_processed == 0
+    await _restore(rule)
+
+    assert await _listed() == before
     _ = await _run()
-    assert await _likes_to_change("lastfm") == (0, 0)
+    assert (await _rating("A"), await _rating("B")) == (HMM, STAR)
+
+
+async def test_a_rule_that_is_made_again_by_hand_starts_afresh(new_fm):
+    rule = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+
+    await _remove(rule)
+    again = await _rule(new_fm, "p1", "set_preference", "star")
+    assert (await _listed()).id == again
+    _ = await _run()
+
+    assert await _rating("A") == STAR
+
+
+async def test_a_replaced_rule_says_which_songs_it_rated_and_changes_them(new_fm):
+    """Only the songs that still have its rating, and that no other rule rates so."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p2", "set_preference", "star")
+    _ = await _rule(new_fm, "p3", "add_tag", "known")
+    new_fm.remote.songs |= {
+        "p1": ["A", "by hand", "lowered", "left", "both"],
+        "p2": ["both"],
+        "p3": ["stranger"],
+    }
+    new_fm.dates["A"] = _day(1)
+    _ = await _run()
+    new_fm.remote.songs["p1"].remove("left")
+    for song, state in (("by hand", "star"), ("lowered", "hmm"), ("stranger", "star")):
+        await _rate_by_hand(song, state, datetime.now(UTC))
+    await _like("A", "lastfm", datetime(2026, 3, 1, tzinfo=UTC))
+
+    shown = await _preview(new_fm, ["p1"], "nah")
+    assert [(r.playlist_name, r.action_value) for r in shown.replaces] == [
+        ("p1", "star")
+    ]
+    made = await _replace(new_fm, ["p1"], "nah", "change")
+    _ = await _run()
+
+    # "A" and "left".
+    assert (shown.song_count, made.changed_count) == (2, 2)
+    nah = ("nah", "playlist_assignment")
+    assert [await _rating(song) for song in ("A", "left")] == [nah, nah]
+    assert await _rating("by hand") == ("star", "manual")
+    assert await _rating("lowered") == HMM
+    assert await _rating("both") == STAR
+    assert await _rating("stranger") == ("star", "manual")
+    # The song was added then, and nobody rated it by hand, so its like stays.
+    changed = await _stored_rating("A")
+    assert changed is not None
+    assert changed.preferred_at == datetime(2026, 3, 1, tzinfo=UTC)
+    assert (await _likes_to_change("lastfm"))[1] == 0
+
+
+async def test_kept_ratings_stay_and_songs_added_later_get_the_new_one(new_fm):
+    """The new rule takes over what the old one handled, so no old song is new."""
+    _ = await _rule(new_fm, "p1", "set_preference", "yah")
+    new_fm.remote.songs["p1"] = ["A", "lowered"]
+    _ = await _run()
+    await _rate_by_hand("lowered", "hmm", datetime.now(UTC))
+
+    made = await _replace(new_fm, ["p1"], "star", "keep")
+    new_fm.remote.songs["p1"].append("B")
+    _ = await _run()
+
+    assert made.changed_count == 0
+    assert await _rating("A") == YAH
+    assert await _rating("lowered") == HMM
+    assert await _rating("B") == STAR
+
+
+async def test_a_replacement_without_the_choice_changes_nothing(new_fm):
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+
+    with pytest.raises(ValueError, match=r"p1.*star"):
+        _ = await _replace(new_fm, ["p1", "p2"], "yah", None)
+    assert (await _listed()).action_value == "star"
+
+    # Nothing is replaced here: the same rating, and a playlist without a rule.
+    shown = await _preview(new_fm, ["p1", "p2"], "star")
+    assert (list(shown.replaces), shown.song_count) == ([], 0)
+    assert (await _replace(new_fm, ["p1", "p2"], "star", None)).created == 1
+
+
+async def test_two_rules_replaced_at_once_count_a_song_once(new_fm):
+    """And neither is another rule that stays."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    _ = await _rule(new_fm, "p2", "set_preference", "star")
+    new_fm.remote.songs |= {"p1": ["A", "B"], "p2": ["A"]}
+    _ = await _run()
+
+    shown = await _preview(new_fm, ["p1", "p2"], "yah")
+    made = await _replace(new_fm, ["p1", "p2"], "yah", "change")
+
+    assert (len(shown.replaces), shown.song_count, made.changed_count) == (2, 2, 2)
+    assert [await _rating(song) for song in "AB"] == [YAH, YAH]

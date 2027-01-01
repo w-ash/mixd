@@ -259,7 +259,7 @@ async def handle_run_sync(
     if spec.kind == "playlist_rules":
         changes = [
             "Songs that are new in a playlist get its rating or tag",
-            "Songs that left lose what no other rule gives them",
+            "Songs that left keep theirs",
         ]
     else:
         changes = await likes_to_change(ctx, spec) or [

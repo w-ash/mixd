@@ -1,28 +1,30 @@
 """Repository for playlist assignment persistence."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import Select, case, delete, func, select, update
+from sqlalchemy import Select, and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from src.config import get_logger
 from src.domain.entities.playlist_assignment import (
     PlaylistAssignment,
     PlaylistAssignmentMember,
     PlaylistRuleSummary,
+    RestoredRule,
 )
+from src.domain.entities.preference import PreferenceState
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBPlaylistAssignment,
     DBPlaylistAssignmentMember,
+    DBTrackPreference,
 )
-from src.infrastructure.persistence.repositories._shared.values import (
-    in_batch,
-    insert_rows,
-)
+from src.infrastructure.persistence.repositories._shared.values import insert_rows
 from src.infrastructure.persistence.repositories.base_repo import BaseRepository
 from src.infrastructure.persistence.repositories.mappers import SimpleMapperFactory
 from src.infrastructure.persistence.repositories.playlist.connector import seen_by
@@ -41,7 +43,10 @@ PlaylistAssignmentMemberMapper = SimpleMapperFactory.create(
 class PlaylistAssignmentRepository(
     BaseRepository[DBPlaylistAssignment, PlaylistAssignment]
 ):
-    """Repository for playlist assignments + their member snapshots."""
+    """Repository for playlist assignments and the songs that each has handled.
+
+    A removed assignment stays in the table, and every list leaves it out.
+    """
 
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(
@@ -58,7 +63,10 @@ class PlaylistAssignmentRepository(
         stmt = (
             self
             .select()
-            .where(self.model_class.user_id == user_id)
+            .where(
+                self.model_class.user_id == user_id,
+                self.model_class.removed_at.is_(None),
+            )
             .order_by(self.model_class.id)
         )
         if for_update:
@@ -91,7 +99,10 @@ class PlaylistAssignmentRepository(
                 DBConnectorPlaylist,
                 DBConnectorPlaylist.id == self.model_class.connector_playlist_id,
             )
-            .where(self.model_class.user_id == user_id)
+            .where(
+                self.model_class.user_id == user_id,
+                self.model_class.removed_at.is_(None),
+            )
             .order_by(
                 DBConnectorPlaylist.connector_name,
                 func.lower(name),
@@ -121,6 +132,7 @@ class PlaylistAssignmentRepository(
                     action_value=rule.action_value,
                     song_count=count,
                     last_run_at=rule.last_run_at,
+                    unreadable_since=row.unreadable_since,
                     accessible=accessible,
                 )
             )
@@ -128,23 +140,39 @@ class PlaylistAssignmentRepository(
 
     @db_operation("list_for_ids")
     async def list_for_ids(
-        self, assignment_ids: Sequence[UUID], *, user_id: str
+        self,
+        assignment_ids: Sequence[UUID],
+        *,
+        user_id: str,
+        with_removed: bool = False,
     ) -> list[PlaylistAssignment]:
         if not assignment_ids:
             return []
-        return await self.find_by([
+        conditions = [
             self.model_class.user_id == user_id,
             self.model_class.id.in_(assignment_ids),
-        ])
+        ]
+        if not with_removed:
+            conditions.append(self.model_class.removed_at.is_(None))
+        return await self.find_by(conditions)
 
     @db_operation("list_for_connector_playlist")
     async def list_for_connector_playlist(
-        self, connector_playlist_id: UUID, *, user_id: str
+        self, connector_playlist_id: UUID, *, user_id: str, for_update: bool = False
     ) -> list[PlaylistAssignment]:
-        return await self.find_by([
-            self.model_class.user_id == user_id,
-            self.model_class.connector_playlist_id == connector_playlist_id,
-        ])
+        stmt = (
+            self
+            .select()
+            .where(
+                self.model_class.user_id == user_id,
+                self.model_class.connector_playlist_id == connector_playlist_id,
+                self.model_class.removed_at.is_(None),
+            )
+            .order_by(self.model_class.id)
+        )
+        if for_update:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        return await self.mapper.map_collection(await self._execute_query(stmt))
 
     @db_operation("create_assignments")
     async def create_assignments(
@@ -152,34 +180,10 @@ class PlaylistAssignmentRepository(
     ) -> list[PlaylistAssignment]:
         """Insert the rules that are not there yet, and give those.
 
-        A new rating takes the place of another rating on its playlist. Where another
-        request made one at the same time, that one stays.
+        A playlist that has another rating rule keeps it.
         """
         if not assignments:
             return []
-        ratings = [
-            (a.connector_playlist_id, a.action_value)
-            for a in assignments
-            if a.action_type == "set_preference"
-        ]
-        if ratings:
-            _ = await self.session.execute(
-                delete(self.model_class).where(
-                    self.model_class.user_id == user_id,
-                    self.model_class.action_type == "set_preference",
-                    self.model_class.connector_playlist_id.in_([
-                        playlist for playlist, _ in ratings
-                    ]),
-                    ~in_batch(
-                        [
-                            self.model_class.connector_playlist_id,
-                            self.model_class.action_value,
-                        ],
-                        ratings,
-                    ),
-                )
-            )
-
         entities: list[dict[str, object]] = [
             {
                 "id": a.id,
@@ -187,7 +191,6 @@ class PlaylistAssignmentRepository(
                 "connector_playlist_id": a.connector_playlist_id,
                 "action_type": a.action_type,
                 "action_value": a.action_value,
-                "only_songs_added_later": a.only_songs_added_later,
             }
             for a in assignments
         ]
@@ -210,33 +213,133 @@ class PlaylistAssignmentRepository(
 
         return [a for a in assignments if a.id in inserted_ids]
 
-    @db_operation("delete_assignment")
-    async def delete_assignment(self, assignment_id: UUID, *, user_id: str) -> bool:
-        stmt = (
-            delete(self.model_class)
+    @db_operation("change_rating")
+    async def change_rating(
+        self, assignment_ids: Sequence[UUID], rating: PreferenceState, *, user_id: str
+    ) -> None:
+        _ = await self.session.execute(
+            update(self.model_class)
+            .where(
+                self.model_class.user_id == user_id,
+                self.model_class.id.in_(assignment_ids),
+                self.model_class.action_type == "set_preference",
+            )
+            .values(action_value=rating)
+        )
+
+    @db_operation("list_songs_rated_by")
+    async def list_songs_rated_by(
+        self, assignment_ids: Sequence[UUID], *, user_id: str
+    ) -> list[UUID]:
+        if not assignment_ids:
+            return []
+        rule, member = self.model_class, DBPlaylistAssignmentMember
+        other_rule = aliased(DBPlaylistAssignment)
+        other_member = aliased(DBPlaylistAssignmentMember)
+        given_by_another = (
+            select(other_member.id)
+            .join(other_rule, other_rule.id == other_member.assignment_id)
+            .where(
+                other_member.track_id == member.track_id,
+                other_rule.user_id == user_id,
+                other_rule.removed_at.is_(None),
+                other_rule.action_type == "set_preference",
+                other_rule.action_value == rule.action_value,
+                other_rule.id.not_in(assignment_ids),
+            )
+            .exists()
+        )
+        songs = await self.session.scalars(
+            select(member.track_id)
+            .distinct()
+            .join(rule, rule.id == member.assignment_id)
+            .join(
+                DBTrackPreference,
+                and_(
+                    DBTrackPreference.track_id == member.track_id,
+                    DBTrackPreference.user_id == user_id,
+                    DBTrackPreference.state == rule.action_value,
+                    DBTrackPreference.source == "playlist_assignment",
+                ),
+            )
+            .where(
+                rule.user_id == user_id,
+                rule.id.in_(assignment_ids),
+                rule.action_type == "set_preference",
+                ~given_by_another,
+            )
+        )
+        return list(songs)
+
+    @db_operation("remove_assignment")
+    async def remove_assignment(self, assignment_id: UUID, *, user_id: str) -> bool:
+        result = await self.session.execute(
+            update(self.model_class)
             .where(
                 self.model_class.id == assignment_id,
                 self.model_class.user_id == user_id,
+                self.model_class.removed_at.is_(None),
             )
+            .values(removed_at=datetime.now(UTC))
             .returning(self.model_class.id)
         )
-        result = await self.session.execute(stmt)
         return result.scalar_one_or_none() is not None
+
+    @db_operation("restore_assignment")
+    async def restore_assignment(
+        self, assignment_id: UUID, *, user_id: str
+    ) -> RestoredRule | None:
+        stmt = self.select().where(
+            self.model_class.id == assignment_id,
+            self.model_class.user_id == user_id,
+        )
+        row = await self.session.scalar(stmt)
+        if row is None:
+            return None
+        rule = await self.mapper.to_domain(row)
+        try:
+            async with self.session.begin_nested():
+                _ = await self.session.execute(
+                    update(self.model_class)
+                    .where(
+                        self.model_class.id == assignment_id,
+                        self.model_class.user_id == user_id,
+                    )
+                    .values(removed_at=None)
+                )
+        except IntegrityError:
+            # Only the two indexes of the rules that aren't removed can refuse it.
+            [taken] = await self.find_by([
+                self.model_class.user_id == user_id,
+                self.model_class.connector_playlist_id == rule.connector_playlist_id,
+                self.model_class.action_type == rule.action_type,
+                self.model_class.removed_at.is_(None),
+                or_(
+                    self.model_class.action_type == "set_preference",
+                    self.model_class.action_value == rule.action_value,
+                ),
+            ])
+            return RestoredRule(asked=rule, standing=taken)
+        return RestoredRule(asked=rule, standing=rule)
 
     @db_operation("get_members_for_assignments")
     async def get_members_for_assignments(
         self, assignment_ids: Sequence[UUID], *, user_id: str
     ) -> dict[UUID, list[PlaylistAssignmentMember]]:
-        """Batch-load member snapshots for many assignments in one query.
+        """Batch-load the handled songs of many assignments in one query.
 
         Returns ``{assignment_id: [members]}`` — assignments with no members
         are absent from the result.
         """
         if not assignment_ids:
             return {}
-        stmt = select(DBPlaylistAssignmentMember).where(
-            DBPlaylistAssignmentMember.assignment_id.in_(assignment_ids),
-            DBPlaylistAssignmentMember.user_id == user_id,
+        stmt = (
+            select(DBPlaylistAssignmentMember)
+            .where(
+                DBPlaylistAssignmentMember.assignment_id.in_(assignment_ids),
+                DBPlaylistAssignmentMember.user_id == user_id,
+            )
+            .execution_options(populate_existing=True)
         )
         result = await self.session.execute(stmt)
         grouped: dict[UUID, list[PlaylistAssignmentMember]] = {}
@@ -249,21 +352,12 @@ class PlaylistAssignmentRepository(
     async def record_run(
         self,
         assignment_ids: Sequence[UUID],
+        handled: Sequence[PlaylistAssignmentMember],
         *,
-        joined: Sequence[PlaylistAssignmentMember],
-        left: Sequence[PlaylistAssignmentMember],
         at: datetime,
         user_id: str,
     ) -> None:
-        """Store that these rules ran, and which songs came and went."""
-        if left:
-            _ = await self.session.execute(
-                delete(DBPlaylistAssignmentMember).where(
-                    DBPlaylistAssignmentMember.user_id == user_id,
-                    in_batch([DBPlaylistAssignmentMember.id], [(m.id,) for m in left]),
-                )
-            )
-        if joined:
+        if handled:
             rows: list[dict[str, object]] = [
                 {
                     "id": m.id,
@@ -271,15 +365,21 @@ class PlaylistAssignmentRepository(
                     "assignment_id": m.assignment_id,
                     "track_id": m.track_id,
                     "synced_at": m.synced_at,
+                    "added_at": m.added_at,
                 }
-                for m in joined
+                for m in handled
             ]
             self._add_timestamps(rows)
+            insert = pg_insert(DBPlaylistAssignmentMember)
             _ = await insert_rows(
                 self.session,
-                pg_insert(DBPlaylistAssignmentMember).returning(
-                    DBPlaylistAssignmentMember.id
-                ),
+                insert.on_conflict_do_update(
+                    index_elements=["assignment_id", "track_id"],
+                    set_={
+                        name: insert.excluded[name]
+                        for name in ("synced_at", "added_at", "updated_at")
+                    },
+                ).returning(DBPlaylistAssignmentMember.id),
                 rows,
             )
         _ = await self.session.execute(
@@ -288,5 +388,20 @@ class PlaylistAssignmentRepository(
                 self.model_class.id.in_(assignment_ids),
                 self.model_class.user_id == user_id,
             )
-            .values(last_run_at=at)
+            .values(last_run_at=at, unreadable_since=None)
+        )
+
+    @db_operation("mark_unreadable")
+    async def mark_unreadable(
+        self, connector_playlist_id: UUID, *, at: datetime, user_id: str
+    ) -> None:
+        _ = await self.session.execute(
+            update(self.model_class)
+            .where(
+                self.model_class.connector_playlist_id == connector_playlist_id,
+                self.model_class.user_id == user_id,
+                self.model_class.removed_at.is_(None),
+                self.model_class.unreadable_since.is_(None),
+            )
+            .values(unreadable_since=at)
         )

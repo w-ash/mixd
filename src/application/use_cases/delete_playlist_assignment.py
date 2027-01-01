@@ -1,7 +1,6 @@
 """Remove a playlist rule. The ratings and tags that it gave stay.
 
-The songs that it had handled go with it (a cascade), so no later run takes back what
-it gave.
+The rule can come back as it was: see ``RestorePlaylistAssignmentUseCase``.
 """
 
 from uuid import UUID
@@ -31,7 +30,7 @@ class DeletePlaylistAssignmentUseCase:
     ) -> DeletePlaylistAssignmentResult:
         async with uow:
             repo = uow.get_playlist_assignment_repository()
-            deleted = await repo.delete_assignment(
+            deleted = await repo.remove_assignment(
                 command.assignment_id, user_id=command.user_id
             )
             if deleted:

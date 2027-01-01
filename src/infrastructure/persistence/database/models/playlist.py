@@ -12,7 +12,6 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
-    false,
     text,
     true,
 )
@@ -348,19 +347,23 @@ class DBPlaylistAssignment(BaseEntity):
 
     __tablename__: str = "playlist_assignments"
     __table_args__: tuple[SchemaItem, ...] = (
-        UniqueConstraint(
+        Index(
+            "uq_playlist_assignments_action",
             "connector_playlist_id",
             "user_id",
             "action_type",
             "action_value",
-            name="uq_playlist_assignments_action",
+            unique=True,
+            postgresql_where=text("removed_at IS NULL"),
         ),
         Index(
             "uq_playlist_assignments_one_rating",
             "connector_playlist_id",
             "user_id",
             unique=True,
-            postgresql_where=text("action_type = 'set_preference'"),
+            postgresql_where=text(
+                "action_type = 'set_preference' AND removed_at IS NULL"
+            ),
         ),
         Index(
             "ix_playlist_assignments_user_id",
@@ -379,8 +382,10 @@ class DBPlaylistAssignment(BaseEntity):
         String(64)
     )  # a PreferenceState, or normalized tag
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The first run stores the members, and gives them nothing.
-    only_songs_added_later: Mapped[bool] = mapped_column(server_default=false())
+    # Since when the service gives no songs for the playlist.
+    unreadable_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The user removed it. It gives nothing, and can come back with its members.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     members: Mapped[list[DBPlaylistAssignmentMember]] = relationship(
         back_populates="assignment",
@@ -391,11 +396,11 @@ class DBPlaylistAssignment(BaseEntity):
 
 
 class DBPlaylistAssignmentMember(BaseEntity):
-    """A canonical track that an assignment has handled and last found in its playlist.
+    """A canonical track that an assignment has handled. No run deletes one.
 
-    The next run compares the playlist with these rows: only a track without one gets
-    the rating or tag, and a row whose track is gone from the playlist takes it back.
-    ``synced_at`` says when the assignment handled the track.
+    A track gets the rating or tag if it has no row here, or if the service says that
+    it was added to the playlist again since. ``synced_at`` says when the assignment
+    handled the track, and ``added_at`` the date of its entry then.
 
     ``user_id`` is denormalized from the parent assignment so RLS isolates
     direct queries against this table (matches the 015 child-table RLS
@@ -422,6 +427,7 @@ class DBPlaylistAssignmentMember(BaseEntity):
         nullable=False,
     )
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     assignment: Mapped[DBPlaylistAssignment] = relationship(
         back_populates="members",

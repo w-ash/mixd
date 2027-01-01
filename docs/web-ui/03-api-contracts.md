@@ -307,7 +307,7 @@ GET    /plays/histogram
 ```
 - **Use case**: `GetPlaysHistogramUseCase`
 - **Status**: ✅ Implemented (v0.10.4)
-- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit). Every bin between the first and the last with a play is there, also with a count of 0.
+- **Note**: bin size chosen server-side from the span (≤90d day, ≤2y week, else month — starting point, revisit). Every bin from the first with a play to today (or to `until`) is there, also with a count of 0.
 
 ---
 
@@ -453,17 +453,25 @@ GET    /playlist-assignments
 
 POST   /playlist-assignments
        body: { connector_playlist_ids: uuid[], action_type: "set_preference" | "add_tag",
-               action_value: str, only_songs_added_later?: bool }
-       → 202 { assignments: Assignment[], operation: { operation_id, run_id } | null }
+               action_value: str, replaced_ratings?: "change" | "keep" }
+       → 202 { assignments: Assignment[], operation: { operation_id, run_id } | null,
+               changed_count: int }
+
+POST   /playlist-assignments/preview
+       body: { connector_playlist_ids: uuid[], action_value: str }     a rating
+       → { replaces: { connector_playlist_id, playlist_name, action_value }[],
+           song_count: int }
 
 DELETE /playlist-assignments/{id}   → 204
+POST   /playlist-assignments/{id}/restore   → 200 Assignment
 ```
 - **All or none**: `404` where the user's account has not shown one of the playlists, `422` where they are on several services, `409` where the user has to sign in first.
-- A rule that is there already stays as it is. A playlist has one rating rule, so a new rating takes the place of the old rule.
-- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. A song that left the playlist loses what the rule gave, unless another rule still gives it. Its rating becomes the last one that the user gave by hand before, else the one that its likes are worth. A playlist that gives no answer changes nothing, and the run says so.
+- A rule that is there already stays as it is. A playlist has one rating rule, so a new rating takes the place of the old rule, and takes over the songs that it handled: none of them counts as new.
+- **A replacement needs `replaced_ratings`**, else `422`. `change` gives the new rating, also a lower one, to the songs that still have the old rule's rating. A song that the user rated by hand is none of them, and neither is one that another rule has handled and gives the same rating. `song_count` of the preview counts these songs, and `changed_count` says how many changed. It is no rating by hand, so no like is taken back. Where the preview's `replaces` is empty, there is nothing to ask.
+- The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. An entry is also new if the service says that it was added again since. A song that leaves the playlist keeps what it got. A playlist that gives no answer changes nothing, and the run says so. Each playlist is stored when it is read, and a scheduled run that gets too long leaves the rest for the next one.
+- `unreadable_since`: since when the service gives no songs for the playlist, because it is deleted or empty. That is no run and no error.
 - `operation` is null when such a sync runs already or none could start. The rules are saved, and the next run applies them.
-- `only_songs_added_later` (Undo of a removed rule): the first run that can read the playlist takes its songs for handled, and gives them nothing.
-- Removing a rule keeps what it gave.
+- Removing a rule keeps what it gave. **Restore** brings it back with the songs that it handled, also where the account no longer shows the playlist, and starts no sync. `404` for an unknown rule, `409` if the playlist has another rating since. A rule that is there already, or that was made again, is given as it is.
 
 ### Links to a Service (v0.13.4)
 
@@ -1265,7 +1273,7 @@ POST   /now-playing/track
 | `ImportTracksUseCase` (files) | `POST /imports/spotify/history` | `routes/imports.py` | v0.3.1 |
 | `ImportTracksUseCase`, `ImportLikesUseCase`, `ExportLikesUseCase` | `POST /sync/targets/{target}/run` | `routes/sync.py` | v0.13.0 |
 | `ApplyPlaylistAssignmentsUseCase` | `POST /sync/targets/{service}:playlist_rules/run` | `routes/sync.py` | v0.13.4 |
-| `ListPlaylistAssignmentsUseCase`, `CreatePlaylistAssignmentsUseCase`, `DeletePlaylistAssignmentUseCase` | `/playlist-assignments` | `routes/playlist_assignments.py` | v0.13.4 |
+| `ListPlaylistAssignmentsUseCase`, `PreviewPlaylistAssignmentsUseCase`, `CreatePlaylistAssignmentsUseCase`, `DeletePlaylistAssignmentUseCase`, `RestorePlaylistAssignmentUseCase` | `/playlist-assignments` | `routes/playlist_assignments.py` | v0.13.4 |
 | Checkpoint query | `GET /imports/checkpoints` | `routes/imports.py` | v0.3.1 |
 | SSE progress streaming | `GET /operations/{id}/progress` | `routes/operations.py` | v0.3.1 |
 | `ListTracksUseCase` | `GET /tracks` | `routes/tracks.py` | v0.3.2 |

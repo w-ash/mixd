@@ -8,7 +8,6 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.entities.tag import TagEvent, TrackTag
 
 
@@ -44,16 +43,11 @@ class TagRepositoryProtocol(Protocol):
         pairs: Sequence[tuple[UUID, str]],
         *,
         user_id: str,
-        source: MetadataSource | None = None,
     ) -> Awaitable[list[tuple[UUID, str]]]:
         """Remove (track_id, tag) pairs. Returns the pairs actually removed.
 
         Missing rows are silently skipped (idempotent). Callers should
         write one ``TagEvent`` per returned pair.
-
-        When ``source`` is provided, only tags matching that source are
-        removed — used by the playlist-metadata-mapping flow to clear
-        only its own contributions without touching manual tags.
         """
         ...
 

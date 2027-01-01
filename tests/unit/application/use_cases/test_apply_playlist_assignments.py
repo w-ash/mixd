@@ -6,7 +6,7 @@ What a run does to ratings and tags is in
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from uuid import UUID, uuid7
+from uuid import uuid7
 
 from attrs import evolve
 import pytest
@@ -20,10 +20,7 @@ from src.application.use_cases.apply_playlist_assignments import (
     apply_to_operation_result,
 )
 from src.domain.entities import ConnectorPlaylist
-from src.domain.entities.playlist_assignment import (
-    PlaylistAssignment,
-    PlaylistAssignmentMember,
-)
+from src.domain.entities.playlist_assignment import PlaylistAssignment
 from src.domain.entities.shared import ConnectorPlaylistIdentifier
 from src.domain.exceptions import ConnectorAuthRequiredError
 from tests.fixtures import (
@@ -36,8 +33,8 @@ from tests.fixtures import (
 _CMD = ApplyPlaylistAssignmentsCommand(user_id="default", service="spotify")
 
 
-def _with_rule(playlist: ConnectorPlaylist, *members: UUID):
-    """A Star rule on the playlist that has handled these songs before."""
+def _with_rule(playlist: ConnectorPlaylist):
+    """A Star rule on the playlist."""
     uow, connector = make_mock_uow_with_connector()
     playlists = uow.get_connector_playlist_repository()
     playlists.get_identifiers.return_value = {
@@ -53,15 +50,7 @@ def _with_rule(playlist: ConnectorPlaylist, *members: UUID):
     )
     rules = uow.get_playlist_assignment_repository()
     rules.list_for_user.return_value = [rule]
-    rules.get_members_for_assignments.return_value = {
-        rule.id: [
-            PlaylistAssignmentMember(
-                user_id="default", assignment_id=rule.id, track_id=track_id
-            )
-            for track_id in members
-        ]
-    }
-    uow.get_like_repository().get_likes.return_value = []
+    rules.list_for_connector_playlist.return_value = [rule]
     uow.get_preference_repository().get_preferences.return_value = {}
     connector.get_playlist.return_value = playlist
     return uow, connector
@@ -104,38 +93,22 @@ async def test_the_rating_has_the_date_when_the_song_was_added(
     assert rating.preferred_at == rated_at
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [{"tracks_known": False}, {"tracks_known": False, "maybe_empty": True}],
-    ids=["withheld", "maybe empty"],
-)
-async def test_no_songs_is_not_an_empty_playlist(answer: dict[str, bool]) -> None:
-    """The service shows none, and doesn't say that there are none."""
-    playlist = evolve(_playlist([]), **answer)
-    uow, _ = _with_rule(playlist, uuid7())
+async def test_a_playlist_whose_songs_are_withheld_is_skipped() -> None:
+    """That is no run. The reason is the service's, so the run's record gives it."""
+    playlist = evolve(_playlist([]), tracks_known=False)
+    uow, _ = _with_rule(playlist)
 
     result = await ApplyPlaylistAssignmentsUseCase().execute(_CMD, uow)
 
     assert [f.connector_playlist_identifier for f in result.skipped] == [
         playlist.connector_playlist_identifier
     ]
-    rules = uow.get_playlist_assignment_repository()
-    [ran] = [call.args[0] for call in rules.record_run.await_args_list]
-    assert ran == []
+    uow.get_playlist_assignment_repository().record_run.assert_not_called()
     uow.get_checkpoint_repository().save_sync_checkpoint.assert_not_called()
 
 
-async def test_a_rule_on_a_playlist_that_never_had_songs_can_wait_for_them() -> None:
-    uow, _ = _with_rule(evolve(_playlist([]), tracks_known=False, maybe_empty=True))
-
-    result = await ApplyPlaylistAssignmentsUseCase().execute(_CMD, uow)
-
-    assert list(result.skipped) == []
-    assert result.assignments_processed == 1
-
-
 async def test_a_dead_sign_in_ends_the_run_and_changes_nothing() -> None:
-    uow, connector = _with_rule(_playlist([]), uuid7())
+    uow, connector = _with_rule(_playlist([]))
     connector.get_playlist.side_effect = ConnectorAuthRequiredError(
         "spotify", "reconnect", label="Spotify"
     )

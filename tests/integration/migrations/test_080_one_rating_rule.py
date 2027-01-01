@@ -135,8 +135,31 @@ def test_a_playlist_keeps_its_strongest_rating(engine: sa.Engine) -> None:
             action_value="star",
         )
 
+    # A removed rule stays, and its place is free for the same rule and for another.
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE playlist_assignments SET removed_at = now()"
+                " WHERE user_id = 'ann' AND action_value IN ('star', 'gym')"
+            )
+        )
+        for action, value in (("set_preference", "star"), ("add_tag", "gym")):
+            _ = _insert(
+                conn,
+                "playlist_assignments",
+                user_id="ann",
+                connector_playlist_id=both,
+                action_type=action,
+                action_value=value,
+            )
+
     engine.dispose()
     command.downgrade(alembic_config(), _before())
     assert _rules(engine) == kept
+    with engine.connect() as conn:
+        # The removed ones are gone, or the old unique key would refuse them.
+        assert conn.scalar(sa.text("SELECT count(*) FROM playlist_assignments")) == len(
+            kept
+        )
     command.upgrade(alembic_config(), _HEAD)
     assert _rules(engine) == kept

@@ -25,6 +25,11 @@ from src.application.use_cases._shared.mapping_guard import require_owned_mappin
 from src.application.use_cases._shared.playlist_resolver import require_playlist_link
 from src.application.use_cases._shared.sync_targets import SyncTargetSpec
 from src.application.use_cases.export_likes import count_exports
+from src.application.use_cases.preview_playlist_assignments import (
+    PreviewPlaylistAssignmentsCommand,
+    PreviewPlaylistAssignmentsResult,
+    PreviewPlaylistAssignmentsUseCase,
+)
 from src.application.workflows.nodes.config_accessors import (
     cfg_bool,
     cfg_str_or_none,
@@ -357,6 +362,20 @@ async def load_connector_playlist(
     return await _read(ctx, _fetch)
 
 
+async def load_replaced_rules(
+    ctx: ToolContext, playlist_ids: Sequence[UUID], rating: str
+) -> PreviewPlaylistAssignmentsResult:
+    """The rating rules that a new one would replace, and how many songs they rated."""
+    command = PreviewPlaylistAssignmentsCommand(ctx.user_id, playlist_ids, rating)
+    try:
+        return await execute_use_case(
+            lambda uow: PreviewPlaylistAssignmentsUseCase().execute(command, uow),
+            user_id=ctx.user_id,
+        )
+    except ValueError as exc:
+        raise ToolExecutionError(str(exc)) from exc
+
+
 def assignment_text(action_type: str, action_value: str) -> str:
     """What an assignment does to each track of its playlist."""
     if action_type == "add_tag":
@@ -383,7 +402,7 @@ async def connector_playlist_names(
 
 
 async def load_assignments(
-    ctx: ToolContext, assignment_ids: Sequence[UUID]
+    ctx: ToolContext, assignment_ids: Sequence[UUID], *, with_removed: bool = False
 ) -> list[tuple[PlaylistAssignment, ConnectorPlaylistLabel]]:
     """The user's assignments, each with what to call its service playlist.
 
@@ -394,7 +413,7 @@ async def load_assignments(
         uow: UnitOfWorkProtocol,
     ) -> list[tuple[PlaylistAssignment, ConnectorPlaylistLabel]]:
         rows = await uow.get_playlist_assignment_repository().list_for_ids(
-            assignment_ids, user_id=ctx.user_id
+            assignment_ids, user_id=ctx.user_id, with_removed=with_removed
         )
         by_id = {row.id: row for row in rows}
         _refuse_missing("assignment", (i for i in assignment_ids if i not in by_id))

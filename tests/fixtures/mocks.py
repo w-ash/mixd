@@ -616,7 +616,6 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     repo.set_preferences.return_value = overrides.pop("set_preferences", None)
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
     repo.count_by_state.return_value = overrides.pop("count_by_state", {})
-    repo.get_last_by_hand.return_value = overrides.pop("get_last_by_hand", {})
     repo.add_events.side_effect = overrides.pop(
         "add_events", lambda events, **kw: list(events)
     )
@@ -683,7 +682,8 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     repo.create_assignments.side_effect = overrides.pop(
         "create_assignments", lambda assignments, **kw: list(assignments)
     )
-    repo.delete_assignment.return_value = overrides.pop("delete_assignment", True)
+    repo.remove_assignment.return_value = overrides.pop("remove_assignment", True)
+    repo.list_songs_rated_by.return_value = overrides.pop("list_songs_rated_by", [])
     repo.get_members_for_assignments.return_value = overrides.pop(
         "get_members_for_assignments", {}
     )

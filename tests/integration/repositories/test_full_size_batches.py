@@ -183,7 +183,7 @@ async def test_songs_that_a_service_does_not_have(
     assert await recorder.forget_not_on_service(ids, **there) == 50_000
 
 
-async def test_tags_removed_by_an_assignment(
+async def test_tags_removed(
     db_session: AsyncSession, real_unit_of_work: UnitOfWorkProtocol
 ) -> None:
     ids = await seed_many_tracks(db_session, _WORKFLOW_TRACKS)
@@ -246,16 +246,14 @@ async def test_assignment_members(
         user_id=TEST_USER_ID,
     )
 
-    joined = [
+    handled = [
         PlaylistAssignmentMember(
             user_id=TEST_USER_ID, assignment_id=assignment.id, track_id=tid
         )
         for tid in ids
     ]
     now = datetime.now(UTC)
-    await repo.record_run(
-        [assignment.id], joined=joined, left=[], at=now, user_id=TEST_USER_ID
-    )
+    await repo.record_run([assignment.id], handled, at=now, user_id=TEST_USER_ID)
 
     members = await repo.get_members_for_assignments(
         [assignment.id], user_id=TEST_USER_ID
