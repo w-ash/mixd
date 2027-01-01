@@ -1278,6 +1278,6 @@ export const SCENARIOS: Scenario[] = [
   {
     name: "chat/import-running",
     path: "/chat",
-    act: converse([ASK.sync], "Start import"),
+    act: converse([ASK.sync], "Start sync"),
   },
 ];
