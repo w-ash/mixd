@@ -422,14 +422,15 @@ class TestMappingExternalUrl:
                 StoredToken(access_token="mut", extra_data={"storefront": "nz"}),
                 "https://music.apple.com/nz/song/1440806768",
             ),
-            (None, "https://music.apple.com/song/1440806768"),
+            (None, None),
         ],
         ids=["country known", "not signed in"],
     )
     async def test_an_apple_song_opens_in_the_users_country(
-        self, client: httpx2.AsyncClient, token: StoredToken | None, url: str
+        self, client: httpx2.AsyncClient, token: StoredToken | None, url: str | None
     ) -> None:
-        """An id of one country's catalog can lead nowhere in another."""
+        """An id of one country's catalog can lead nowhere in another, so there is no
+        link while nobody knows the country."""
         if token is not None:
             await get_token_storage().save_token("apple", TEST_USER_ID, token)
         track_id, _ = await _create_track_with_mapping(
