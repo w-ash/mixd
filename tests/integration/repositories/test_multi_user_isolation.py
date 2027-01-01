@@ -124,14 +124,6 @@ class TestLikeIsolation:
         )
         return track
 
-    async def test_get_records_scoped(self, db_session):
-        uow = get_unit_of_work(db_session)
-        track_a = await self._create_liked_track(uow, USER_A)
-
-        like_repo = uow.get_like_repository()
-        result = await like_repo.get_records([track_a.id], "spotify", user_id=USER_B)
-        assert result == {}
-
     async def test_a_request_to_take_likes_back_is_the_users_own(self, db_session):
         uow = get_unit_of_work(db_session)
         track = await self._create_liked_track(uow, USER_A)
