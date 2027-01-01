@@ -274,7 +274,7 @@ kept_conflict_likes AS (
     UPDATE track_likes winner
     SET liked_at = CASE
             WHEN winner.taken_back_at IS NOT NULL AND loser_taken_back_at IS NULL
-            THEN loser_liked_at ELSE winner.liked_at
+            THEN loser_liked_at ELSE COALESCE(winner.liked_at, loser_liked_at)
         END,
         removal_asked_at = CASE
             WHEN loser_taken_back_at IS NULL

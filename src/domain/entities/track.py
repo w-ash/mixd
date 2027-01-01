@@ -244,6 +244,7 @@ class TrackLike:
     track_id: UUID
     service: str
     user_id: str
+    # None: unknown, and the song was a Nah or Skip when mixd found the like.
     liked_at: datetime | None = None
     updated_at: datetime | None = None
     # When the user turned the song down. The next export takes the like back there.

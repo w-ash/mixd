@@ -112,13 +112,14 @@ def turned_down_after_like(rating: TrackPreference | None, liked_at: datetime) -
 
 
 def lowered_on_the_way(
-    rating: TrackPreference, liked: Collection[PreferenceState]
+    rating: TrackPreference | None, liked: Collection[PreferenceState]
 ) -> bool:
     """mixd sent the like for a rating that the user changed meanwhile.
 
-    Each rating that is too low counts, also a Hmm: the like is mixd's own.
+    Each rating that is too low counts, also a Hmm or none at all: the like is mixd's
+    own. Only the user clears a rating.
     """
-    return rating.source == "manual" and rating.state not in liked
+    return rating is None or (rating.source == "manual" and rating.state not in liked)
 
 
 async def follow_ratings_by_hand(

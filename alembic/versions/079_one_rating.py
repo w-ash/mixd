@@ -11,6 +11,9 @@ there was deleted from its record until now, and only its ``mixd`` like is left.
 on record again, so that no export likes the song there against the user's will. Only a
 song that one import from Apple Music brought is known to have had no like there.
 
+From this release on, a like without a date is one that waits for an import to date it,
+and can be taken back then. So a stored one that has none gets the date of its row.
+
 ``track_likes.removal_asked_at`` marks a like that the next export takes back,
 ``rating_before`` is the rating that the song had before that, and ``taken_back_at``
 marks a like that an export took back. The stored ratings can be ``skip``.
@@ -212,6 +215,9 @@ def upgrade() -> None:
     op.execute(sa.text(_RATE_LIKED_SONGS))
     op.execute(sa.text(_REMEMBER_TAKEN_BACK))
     op.execute(sa.text("DELETE FROM track_likes WHERE service = 'mixd'"))
+    op.execute(
+        sa.text("UPDATE track_likes SET liked_at = created_at WHERE liked_at IS NULL")
+    )
     _rewrite_definitions(_START_FROM_RATINGS)
 
 

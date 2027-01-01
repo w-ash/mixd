@@ -98,6 +98,7 @@ class TestLikedStatus:
         One that was taken back goes, unless the next export could send it again.
         """
         new, old, taken_back, unanswered = make_tracks(4)
+        before = datetime.now(UTC)
 
         _, uow = await _check_likes(
             new,
@@ -110,9 +111,10 @@ class TestLikedStatus:
         )
 
         likes = uow.get_like_repository()
-        likes.save_track_likes_batch.assert_awaited_once_with(
-            [(new.id, "spotify", None)], user_id=TEST_USER_ID
-        )
+        [stored] = likes.save_track_likes_batch.await_args_list
+        [(song, service, liked_at)] = stored.args[0]
+        assert (song, service) == (new.id, "spotify")
+        assert before <= liked_at <= datetime.now(UTC)
         gone = [
             like
             for call in likes.delete_track_likes_batch.await_args_list

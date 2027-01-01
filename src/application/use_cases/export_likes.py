@@ -367,9 +367,9 @@ async def _store_sent(run: _Export, sent: Mapping[UUID, TrackPreference]) -> Non
     now = datetime.now(UTC)
     await like_repo.ask_removals(
         [
-            (song, service, now, sent[song].state)
-            for song, rating in rated.items()
-            if lowered_on_the_way(rating, run.ratings)
+            (song, service, now, rating.state)
+            for song, rating in sent.items()
+            if lowered_on_the_way(rated.get(song), run.ratings)
         ],
         user_id=user_id,
     )

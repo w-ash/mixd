@@ -149,7 +149,7 @@ class _World:
 
     async def _records(self, ids: Sequence[UUID], service: str, **_: object):
         return {
-            one: TrackLike(track_id=one, service=service, user_id=TEST_USER_ID)
+            one: TrackLike(one, service, TEST_USER_ID, liked_at=_START)
             for one in ids
             if one in self.liked
         }

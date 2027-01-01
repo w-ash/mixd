@@ -404,17 +404,16 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         A refreshed one is a like again: not to be taken back, nor taken back already.
 
         Args:
-            likes: List of (track_id, service, liked_at) tuples. A ``None``
-                ``liked_at`` is stamped with the current time.
+            likes: List of (track_id, service, liked_at) tuples. ``None`` says that
+                nobody knows if the like is older than the song's Nah or Skip.
             user_id: Owner's user ID.
         """
-        now = datetime.now(UTC)
         entities: list[dict[str, object]] = [
             {
                 "user_id": user_id,
                 "track_id": track_id,
                 "service": service,
-                "liked_at": liked_at or now,
+                "liked_at": liked_at,
                 "removal_asked_at": None,
                 "taken_back_at": None,
             }

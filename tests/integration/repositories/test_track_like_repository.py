@@ -47,16 +47,13 @@ class TestLikeUnlikeRoundTrip:
         user_id = TEST_USER_ID
         track = await track_repo.save_track(_new_track(user_id))
 
-        before = datetime.now(UTC)
         await like_repo.save_track_likes_batch(
             [(track.id, "spotify", None)], user_id=user_id
         )
         stored = await like_repo.get_records([track.id], "spotify", user_id=user_id)
         assert stored.keys() == {track.id}
-        # No liked_at given: the like is stamped with the time it was saved.
-        liked_at = stored[track.id].liked_at
-        assert liked_at is not None
-        assert before <= liked_at <= datetime.now(UTC)
+        # An import can still date it, so it must not look dated.
+        assert stored[track.id].liked_at is None
 
         deleted = await like_repo.delete_track_likes_batch(
             [(track.id, "spotify")], user_id=user_id
