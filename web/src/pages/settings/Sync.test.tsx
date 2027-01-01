@@ -306,10 +306,10 @@ describe("sync cards", () => {
     const likes = await findCard("Likes from Spotify");
     expect(await within(likes).findByText("Last sync:")).toBeInTheDocument();
     expect(
-      within(likes).getByText("40 of 100 tracks imported"),
+      within(likes).getByText("40 likes on record, 100 on Spotify"),
     ).toBeInTheDocument();
     const loves = await findCard("Likes to Last.fm");
-    expect(within(loves).queryByText(/imported/)).not.toBeInTheDocument();
+    expect(within(loves).queryByText(/on record/)).not.toBeInTheDocument();
   });
 
   it("says how many likes an export will send before it is turned on", async () => {

@@ -157,7 +157,7 @@ class TestSyncCheckpointView:
         assert result["target"] == "spotify:likes"
         assert result["last_sync_timestamp"] == "2026-07-03T00:00:00+00:00"
         assert result["has_previous_sync"] is True
-        assert result["local_count"] == 42
+        assert result["likes_on_record"] == 42
         assert result["remote_total"] == 50
 
     async def test_an_unknown_target_names_the_valid_ones(self) -> None:

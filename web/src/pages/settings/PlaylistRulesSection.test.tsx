@@ -130,8 +130,9 @@ describe("PlaylistRulesSection", () => {
     );
 
     const star = await block("Star");
-    expect(star).toHaveTextContent("2 playlists · 1,210 songs");
+    expect(star).toHaveTextContent("2 playlists · 1,210 songs so far");
     expect(within(star).getByText("Best of 2025")).toBeInTheDocument();
+    expect(star).toHaveTextContent("1,200 songs so far · ran");
     expect(await block("Hmm")).toHaveTextContent("hasn't run yet");
     expect(await block("mood:chill")).toHaveTextContent(
       "Not in your account any more",
