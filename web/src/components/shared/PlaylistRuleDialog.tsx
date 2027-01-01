@@ -196,6 +196,14 @@ export function PlaylistRuleDialog({
       ? "the other playlist"
       : `the other ${firstRuleCount} playlists`;
   const which = replacedCount > 0 ? others : these;
+  const describeSongs = () => {
+    const added = `Each song that you add on ${connector.display_name}`;
+    // Until the server has said what is replaced, only this is sure.
+    if (!isTag && !preview) return `${added} gets it.`;
+    return firstRuleCount === 0
+      ? `${added} from now on gets it.`
+      : `The songs in ${which} get it now, and so does each song that you add on ${connector.display_name} later.`;
+  };
 
   const create = useCreateAssignmentsApiV1PlaylistAssignmentsPost({
     mutation: {
@@ -255,11 +263,9 @@ export function PlaylistRuleDialog({
             ? `Rule for '${only.name}'`
             : `Rule for ${pluralize(playlists.length, "playlist")}`}
         </DialogTitle>
-        <DialogDescription>
-          {firstRuleCount === 0
-            ? `Each song that you add on ${connector.display_name} from now on gets it.`
-            : `The songs in ${which} get it now, and so does each song that you add on ${connector.display_name} later.`}{" "}
-          What you change in mixd after that stays.
+        {/* The height of the longest text, so that no answer moves what is below. */}
+        <DialogDescription className="min-h-15">
+          {describeSongs()} What you change in mixd after that stays.
         </DialogDescription>
       </DialogHeader>
 

@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -165,6 +165,38 @@ describe("PlaylistRuleDialog", () => {
     );
     expect(
       await screen.findByText(/^Changed 42 songs to Yah\./),
+    ).toBeInTheDocument();
+  });
+
+  it("doesn't say that the songs get it now before it knows", async () => {
+    setup([playlist("p-1", STAR)], {
+      replaces: [["Playlist p-1", "star"]],
+    });
+    const now = /get it now/;
+    await screen.findByRole("button", { name: /^Star/ });
+    expect(screen.queryByText(now)).not.toBeInTheDocument();
+    server.use(
+      http.post(
+        "*/api/v1/playlist-assignments/preview",
+        () => delay("infinite"),
+        {
+          once: true,
+        },
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /^Yah/ }));
+    expect(add()).toHaveAccessibleDescription(
+      "Checking which rule this one replaces…",
+    );
+    expect(screen.queryByText(now)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/^Each song that you add on Spotify gets it\./),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Hmm/ }));
+    expect(
+      await screen.findByText(/from now on gets it\./),
     ).toBeInTheDocument();
   });
 
