@@ -294,6 +294,9 @@ describe("ConnectorPlaylistPickerDialog", () => {
     const created: unknown[] = [];
     const operation = { operation_id: "op-1", run_id: "run-1" };
     server.use(
+      http.post("*/api/v1/playlist-assignments/preview", () =>
+        HttpResponse.json({ replaces: [], song_count: 0 }),
+      ),
       http.post("*/api/v1/playlist-assignments", async ({ request }) => {
         created.push(await request.json());
         return HttpResponse.json(
@@ -316,7 +319,9 @@ describe("ConnectorPlaylistPickerDialog", () => {
       screen.getByRole("button", { name: "Continue with 3 playlists" }),
     );
     await userEvent.click(await screen.findByRole("button", { name: /^Star/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    const add = screen.getByRole("button", { name: "Add rule" });
+    await waitFor(() => expect(add).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(add);
 
     await waitFor(() => expect(onRuleCreated).toHaveBeenCalledWith(operation));
     expect(created).toEqual([

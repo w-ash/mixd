@@ -46,11 +46,12 @@ const rule = (
 
 const TAG = { action_type: "add_tag", action_value: "mood:chill" } as const;
 
-/** The section over a server that keeps its rules, and fails to delete some. */
+/** The section over a server that keeps its rules, and refuses what the test says. */
 function setup(...rules: AssignmentSchema[]) {
   const failing = new Map<string, number>();
   const deleted: string[] = [];
-  const created: unknown[] = [];
+  const restored: string[] = [];
+  const conflicts = new Set<string>();
   const runs: string[] = [];
   let kept = rules;
   server.use(
@@ -71,12 +72,18 @@ function setup(...rules: AssignmentSchema[]) {
       kept = kept.filter(({ id }) => id !== params.id);
       return new HttpResponse(null, { status: 204 });
     }),
-    http.post("*/api/v1/playlist-assignments", async ({ request }) => {
-      created.push(await request.json());
-      return HttpResponse.json(
-        { assignments: [], operation: { operation_id: "op-1", run_id: null } },
-        { status: 202 },
-      );
+    http.post("*/api/v1/playlist-assignments/:id/restore", ({ params }) => {
+      const id = String(params.id);
+      if (conflicts.has(id)) {
+        return HttpResponse.json(
+          { error: { code: "CONFLICT", message: "It has another rule" } },
+          { status: 409 },
+        );
+      }
+      restored.push(id);
+      const back = rules.find((r) => r.id === id) as AssignmentSchema;
+      kept = [...kept, back];
+      return HttpResponse.json(back);
     }),
     http.post("*/api/v1/sync/targets/:target/run", ({ params }) => {
       runs.push(decodeURIComponent(String(params.target)));
@@ -101,7 +108,7 @@ function setup(...rules: AssignmentSchema[]) {
       <Toaster />
     </>,
   );
-  return { deleted, created, runs, failing };
+  return { deleted, restored, conflicts, runs, failing };
 }
 
 const block = (name: string) =>
@@ -134,15 +141,18 @@ describe("PlaylistRulesSection", () => {
         .getAllByRole("region", { name: / rule$/ })
         .map((r) => r.getAttribute("aria-label")),
     ).toEqual(["Star rule", "Hmm rule", "mood:chill rule"]);
+    expect(star).toHaveTextContent(
+      "A song you add becomes a Star, unless you rated it Nah or Skip since.",
+    );
     expect(
       screen.getByText(
-        /falls back to the rating of another rule, to the one you gave it before, or to Yah/,
+        "A song that you take out of a playlist keeps its rating and tags.",
       ),
-    ).toHaveTextContent("To empty a playlist and keep what it gave");
+    ).toBeInTheDocument();
   });
 
-  it("removes a rule from all of its playlists, and Undo makes it again", async () => {
-    const { deleted, created } = setup(
+  it("removes a rule from all of its playlists, and Undo brings it back", async () => {
+    const { deleted, restored } = setup(
       rule("1", "Best"),
       rule("2", "Best of 2025"),
       rule("3", "Chill", TAG),
@@ -166,20 +176,12 @@ describe("PlaylistRulesSection", () => {
     ).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() =>
-      expect(created).toEqual([
-        {
-          connector_playlist_ids: ["db-1", "db-2"],
-          action_type: "set_preference",
-          action_value: "star",
-          only_songs_added_later: true,
-        },
-      ]),
-    );
+    expect(await block("Star")).toHaveTextContent("2 playlists · 20 songs");
+    expect(restored.toSorted()).toEqual(["1", "2"]);
   });
 
   it("says which playlist kept its rule, and undoes the ones that lost it", async () => {
-    const { created, failing } = setup(
+    const { restored, failing } = setup(
       rule("1", "Best"),
       rule("2", "Best of 2025"),
       rule("3", "Best of 2024"),
@@ -199,11 +201,7 @@ describe("PlaylistRulesSection", () => {
     expect(await block("Star")).toHaveTextContent("1 playlist ·");
 
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() =>
-      expect(created).toEqual([
-        expect.objectContaining({ connector_playlist_ids: ["db-1", "db-3"] }),
-      ]),
-    );
+    await waitFor(() => expect(restored.toSorted()).toEqual(["1", "3"]));
   });
 
   it("counts a rule that is gone already as removed", async () => {
@@ -236,59 +234,54 @@ describe("PlaylistRulesSection", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("asks before it removes a rule that can't be made again", async () => {
-    const { deleted } = setup(rule("1", "Gone", { accessible: false }));
-    const remove = await screen.findByRole("button", {
-      name: "Remove the Star rule",
-    });
-
-    await userEvent.click(remove);
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent(
-      "'Gone' is no longer in your account, so you can't make this rule again.",
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Cancel" }),
-    );
-    expect(deleted).toEqual([]);
-
-    await userEvent.click(remove);
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Remove rule" }),
-    );
-
-    expect(
-      await screen.findByText("Removed the Star rule from 'Gone'"),
-    ).toBeInTheDocument();
-    expect(deleted).toEqual(["1"]);
-    expect(
-      screen.queryByRole("button", { name: "Undo" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("says which playlist an Undo leaves without the rule", async () => {
-    const { created } = setup(
-      rule("1", "Best"),
-      rule("2", "Gone", { accessible: false }),
+  it("brings back a rule for a playlist that is no longer in the account", async () => {
+    const { deleted, restored } = setup(
+      rule("1", "Gone", { accessible: false }),
     );
 
     await userEvent.click(
       await screen.findByRole("button", { name: "Remove the Star rule" }),
     );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(await block("Star")).toHaveTextContent("Gone");
+    expect(deleted).toEqual(["1"]);
+    expect(restored).toEqual(["1"]);
+  });
+
+  it("names the playlist that has another rating rule since, and brings back the others", async () => {
+    const { conflicts } = setup(rule("1", "Best"), rule("2", "Best of 2025"));
+    conflicts.add("2");
+
     await userEvent.click(
-      await screen.findByRole("button", { name: "Remove rule" }),
+      await screen.findByRole("button", { name: "Remove the Star rule" }),
     );
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
 
-    expect(await screen.findByText("Undone")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Not for 'Gone', because it is no longer in your account.",
+      await screen.findByText(
+        "'Best of 2025' has another rating rule now. The rule is back on 'Best'.",
       ),
     ).toBeInTheDocument();
-    expect(created).toEqual([
-      expect.objectContaining({ connector_playlist_ids: ["db-1"] }),
-    ]);
+    expect(await block("Star")).toHaveTextContent("1 playlist ·");
+    expect(
+      screen.queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says once, on the rule, that the service gives no songs for its playlist", async () => {
+    setup(
+      rule("1", "Best"),
+      rule("2", "Old", { unreadable_since: "2026-12-03T12:00:00Z" }),
+    );
+
+    const star = await block("Star");
+    expect(
+      within(star).getByText(
+        "No songs from Spotify since Dec 3, 2026. The playlist is deleted or empty.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(star).getAllByText(/ran /)).toHaveLength(1);
   });
 
   it("removes one playlist from a rule", async () => {

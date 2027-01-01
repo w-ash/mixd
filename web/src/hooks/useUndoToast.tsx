@@ -27,8 +27,6 @@ interface UndoOptions {
   description?: string;
   /** Takes the change back. A rejection offers Try again. */
   undo: () => Promise<unknown>;
-  /** What the undo couldn't bring back, shown under "Undone". */
-  undoneDescription?: string;
   /** How long the offer stands. The default is 20 seconds. */
   duration?: number;
   /**
@@ -122,7 +120,7 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
       setCurrent(null);
       toasts.success("Undone", {
         id: offer.id,
-        description: offer.undoneDescription,
+        description: undefined,
         duration: undefined,
         action: undefined,
       });

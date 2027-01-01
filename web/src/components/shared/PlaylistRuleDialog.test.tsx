@@ -11,6 +11,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "#/test/test-utils";
 
 import { PlaylistRuleDialog } from "./PlaylistRuleDialog";
@@ -32,18 +33,45 @@ const playlist = (
 
 const STARTED = { operation_id: "op-1", run_id: null };
 
-/** `running`: a sync of the rules runs already, so the server starts none. */
+/**
+ * `running`: a sync of the rules runs already, so the server starts none.
+ * `replaces`: the rating rules that the server says a new one replaces.
+ */
 function setup(
   playlists: ReturnType<typeof playlist>[],
-  { running = false } = {},
+  {
+    running = false,
+    replaces = [],
+    song_count = 0,
+    changed_count = 0,
+  }: {
+    running?: boolean;
+    replaces?: [name: string, rating: string][];
+    song_count?: number;
+    changed_count?: number;
+  } = {},
 ) {
   const created: unknown[] = [];
   server.use(
     http.get("*/api/v1/tags", () => HttpResponse.json([])),
+    http.post("*/api/v1/playlist-assignments/preview", () =>
+      HttpResponse.json({
+        replaces: replaces.map(([playlist_name, action_value], i) => ({
+          connector_playlist_id: `p-${i}`,
+          playlist_name,
+          action_value,
+        })),
+        song_count,
+      }),
+    ),
     http.post("*/api/v1/playlist-assignments", async ({ request }) => {
       created.push(await request.json());
       return HttpResponse.json(
-        { assignments: [], operation: running ? null : STARTED },
+        {
+          assignments: [],
+          operation: running ? null : STARTED,
+          changed_count,
+        },
         { status: 202 },
       );
     }),
@@ -94,30 +122,141 @@ describe("PlaylistRuleDialog", () => {
     ]);
   });
 
-  it("starts from the rating that the playlist gives, and says that a new one replaces it", async () => {
-    setup([playlist("p-1", STAR)]);
-
+  it("asks what happens to the songs that the old rule rated, before it saves", async () => {
+    const { created } = setup([playlist("p-1", STAR)], {
+      replaces: [["Playlist p-1", "star"]],
+      song_count: 42,
+      changed_count: 42,
+    });
     expect(await screen.findByRole("button", { name: /^Star/ })).toBePressed();
     expect(add()).toHaveAttribute("aria-disabled", "true");
 
     await userEvent.click(screen.getByRole("button", { name: /^Yah/ }));
+    const question = await screen.findByRole("group", {
+      name: "42 songs still have the Star that it gave them. What happens to them?",
+    });
+    const [change, keep] = within(question).getAllByRole("radio");
+    expect(change).toHaveAccessibleName("Change to Yah");
+    expect(keep).toHaveAccessibleName("Keep as Star");
+    expect(change).not.toBeChecked();
+    expect(keep).not.toBeChecked();
+    expect(add()).toHaveAccessibleDescription(
+      "Choose what happens to the 42 songs first.",
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Songs that you rated yourself stay");
+    expect(dialog).toHaveTextContent("takes no like back");
+
+    await userEvent.click(change);
+    await userEvent.click(add());
+
+    await waitFor(() =>
+      expect(created).toEqual([
+        {
+          connector_playlist_ids: ["p-1"],
+          action_type: "set_preference",
+          action_value: "yah",
+          replaced_ratings: "change",
+        },
+      ]),
+    );
     expect(
-      screen.getByText(/takes the place of the rating rule/),
+      await screen.findByText(/^Changed 42 songs to Yah\./),
     ).toBeInTheDocument();
-    expect(add()).not.toHaveAttribute("aria-disabled");
   });
 
-  it("counts the playlists whose rating rule it replaces", async () => {
-    setup([playlist("p-1", STAR), playlist("p-2"), playlist("p-3", STAR)]);
-
-    await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
-    expect(
-      screen.getByText(/^2 playlists already have another rating rule/),
-    ).toBeInTheDocument();
+  it("asks again when the user picks another rating, and can keep the old ratings", async () => {
+    const { created } = setup([playlist("p-1"), playlist("p-2")], {
+      replaces: [
+        ["Playlist p-1", "hmm"],
+        ["Playlist p-2", "yah"],
+      ],
+      song_count: 1,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /^Skip/ }));
+    await userEvent.click(
+      await screen.findByRole("radio", { name: "Change to Skip" }),
+    );
 
     await userEvent.click(screen.getByRole("button", { name: /^Star/ }));
-    expect(screen.queryByText(/another rating rule/)).not.toBeInTheDocument();
-    expect(add()).not.toHaveAttribute("aria-disabled");
+    const keep = await screen.findByRole("radio", { name: "Keep as it is" });
+    expect(
+      screen.getByRole("radio", { name: "Change to Star" }),
+    ).not.toBeChecked();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "2 playlists have another rating rule. This one takes its place.",
+    );
+    // A better rating can't cost a like.
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("like back");
+
+    await userEvent.click(keep);
+    await userEvent.click(add());
+    await waitFor(() =>
+      expect(created).toEqual([
+        expect.objectContaining({
+          action_value: "star",
+          replaced_ratings: "keep",
+        }),
+      ]),
+    );
+  });
+
+  it("asks nothing when no rule is replaced", async () => {
+    const { created } = setup([playlist("p-1")]);
+    await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
+    await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
+    expect(screen.queryByText(/takes its place/)).not.toBeInTheDocument();
+
+    await userEvent.click(add());
+    await waitFor(() =>
+      expect(created).toEqual([
+        {
+          connector_playlist_ids: ["p-1"],
+          action_type: "set_preference",
+          action_value: "yah",
+        },
+      ]),
+    );
+  });
+
+  it("replaces a rule without a question when no song has its rating", async () => {
+    const { created } = setup([playlist("p-1", STAR)], {
+      replaces: [["Playlist p-1", "star"]],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
+    expect(await screen.findByText(/takes its place/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /^Keep/ }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(add());
+    await waitFor(() =>
+      expect(created).toEqual([
+        expect.objectContaining({ replaced_ratings: "keep" }),
+      ]),
+    );
+  });
+
+  it("adds no rating rule while it can't tell what the rule replaces", async () => {
+    const { created } = setup([playlist("p-1")]);
+    server.use(
+      http.post(
+        "*/api/v1/playlist-assignments/preview",
+        () =>
+          HttpResponse.json(
+            { error: { code: "BAD_REQUEST", message: "No" } },
+            { status: 400 },
+          ),
+        { once: true },
+      ),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await userEvent.click(add());
+    expect(created).toEqual([]);
+
+    await userEvent.click(again);
+    await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
   });
 
   it("says that the next run applies a rule that is saved while a sync runs", async () => {
@@ -126,6 +265,7 @@ describe("PlaylistRuleDialog", () => {
     });
 
     await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
+    await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(add());
 
     expect(await screen.findByText("Rule added")).toBeInTheDocument();
@@ -152,19 +292,22 @@ describe("PlaylistRuleDialog", () => {
     expect(add()).toHaveAccessibleDescription("Choose a tag first.");
   });
 
-  it("says what happens to the ratings that the songs have, and when one leaves", async () => {
+  it.each([
+    [
+      "Star",
+      "A song you add becomes a Star, unless you rated it Nah or Skip since.",
+    ],
+    [
+      "Yah",
+      "A song you add becomes a Yah, unless you rated it Nah or Skip since. A Star stays a Star.",
+    ],
+    ["Hmm", "A song you add becomes a Hmm, unless it has a rating already."],
+    ["Nah", "A song you add becomes a Nah, unless it has a better rating."],
+  ])("says what a %s rule does, in one sentence", async (name, sentence) => {
     setup([playlist("p-1")]);
-
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("never lowers a rating");
-    expect(dialog).toHaveTextContent(
-      "falls back to the rating of another rule, to the one you gave it before, or to Yah if you like it on a service",
+    await userEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`^${name}`) }),
     );
-
-    await userEvent.click(screen.getByRole("radio", { name: "A tag" }));
-    expect(dialog).not.toHaveTextContent("never lowers a rating");
-    expect(dialog).toHaveTextContent(
-      "loses the tag, unless another rule gives it",
-    );
+    expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 });

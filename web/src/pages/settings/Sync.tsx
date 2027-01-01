@@ -9,7 +9,6 @@ import {
 } from "#/api/generated/imports/imports";
 import type {
   CheckpointStatusSchema,
-  SyncKind,
   SyncTargetSchema,
 } from "#/api/generated/model";
 import {
@@ -23,61 +22,33 @@ import { QueryStates } from "#/components/shared/QueryStates";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { BlocksSkeleton } from "#/components/shared/skeletons";
 import { SegmentedControl } from "#/components/ui/segmented-control";
-import { Switch } from "#/components/ui/switch";
 import { useImportOperation } from "#/hooks/useImportOperation";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { formatCount } from "#/lib/format";
 import { isSettled } from "#/lib/import-queue";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
-import { pluralSuffix } from "#/lib/pluralize";
 import { IMPORT_MODE_COPY, SYNC_KIND_COPY } from "#/lib/sync-target";
 import { toasts } from "#/lib/toasts";
-import {
-  describeWaitingLikes,
-  ExportLikesDialog,
-  NOT_COUNTED,
-  waitingLikes,
-} from "#/pages/settings/ExportLikesDialog";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
-import { LikesFromField } from "#/pages/settings/LikesFromField";
+import { LikesCard } from "#/pages/settings/LikesCard";
 import { OperationCard } from "#/pages/settings/OperationCard";
 import { PlaylistRulesSection } from "#/pages/settings/PlaylistRulesSection";
 
 // ─── Import Operations ──────────────────────────────────────────
 
-/** One card for any sync: what it moves and how comes from the server's list. */
-function SyncTargetCard({
+/** One card for an import of plays: how it reads comes from the server's list. */
+function PlaysCard({
   target,
   checkpoint,
-  isCounting,
 }: {
   target: SyncTargetSchema;
   checkpoint: CheckpointStatusSchema | undefined;
-  /** True until the checkpoints have loaded, or failed to. */
-  isCounting: boolean;
 }) {
   const [mode, setMode] = useState(target.modes[0]);
-  const [startAgain, setStartAgain] = useState(false);
   const operation = useImportOperation(
     useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
     target.label,
   );
-  const [isAsking, setIsAsking] = useState(false);
-  const copy = SYNC_KIND_COPY[target.kind];
-  const isExport = target.kind === "likes_export";
-  const waiting = waitingLikes(checkpoint);
-  const start = (limit?: number) =>
-    operation.trigger(
-      {
-        target: target.id,
-        data: {
-          ...(mode && { mode }),
-          ...(startAgain && { force: true }),
-          ...(limit !== undefined && { limit }),
-        },
-      },
-      () => setStartAgain(false),
-    );
+  const copy = SYNC_KIND_COPY.plays;
 
   return (
     <OperationCard
@@ -89,9 +60,8 @@ function SyncTargetCard({
       runId={operation.runId}
       operationType={`sync:${target.id}`}
       isPending={operation.isPending}
-      onTrigger={() => (isExport ? setIsAsking(true) : start())}
-      triggerDisabled={
-        isExport && (!waiting || waiting.toSend + waiting.toTakeBack === 0)
+      onTrigger={() =>
+        operation.trigger({ target: target.id, data: mode ? { mode } : {} })
       }
       triggerLabel={copy.action}
       target={target}
@@ -114,62 +84,10 @@ function SyncTargetCard({
           </p>
         </div>
       )}
-      {target.kind === "likes" && checkpoint && (
-        <LikesProgress checkpoint={checkpoint} />
-      )}
-      {isExport && <LikesFromField service={target.service} />}
-      {isExport &&
-        !isCounting &&
-        (waiting ? (
-          <p className="mt-2 font-mono text-xs text-text-muted">
-            {describeWaitingLikes(waiting)}
-          </p>
-        ) : (
-          <p className="mt-2 text-xs text-status-expired">{NOT_COUNTED}</p>
-        ))}
-      {target.kind === "likes" && checkpoint && (
-        <label
-          htmlFor={`start-again-${target.id}`}
-          className="mt-2 flex items-center gap-2"
-        >
-          <Switch
-            id={`start-again-${target.id}`}
-            size="sm"
-            checked={startAgain}
-            onCheckedChange={setStartAgain}
-          />
-          <span className="font-body text-xs text-text-muted">
-            Re-import entire library
-          </span>
-        </label>
-      )}
       {target.note && (
         <p className="mt-2 text-xs text-text-faint">{target.note}</p>
       )}
-      {isExport && waiting && (
-        <ExportLikesDialog
-          target={target}
-          waiting={waiting}
-          open={isAsking}
-          onOpenChange={setIsAsking}
-          onSend={start}
-        />
-      )}
     </OperationCard>
-  );
-}
-
-/** How many of the service's likes are here, once an import has counted them. */
-function LikesProgress({ checkpoint }: { checkpoint: CheckpointStatusSchema }) {
-  const { local_count: here, remote_total: there } = checkpoint;
-  if (here == null) return null;
-  const hasGap = there != null && here < there * 0.95;
-  return (
-    <p className="mt-2 font-mono text-xs text-text-muted">
-      {hasGap
-        ? `${formatCount(here)} of ${formatCount(there)} track${pluralSuffix(there)} imported`
-        : `${formatCount(here)} track${pluralSuffix(here)} imported`}
-    </p>
   );
 }
 
@@ -298,36 +216,19 @@ function SpotifyHistoryImport() {
 
 // ─── Page ───────────────────────────────────────────────────────
 
-/** The cards of the targets that move one of `kinds`, then the page's own. */
-function SyncCards({
-  kinds,
-  targets,
-  checkpoints,
+/** Brings the cards of a list in one after another. */
+function CardEntrance({
+  index,
   children,
 }: {
-  kinds: readonly SyncKind[];
-  targets: SyncTargetSchema[];
-  /** Undefined while they load. */
-  checkpoints: CheckpointStatusSchema[] | undefined;
-  children?: React.ReactNode;
+  index: number;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-3">
-      {targets
-        .filter((target) => kinds.includes(target.kind))
-        .map((target, index) => (
-          <div
-            key={target.id}
-            className="animate-fade-up"
-            style={{ animationDelay: `${index * 75}ms` }}
-          >
-            <SyncTargetCard
-              target={target}
-              checkpoint={checkpoints?.find((cp) => cp.target === target.id)}
-              isCounting={checkpoints === undefined}
-            />
-          </div>
-        ))}
+    <div
+      className="animate-fade-up"
+      style={{ animationDelay: `${index * 75}ms` }}
+    >
       {children}
     </div>
   );
@@ -349,6 +250,10 @@ export function Sync() {
       query: { staleTime: STALE.STATIC },
     });
   const targets = data?.status === 200 ? data.data.data : [];
+  const likes = Map.groupBy(
+    targets.filter(({ kind }) => kind === "likes" || kind === "likes_export"),
+    ({ service }) => service,
+  );
 
   return (
     <div>
@@ -383,43 +288,43 @@ export function Sync() {
               title="Listening History"
               description="Your play counts across services — scrobbles, stream history, and data exports."
             />
-            <SyncCards
-              kinds={["plays"]}
-              targets={targets}
-              checkpoints={checkpoints}
-            >
-              <SpotifyHistoryImport />
-            </SyncCards>
+            {targets
+              .filter(({ kind }) => kind === "plays")
+              .map((target, index) => (
+                <CardEntrance key={target.id} index={index}>
+                  <PlaysCard
+                    target={target}
+                    checkpoint={loadedCheckpoints.find(
+                      (c) => c.target === target.id,
+                    )}
+                  />
+                </CardEntrance>
+              ))}
+            <SpotifyHistoryImport />
           </section>
 
-          <section className="space-y-3">
-            <SectionHeader
-              title="Likes Become Ratings"
-              description="A new like on a service makes the song at least a Yah here. It never lowers a Star."
-            />
-            <SyncCards
-              kinds={["likes"]}
-              targets={targets}
-              checkpoints={checkpoints}
-            />
-          </section>
+          {likes.size > 0 && (
+            <section className="space-y-3">
+              <SectionHeader
+                title="Likes"
+                description="Choose what a like means on each service. It counts from now on: the ratings and likes that you have stay as they are."
+              />
+              {[...likes].map(([service, syncs], index) => (
+                <CardEntrance key={service} index={index}>
+                  <LikesCard
+                    service={service}
+                    targets={syncs}
+                    checkpoints={checkpoints}
+                  />
+                </CardEntrance>
+              ))}
+            </section>
+          )}
 
           <PlaylistRulesSection
             targets={targets}
             checkpoints={loadedCheckpoints}
           />
-
-          <section className="space-y-3">
-            <SectionHeader
-              title="Ratings Become Likes"
-              description="Choose from which rating mixd likes a song on each service. A new choice sends more or fewer likes, and takes none back."
-            />
-            <SyncCards
-              kinds={["likes_export"]}
-              targets={targets}
-              checkpoints={checkpoints}
-            />
-          </section>
         </div>
       </QueryStates>
     </div>

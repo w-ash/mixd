@@ -88,6 +88,11 @@ describe("operationSpec", () => {
       { exported: 5, taken_back: 3 },
       "Sent 5 likes, took back 3 likes",
     ],
+    [
+      "likes_export",
+      { exported: 0, not_taken_back: 2 },
+      "Couldn't take back 2 likes",
+    ],
     ["playlist_rules", { preferences_applied: 0 }, null],
     [
       "playlist_rules",

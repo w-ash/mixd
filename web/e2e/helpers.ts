@@ -53,7 +53,7 @@ export async function openPage(
   const api = await installApi(page, {
     "GET /settings": json({
       theme_mode: theme,
-      likes_from: { apple: "yah", lastfm: "star", spotify: "yah" },
+      like_means: { apple: "yah", lastfm: "star", spotify: "yah" },
     } satisfies UserSettingsResponse),
     ...mocks,
   });

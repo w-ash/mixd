@@ -131,6 +131,7 @@ const SYNC_KINDS: Record<
       summarize(counts, {
         exported: (n) => `sent ${pluralize(n, "like")}`,
         taken_back: (n) => `took back ${pluralize(n, "like")}`,
+        not_taken_back: (n) => `couldn't take back ${pluralize(n, "like")}`,
       }),
   },
   playlist_rules: {
@@ -140,8 +141,6 @@ const SYNC_KINDS: Record<
       summarize(counts, {
         preferences_applied: (n) => `rated ${pluralize(n, "song")}`,
         tags_applied: (n) => `tagged ${pluralize(n, "song")}`,
-        preferences_cleared: (n) => `took back ${pluralize(n, "rating")}`,
-        tags_cleared: (n) => `took back ${pluralize(n, "tag")}`,
       }),
   },
 };

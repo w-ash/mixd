@@ -67,6 +67,7 @@ function UserScheduleField({
   checkpoint: CheckpointStatusSchema | undefined;
 }) {
   const controller = useSyncScheduleController(target.id);
+  const [isAdding, setIsAdding] = useState(false);
   // What the user asked for, until they confirm it.
   const [asked, setAsked] = useState<{ save: () => void } | null>(null);
   const waiting = waitingLikes(checkpoint);
@@ -85,12 +86,37 @@ function UserScheduleField({
               : controller.onToggle(false),
         }
       : controller;
+  const { schedule, isLoading } = controller;
   return (
     <div className="mt-3 border-t border-border-muted pt-3">
-      <p className="mb-2 font-display text-xs text-text-muted">
-        Automatic sync
-      </p>
-      <ScheduleCard {...guarded} />
+      <div className="flex min-h-8 items-center justify-between gap-3">
+        <p className="font-display text-xs text-text-muted">
+          Automatic sync
+          {!schedule && !isLoading && ": off"}
+        </p>
+        {!schedule && !isLoading && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mobile-tap-area"
+            aria-expanded={isAdding}
+            onClick={() => setIsAdding(!isAdding)}
+          >
+            {isAdding ? "Cancel" : "Set a schedule"}
+          </Button>
+        )}
+      </div>
+      {(schedule || isAdding) && (
+        <div className="mt-2">
+          <ScheduleCard
+            {...guarded}
+            onRemove={() => {
+              setIsAdding(false);
+              controller.onRemove();
+            }}
+          />
+        </div>
+      )}
       <ConfirmationDialog
         open={asked !== null}
         onOpenChange={(open) => !open && setAsked(null)}
@@ -113,9 +139,9 @@ function UserScheduleField({
   );
 }
 
-interface OperationCardProps {
+interface OperationPanelProps {
   connector: string;
-  title: string;
+  heading: React.ReactNode;
   description: string;
   checkpoint: CheckpointStatusSchema | undefined;
   operationId: string | null;
@@ -140,10 +166,30 @@ interface OperationCardProps {
   hideProgressBar?: boolean;
 }
 
-/** A piece of background work: what it does, its button, progress and schedule. */
+/** A piece of background work on a card of its own. */
 export function OperationCard({
-  connector,
   title,
+  ...panel
+}: Omit<OperationPanelProps, "heading"> & { title: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface-elevated shadow-elevated p-5">
+      <OperationPanel
+        {...panel}
+        heading={
+          <div className="flex items-center gap-2">
+            <ConnectorIcon name={panel.connector} labelHidden />
+            <h3 className="font-display text-base font-semibold">{title}</h3>
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+/** A piece of background work: what it does, its button, progress and schedule. */
+export function OperationPanel({
+  connector,
+  heading,
   description,
   checkpoint,
   operationId,
@@ -157,20 +203,17 @@ export function OperationCard({
   children,
   renderDetail,
   hideProgressBar = false,
-}: OperationCardProps) {
+}: OperationPanelProps) {
   const { progress, isActive } = useOperationProgress(operationId);
   const blocked = target ? syncTargetBlock(target, triggerLabel) : null;
 
   useRunCompletedToast({ operationId, runId, progress, operationType });
 
   return (
-    <div className="rounded-xl border border-border bg-surface-elevated shadow-elevated p-5">
+    <>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <ConnectorIcon name={connector} />
-            <h3 className="font-display text-base font-semibold">{title}</h3>
-          </div>
+          {heading}
           <p className="mt-0.5 text-sm text-text-muted">{description}</p>
         </div>
         <Button
@@ -214,7 +257,7 @@ export function OperationCard({
           </span>
         </p>
       )}
-    </div>
+    </>
   );
 }
 

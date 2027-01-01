@@ -45,6 +45,7 @@ import {
   noRules,
   PARTIAL_RUN_ID,
   queueStates,
+  replacedRules,
   runningActivity,
   serviceMocks,
 } from "./services";
@@ -244,17 +245,16 @@ const chooseRuleRating = async (page: Page) => {
   await page.getByRole("button", { name: /^Star/ }).click();
 };
 
-const removeLostRule = async (page: Page) => {
-  await page
-    .getByRole("button", { name: "Remove the context:driving rule" })
-    .click();
-  await dialog(page).waitFor();
+const replaceRule = async (page: Page) => {
+  await pickRulePlaylists(page);
+  await page.getByRole("button", { name: /^Continue with/ }).click();
+  await page.getByRole("button", { name: /^Yah/ }).click();
+  await page.getByText("Change to Yah").waitFor();
 };
 
 const scheduleExport = async (page: Page) => {
-  const card = page
-    .getByText("Likes to Last.fm")
-    .locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]");
+  const card = page.getByRole("region", { name: "Likes to Last.fm" });
+  await card.getByRole("button", { name: "Set a schedule" }).click();
   await card.getByRole("button", { name: "Schedule", exact: true }).click();
   await dialog(page).waitFor();
 };
@@ -1073,9 +1073,10 @@ export const SCENARIOS: Scenario[] = [
     mocks: noCounts,
   },
   {
-    name: "settings-sync/remove-lost-rule",
+    name: "settings-sync/rule-replaced",
     path: "/settings/sync",
-    act: removeLostRule,
+    mocks: replacedRules,
+    act: replaceRule,
     region: dialog,
   },
   ...eachState("settings-sync/queue-", queueStates, {

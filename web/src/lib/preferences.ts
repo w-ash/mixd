@@ -73,6 +73,22 @@ export function parsePreference(raw: string | null): PreferenceState | null {
   return PREFERENCES.find(({ value }) => value === raw)?.value ?? null;
 }
 
+/** What a rating rule does with a song that is added to its playlist. */
+export function describeRatingRule(state: PreferenceState): string {
+  const becomes = `A song you add becomes a ${preferenceName(state)}`;
+  switch (state) {
+    case "star":
+      return `${becomes}, unless you rated it Nah or Skip since.`;
+    case "yah":
+      return `${becomes}, unless you rated it Nah or Skip since. A Star stays a Star.`;
+    case "hmm":
+      return `${becomes}, unless it has a rating already.`;
+    case "skip":
+    case "nah":
+      return `${becomes}, unless it has a better rating.`;
+  }
+}
+
 export function preferenceName(state: string): string {
   return PREFERENCES.find(({ value }) => value === state)?.name ?? state;
 }

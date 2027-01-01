@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import { formatCount } from "#/lib/format";
 import { cn } from "#/lib/utils";
@@ -6,6 +6,8 @@ import { cn } from "#/lib/utils";
 interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  /** Decorative, before the label. */
+  icon?: ReactNode;
   /** How many items the option holds. */
   count?: number;
 }
@@ -68,6 +70,7 @@ export function SegmentedControl<T extends string>({
             onChange={() => onValueChange(option.value)}
             className="sr-only"
           />
+          {option.icon}
           {option.label}{" "}
           {option.count !== undefined && (
             <span className="text-text-muted tabular-nums">

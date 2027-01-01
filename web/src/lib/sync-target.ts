@@ -17,7 +17,7 @@ export const SYNC_KIND_COPY: Record<
   likes: {
     action: "Import",
     describe: (service) =>
-      `Bring the songs you like on ${service} into your library, rated Yah or better.`,
+      `Bring the songs you like on ${service} into your library, with a rating.`,
   },
   likes_export: {
     action: "Update likes",

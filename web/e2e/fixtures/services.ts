@@ -1,5 +1,6 @@
 /** Connected services, and what the Settings pages show about them. */
 import type {
+  AssignmentPreviewResponse,
   AssignmentSchema,
   CheckpointStatusSchema,
   ConnectorMetadataSchema,
@@ -79,6 +80,12 @@ const SYNC_TARGETS: SyncTargetListResponse = {
       kind: "likes",
     }),
     makeSyncTarget({
+      id: "spotify:likes_export",
+      label: "Likes to Spotify",
+      service: "spotify",
+      kind: "likes_export",
+    }),
+    makeSyncTarget({
       id: "spotify:playlist_rules",
       label: "Spotify playlist rules",
       service: "spotify",
@@ -127,6 +134,13 @@ const CHECKPOINTS: CheckpointStatusSchema[] = [
     has_previous_sync: false,
     unsent_count: 312,
     to_take_back_count: 4,
+  },
+  {
+    target: "spotify:likes_export",
+    last_sync_timestamp: hoursAgo(5),
+    has_previous_sync: true,
+    unsent_count: 18,
+    to_take_back_count: 0,
   },
   {
     target: "spotify:playlist_rules",
@@ -182,6 +196,7 @@ const RULES: AssignmentSchema[] = [
   rule(9, "Long Drives", {
     action_type: "add_tag",
     action_value: "context:driving",
+    unreadable_since: daysAgo(6),
   }),
   rule(10, "An Old Shared One", {
     action_type: "add_tag",
@@ -197,6 +212,18 @@ export const noCounts: ApiMocks = {
     "BAD_REQUEST",
     "The request failed",
   ),
+};
+
+/** A new rating rule takes the place of two others. */
+export const replacedRules: ApiMocks = {
+  "POST /playlist-assignments/preview": json({
+    replaces: RULES.slice(0, 2).map((r) => ({
+      connector_playlist_id: r.connector_playlist_id,
+      playlist_name: r.playlist_name,
+      action_value: r.action_value,
+    })),
+    song_count: 42,
+  } satisfies AssignmentPreviewResponse),
 };
 
 export const noRules: ApiMocks = {
@@ -383,6 +410,10 @@ export const serviceMocks: ApiMocks = {
   "GET /playlist-assignments": json({
     data: RULES,
   } satisfies AssignmentListResponse),
+  "POST /playlist-assignments/preview": json({
+    replaces: [],
+    song_count: 0,
+  } satisfies AssignmentPreviewResponse),
   // A running operation's stream stays open.
   "GET /operations/{operation_id}/progress": pending(),
   // The app-wide badge asks for `status=running`: no run is, so it stays hidden.

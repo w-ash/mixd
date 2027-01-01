@@ -118,6 +118,12 @@ const SPOTIFY_LIKES = makeSyncTarget({
   service: "spotify",
   kind: "likes",
 });
+const SPOTIFY_EXPORT = makeSyncTarget({
+  id: "spotify:likes_export",
+  label: "Likes to Spotify",
+  service: "spotify",
+  kind: "likes_export",
+});
 const LIKES_EXPORT = makeSyncTarget({
   id: "lastfm:likes_export",
   label: "Likes to Last.fm",
@@ -182,10 +188,34 @@ const waiting = (
     ]),
   );
 
+/** The card of a sync. A sync of likes is a named part of its service's card. */
 async function findCard(title: string) {
   return (await screen.findByText(title)).closest(
-    "div.rounded-xl",
+    "section[aria-labelledby], div.rounded-xl",
   ) as HTMLElement;
+}
+
+/** Opens the form for a first schedule. */
+const openSchedule = async (card: HTMLElement) =>
+  userEvent.click(
+    await within(card).findByRole("button", { name: "Set a schedule" }),
+  );
+
+/** Keeps the setting of what a like means. Returns each saved change. */
+function keepLikeMeans(like_means: Record<string, string>) {
+  const saved: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/settings", () =>
+      HttpResponse.json({ theme_mode: "dark", like_means }),
+    ),
+    http.patch("*/api/v1/settings", async ({ request }) => {
+      const body = (await request.json()) as { like_means: object };
+      saved.push(body);
+      Object.assign(like_means, body.like_means);
+      return HttpResponse.json({ theme_mode: "dark", like_means });
+    }),
+  );
+  return saved;
 }
 
 describe("sync cards", () => {
@@ -201,8 +231,10 @@ describe("sync cards", () => {
       }),
     );
 
-    const card = await findCard("New FM likes");
-    expect(within(card).getByText("Automatic sync")).toBeInTheDocument();
+    const card = await findCard("Likes from newfm");
+    expect(
+      await within(card).findByRole("button", { name: "Set a schedule" }),
+    ).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Import" })).toBeEnabled();
   });
 
@@ -255,7 +287,7 @@ describe("sync cards", () => {
       ),
     );
 
-    const card = await findCard("Spotify likes");
+    const card = await findCard("Likes from Spotify");
     await userEvent.click(within(card).getByRole("button", { name: "Import" }));
 
     await waitFor(() =>
@@ -271,7 +303,7 @@ describe("sync cards", () => {
   it("shows the last sync of the card's own checkpoint", async () => {
     renderSync(SPOTIFY_LIKES, LIKES_EXPORT);
 
-    const likes = await findCard("Spotify likes");
+    const likes = await findCard("Likes from Spotify");
     expect(await within(likes).findByText("Last sync:")).toBeInTheDocument();
     expect(
       within(likes).getByText("40 of 100 tracks imported"),
@@ -440,8 +472,9 @@ describe("sync cards", () => {
         within(card).getByRole("button", { name: "Update likes" }),
       ).toBeDisabled();
 
+      await openSchedule(card);
       await userEvent.click(
-        await within(card).findByRole("button", { name: "Schedule" }),
+        within(card).getByRole("button", { name: "Schedule" }),
       );
       const dialog = await screen.findByRole("dialog");
       expect(dialog).toHaveTextContent("Couldn't count the likes");
@@ -452,38 +485,45 @@ describe("sync cards", () => {
     },
   );
 
-  it("saves from which rating a service gets likes, for that service only", async () => {
-    const saved: unknown[] = [];
-    const likes_from: Record<string, string> = { lastfm: "star", apple: "yah" };
-    server.use(
-      http.get("*/api/v1/settings", () =>
-        HttpResponse.json({ theme_mode: "dark", likes_from }),
-      ),
-      http.patch("*/api/v1/settings", async ({ request }) => {
-        const body = (await request.json()) as { likes_from: object };
-        saved.push(body);
-        Object.assign(likes_from, body.likes_from);
-        return HttpResponse.json({ theme_mode: "dark", likes_from });
-      }),
+  it("has one choice per service, and both directions follow it", async () => {
+    const saved = keepLikeMeans({ lastfm: "star", spotify: "yah" });
+    renderSync(SPOTIFY_LIKES, SPOTIFY_EXPORT, LIKES_EXPORT);
+    const card = await screen.findByRole("region", { name: "Spotify likes" });
+    const choice = within(card).getByRole("group", {
+      name: "A like on Spotify means",
+    });
+    await waitFor(() =>
+      expect(within(choice).getByRole("radio", { name: "Yah" })).toBeChecked(),
     );
-    renderSync(LIKES_EXPORT);
-    const card = await findCard("Likes to Last.fm");
-    expect(
-      await within(card).findByRole("radio", { name: "Star only" }),
-    ).toBeChecked();
-    expect(card).toHaveTextContent("Only your Stars get a like on Last.fm.");
+    const from = await findCard("Likes from Spotify");
+    const to = await findCard("Likes to Spotify");
+    expect(card).toContainElement(from);
+    expect(card).toContainElement(to);
+    expect(from).toHaveTextContent("makes the song at least a Yah here");
+    expect(to).toHaveTextContent("Your Yahs and Stars get a like on Spotify");
 
-    await userEvent.click(
-      within(card).getByRole("radio", { name: "Yah and Star" }),
-    );
+    await userEvent.click(within(choice).getByRole("radio", { name: "Star" }));
 
     await waitFor(() =>
-      expect(saved).toEqual([{ likes_from: { lastfm: "yah" } }]),
+      expect(saved).toEqual([{ like_means: { spotify: "star" } }]),
     );
+    expect(within(choice).getByRole("radio", { name: "Star" })).toBeChecked();
+    expect(from).toHaveTextContent("makes the song a Star here");
+    expect(to).toHaveTextContent("Your Stars get a like on Spotify");
+    expect(to).toHaveTextContent("any song Nah or Skip");
+  });
+
+  it("speaks only of sending for a service whose likes mixd can't read", async () => {
+    keepLikeMeans({ lastfm: "star" });
+    renderSync(LIKES_EXPORT);
+
+    const card = await screen.findByRole("region", { name: "Last.fm likes" });
     expect(
-      within(card).getByRole("radio", { name: "Yah and Star" }),
-    ).toBeChecked();
-    expect(card).toHaveTextContent("rate Yah or Star get a like on Last.fm.");
+      await within(card).findByText(/Your Stars get a like on Last.fm/),
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByText("Likes from Last.fm"),
+    ).not.toBeInTheDocument();
   });
 
   it("offers no more likes than wait", async () => {
@@ -526,19 +566,18 @@ describe("sync cards", () => {
     );
   });
 
-  it("says why the choice of ratings can't change when it doesn't load", async () => {
+  it("says why the meaning of a like can't change when it doesn't load", async () => {
     server.use(http.get("*/api/v1/settings", () => HttpResponse.error()));
     renderSync(LIKES_EXPORT);
 
-    const card = await findCard("Likes to Last.fm");
+    const card = await screen.findByRole("region", { name: "Last.fm likes" });
     expect(
       await within(card).findByText(
-        "Couldn't load from which rating songs get a like. Reload the page to change it.",
+        "Couldn't load what a like means. Reload the page to change it.",
       ),
     ).toBeInTheDocument();
-    expect(
-      within(card).getByRole("radio", { name: "Star only" }),
-    ).toBeDisabled();
+    expect(within(card).getByRole("radio", { name: "Star" })).toBeDisabled();
+    expect(card).not.toHaveTextContent(/Your (Yahs|Stars)/);
   });
 
   it("asks nothing when the user moves a schedule that runs already", async () => {
@@ -588,8 +627,9 @@ describe("sync cards", () => {
     );
     const card = await findCard("Likes to Apple Music");
     await within(card).findByText("11,570 likes to send");
+    await openSchedule(card);
     await userEvent.click(
-      await within(card).findByRole("button", { name: "Schedule" }),
+      within(card).getByRole("button", { name: "Schedule" }),
     );
 
     const dialog = await screen.findByRole("dialog");
@@ -624,7 +664,7 @@ describe("sync cards", () => {
 
   it("asks for a new start once, then goes back to what is new", async () => {
     const started = renderSync(SPOTIFY_LIKES);
-    const card = await findCard("Spotify likes");
+    const card = await findCard("Likes from Spotify");
     const again = await within(card).findByLabelText(
       "Re-import entire library",
     );
@@ -668,7 +708,7 @@ describe("sync cards", () => {
       within(plays).getByRole("button", { name: "Import" }),
     ).toBeDisabled();
     // A scope gap must not read as "Spotify is broken".
-    const likes = await findCard("Spotify likes");
+    const likes = await findCard("Likes from Spotify");
     expect(within(likes).getByRole("button", { name: "Import" })).toBeEnabled();
   });
 

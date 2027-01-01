@@ -1,12 +1,19 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type {
   AssignmentActionType,
+  AssignmentPreviewResponse,
   ConnectorMetadataSchema,
   ConnectorPlaylistBrowseSchema,
   OperationStartedResponse,
+  ReplacedRatings,
 } from "#/api/generated/model";
-import { useCreateAssignmentsApiV1PlaylistAssignmentsPost } from "#/api/generated/playlist-assignments/playlist-assignments";
+import {
+  getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostUrl,
+  previewAssignmentsApiV1PlaylistAssignmentsPreviewPost,
+  useCreateAssignmentsApiV1PlaylistAssignmentsPost,
+} from "#/api/generated/playlist-assignments/playlist-assignments";
 import { Button } from "#/components/ui/button";
 import {
   DialogDescription,
@@ -18,7 +25,12 @@ import { ExplainedButton } from "#/components/ui/explained-button";
 import { ResponsiveDialog } from "#/components/ui/responsive-dialog";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { pluralize } from "#/lib/pluralize";
-import { PREFERENCES, parsePreference } from "#/lib/preferences";
+import {
+  describeRatingRule,
+  PREFERENCES,
+  parsePreference,
+  preferenceName,
+} from "#/lib/preferences";
 import { toasts } from "#/lib/toasts";
 
 import { type PreferenceState, PreferenceToggle } from "./PreferenceToggle";
@@ -30,9 +42,88 @@ const GIVES = [
   { value: "add_tag", label: "A tag" },
 ] as const satisfies { value: AssignmentActionType; label: string }[];
 
-/** What becomes of a rating that a rule gave, when its song leaves the playlist. */
-export const LEAVING_RATING =
-  "A song that leaves the playlist loses the rule's rating. It falls back to the rating of another rule, to the one you gave it before, or to Yah if you like it on a service.";
+const rankOf = (rating: string) =>
+  PREFERENCES.findIndex((p) => p.value === rating);
+
+/** The rules that a new rating rule replaces, and how many songs they rated. */
+function useReplacedRules(playlistIds: string[], rating: string | null) {
+  const body = { connector_playlist_ids: playlistIds, action_value: rating };
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: [
+      getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostUrl(),
+      body,
+    ],
+    queryFn: () =>
+      previewAssignmentsApiV1PlaylistAssignmentsPreviewPost({
+        ...body,
+        action_value: rating ?? "",
+      }),
+    enabled: rating !== null,
+    // The answer decides what happens to ratings, so an old one won't do.
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  return {
+    preview: !isFetching && data?.status === 200 ? data.data : undefined,
+    failed: isError && !isFetching,
+    refetch,
+  };
+}
+
+/** Asks what happens to the songs that still have the rating of a replaced rule. */
+function ReplacedRatingsField({
+  preview: { replaces, song_count },
+  rating,
+  value,
+  onValueChange,
+}: {
+  preview: AssignmentPreviewResponse;
+  rating: PreferenceState;
+  /** Undefined until the user chooses. */
+  value: ReplacedRatings | undefined;
+  onValueChange: (value: ReplacedRatings) => void;
+}) {
+  const isOne = song_count === 1;
+  const old = new Set(replaces.map((r) => r.action_value));
+  const oldName =
+    old.size === 1 ? preferenceName(replaces[0].action_value) : null;
+  const isLower = replaces.some((r) => rankOf(r.action_value) < rankOf(rating));
+  const question = `${pluralize(song_count, "song")} still ${isOne ? "has" : "have"} the ${oldName ?? "rating"} that ${replaces.length === 1 ? "it" : "they"} gave ${isOne ? "it" : "them"}. What happens to ${isOne ? "it" : "them"}?`;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border-muted bg-surface-sunken p-4">
+      <p className="text-sm text-text-muted">
+        {replaces.length === 1
+          ? `'${replaces[0].playlist_name}' has a ${preferenceName(replaces[0].action_value)} rule. This one takes its place.`
+          : `${pluralize(replaces.length, "playlist")} have another rating rule. This one takes its place.`}
+      </p>
+      {song_count > 0 && (
+        <>
+          <p className="text-sm text-text">{question}</p>
+          <SegmentedControl
+            label={question}
+            options={[
+              { value: "change", label: `Change to ${preferenceName(rating)}` },
+              {
+                value: "keep",
+                label: oldName
+                  ? `Keep as ${oldName}`
+                  : `Keep as ${isOne ? "it is" : "they are"}`,
+              },
+            ]}
+            value={value}
+            onValueChange={onValueChange}
+            className="flex w-full"
+          />
+          <p className="text-xs text-text-muted">
+            Songs that you rated yourself stay as they are.
+            {isLower && " The change takes no like back on a service."}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
 
 interface PlaylistRuleDialogProps {
   open: boolean;
@@ -56,23 +147,19 @@ export function PlaylistRuleDialog({
   playlists,
   onCreated,
 }: PlaylistRuleDialogProps) {
-  const ratingOf = ({ current_assignments }: (typeof playlists)[number]) =>
-    current_assignments.find((a) => a.action_type === "set_preference")
-      ?.action_value;
   const only = playlists.length === 1 ? playlists[0] : undefined;
 
   const [gives, setGives] = useState<AssignmentActionType>("set_preference");
   const [rating, setRating] = useState<PreferenceState | null>(
-    parsePreference((only && ratingOf(only)) ?? null),
+    parsePreference(
+      only?.current_assignments.find((a) => a.action_type === "set_preference")
+        ?.action_value ?? null,
+    ),
   );
+  const [replaced, setReplaced] = useState<ReplacedRatings>();
   const [tag, setTag] = useState<string | null>(null);
   const value = gives === "add_tag" ? tag : rating;
 
-  // A playlist has one rating rule, so a new one takes the place of the old.
-  const replaced =
-    gives === "set_preference" && rating !== null
-      ? playlists.filter((p) => (ratingOf(p) ?? rating) !== rating)
-      : [];
   const isTag = gives === "add_tag";
   const isNew = playlists.some(
     ({ current_assignments }) =>
@@ -81,34 +168,60 @@ export function PlaylistRuleDialog({
       ),
   );
 
+  // A playlist has one rating rule, so a new one takes the place of the old.
+  const { preview, failed, refetch } = useReplacedRules(
+    playlists.map((p) => p.connector_playlist_db_id),
+    !isTag && isNew ? rating : null,
+  );
+  const isReplacing = !isTag && !!preview?.replaces.length;
+  const isAsking = isReplacing && preview.song_count > 0;
+
   const create = useCreateAssignmentsApiV1PlaylistAssignmentsPost({
     mutation: {
       onSuccess: (response) => {
         if (response.status !== 202) return;
-        const { operation } = response.data;
+        const { operation, changed_count = 0 } = response.data;
         toasts.success("Rule added", {
-          description: operation
-            ? `mixd is ${isTag ? "tagging" : "rating"} the songs now.`
-            : `Your rules are running already. The next run ${isTag ? "tags" : "rates"} these songs.`,
+          description: [
+            changed_count > 0 &&
+              rating &&
+              `Changed ${pluralize(changed_count, "song")} to ${preferenceName(rating)}.`,
+            operation
+              ? `mixd is ${isTag ? "tagging" : "rating"} the songs now.`
+              : `Your rules are running already. The next run ${isTag ? "tags" : "rates"} these songs.`,
+          ]
+            .filter(Boolean)
+            .join(" "),
         });
         onCreated?.(operation);
         onOpenChange(false);
       },
+      // The playlist can have got another rule since the question.
+      onError: () => {
+        if (!isTag) void refetch();
+      },
       // The toast speaks of the rule, so the lists must be current first.
       meta: {
         errorLabel: "Couldn't add the rule",
-        invalidates: ["playlist-assignments", "operation-runs"],
+        invalidates: ["playlist-assignments", "operation-runs", "tracks"],
         awaitInvalidation: true,
       },
     },
   });
 
-  const cantAdd =
-    value === null
-      ? `Choose a ${isTag ? "tag" : "rating"} first.`
-      : isNew
-        ? undefined
-        : `The ${only ? "playlist already has" : "playlists already have"} this rule.`;
+  const whyNot = () => {
+    if (value === null) return `Choose a ${isTag ? "tag" : "rating"} first.`;
+    if (!isNew) {
+      return `The ${only ? "playlist already has" : "playlists already have"} this rule.`;
+    }
+    if (isTag) return undefined;
+    if (failed) return "Couldn't check which rule this one replaces.";
+    if (!preview) return "Checking which rule this one replaces…";
+    if (isAsking && replaced === undefined) {
+      return `Choose what happens to the ${pluralize(preview.song_count, "song")} first.`;
+    }
+    return undefined;
+  };
   const meaning = PREFERENCES.find((p) => p.value === rating);
 
   return (
@@ -124,10 +237,10 @@ export function PlaylistRuleDialog({
             : `Rule for ${pluralize(playlists.length, "playlist")}`}
         </DialogTitle>
         <DialogDescription>
-          The songs in {only ? "this playlist" : "these playlists"} get it now,
-          and so does each song that you add on {connector.display_name} later.
+          {isAsking
+            ? `Each song that you add on ${connector.display_name} from now on gets it.`
+            : `The songs in ${only ? "this playlist" : "these playlists"} get it now, and so does each song that you add on ${connector.display_name} later.`}{" "}
           What you change in mixd after that stays.
-          {!isTag && " A rule never lowers a rating that a song already has."}
         </DialogDescription>
       </DialogHeader>
 
@@ -153,7 +266,14 @@ export function PlaylistRuleDialog({
           </div>
         ) : (
           <div className="flex min-h-24 flex-col items-center gap-2">
-            <PreferenceToggle value={rating} onChange={setRating} />
+            <PreferenceToggle
+              value={rating}
+              onChange={(next) => {
+                setRating(next);
+                // The answer was about the other rating.
+                setReplaced(undefined);
+              }}
+            />
             <p aria-live="polite" className="text-sm text-text-muted">
               {meaning ? (
                 <>
@@ -164,19 +284,35 @@ export function PlaylistRuleDialog({
                 "Choose a rating"
               )}
             </p>
-            {replaced.length > 0 && (
+            {rating && (
               <p className="text-center text-sm text-text-muted">
-                {only
-                  ? "It takes the place of the rating rule that the playlist has."
-                  : `${pluralize(replaced.length, "playlist")} already ${replaced.length === 1 ? "has" : "have"} another rating rule. This one takes its place.`}
+                {describeRatingRule(rating)}
               </p>
             )}
           </div>
         )}
+        {isReplacing && rating && (
+          <ReplacedRatingsField
+            preview={preview}
+            rating={rating}
+            value={replaced}
+            onValueChange={setReplaced}
+          />
+        )}
+        {!isTag && failed && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 text-sm text-status-expired"
+          >
+            Couldn't check which rule this one replaces.
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Try again
+            </Button>
+          </div>
+        )}
         <p className="text-xs text-text-muted">
-          {isTag
-            ? "A song that leaves the playlist loses the tag, unless another rule gives it too."
-            : LEAVING_RATING}
+          A song that you take out of the playlist keeps its{" "}
+          {isTag ? "tag" : "rating"}.
         </p>
       </div>
 
@@ -189,7 +325,7 @@ export function PlaylistRuleDialog({
           Cancel
         </Button>
         <ExplainedButton
-          disabledReason={cantAdd}
+          disabledReason={whyNot()}
           disabled={create.isPending}
           onClick={() => {
             if (value === null) return;
@@ -200,6 +336,8 @@ export function PlaylistRuleDialog({
                 ),
                 action_type: gives,
                 action_value: value,
+                // Where no song has the old rating, there was nothing to ask.
+                ...(isReplacing && { replaced_ratings: replaced ?? "keep" }),
               },
             });
           }}

@@ -1,4 +1,4 @@
-import { Info, ListMusic, Plus, X } from "lucide-react";
+import { AlertTriangle, Info, ListMusic, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -14,7 +14,6 @@ import { useRunSyncTargetApiV1SyncTargetsTargetRunPost } from "#/api/generated/s
 import { ConnectorPlaylistPickerDialog } from "#/components/shared/ConnectorPlaylistPickerDialog";
 import { CoverArt } from "#/components/shared/CoverArt";
 import { EmptyState } from "#/components/shared/EmptyState";
-import { LEAVING_RATING } from "#/components/shared/PlaylistRuleDialog";
 import {
   PreferenceBadge,
   type PreferenceState,
@@ -33,9 +32,13 @@ import {
   useRemovePlaylistRule,
 } from "#/hooks/useRemovePlaylistRule";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { formatCount, formatRelativeTime } from "#/lib/format";
+import { formatCount, formatDate, formatRelativeTime } from "#/lib/format";
 import { pluralize, pluralSuffix } from "#/lib/pluralize";
-import { PREFERENCES } from "#/lib/preferences";
+import {
+  describeRatingRule,
+  PREFERENCES,
+  parsePreference,
+} from "#/lib/preferences";
 import { SYNC_KIND_COPY } from "#/lib/sync-target";
 import { OperationCard } from "#/pages/settings/OperationCard";
 
@@ -69,14 +72,46 @@ function groupRules(assignments: AssignmentSchema[]): Rule[] {
 /** Past this, a rule shows its first playlists and a button for the rest. */
 const PLAYLISTS_SHOWN = 4;
 
+/** How the rule does on one playlist, or what keeps it from running. */
+function PlaylistStatus({ playlist }: { playlist: AssignmentSchema }) {
+  const { accessible, connector_name, last_run_at, unreadable_since } =
+    playlist;
+  const songs = playlist.song_count ?? 0;
+  if (accessible === false) {
+    return (
+      <p className="text-xs text-text-muted">Not in your account any more</p>
+    );
+  }
+  if (unreadable_since) {
+    return (
+      <p className="flex items-start gap-1.5 text-xs text-status-expired">
+        <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+        <span>
+          {`No songs from ${getConnectorLabel(connector_name)} since ${formatDate(unreadable_since)}. The playlist is deleted or empty.`}
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-text-muted">
+      <span className="tabular-nums">{formatCount(songs)}</span> song
+      {pluralSuffix(songs)} ·{" "}
+      {last_run_at
+        ? `ran ${formatRelativeTime(last_run_at)}`
+        : "hasn't run yet"}
+    </p>
+  );
+}
+
 function RuleBlock({ rule }: { rule: Rule }) {
   const [showsAll, setShowsAll] = useState(false);
-  const { remove, isPending, confirmation } = useRemovePlaylistRule();
+  const { remove, isPending } = useRemovePlaylistRule();
   const { type, value, playlists } = rule;
   const songs = playlists.reduce((sum, p) => sum + (p.song_count ?? 0), 0);
   const isLong = playlists.length > PLAYLISTS_SHOWN + 1;
   const shown =
     isLong && !showsAll ? playlists.slice(0, PLAYLISTS_SHOWN) : playlists;
+  const rating = type === "add_tag" ? null : parsePreference(value);
   const name = ruleValueName({ action_type: type, action_value: value });
 
   const removeFrom = (from: AssignmentSchema[]) =>
@@ -85,9 +120,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
       action_value: value,
       playlists: from.map((p) => ({
         assignmentId: p.id,
-        playlistId: p.connector_playlist_id,
         name: p.playlist_name,
-        accessible: p.accessible ?? true,
       })),
     });
 
@@ -125,6 +158,11 @@ function RuleBlock({ rule }: { rule: Rule }) {
           Remove
         </Button>
       </div>
+      {rating && (
+        <p className="px-4 pb-3 text-xs text-text-muted">
+          {describeRatingRule(rating)}
+        </p>
+      )}
       <ul className="border-t border-border-muted">
         {shown.map((playlist) => (
           <li
@@ -143,21 +181,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
               >
                 {playlist.playlist_name}
               </p>
-              <p className="text-xs text-text-muted">
-                {playlist.accessible === false ? (
-                  "Not in your account any more"
-                ) : (
-                  <>
-                    <span className="tabular-nums">
-                      {formatCount(playlist.song_count ?? 0)}
-                    </span>{" "}
-                    song{pluralSuffix(playlist.song_count ?? 0)} ·{" "}
-                    {playlist.last_run_at
-                      ? `ran ${formatRelativeTime(playlist.last_run_at)}`
-                      : "hasn't run yet"}
-                  </>
-                )}
-              </p>
+              <PlaylistStatus playlist={playlist} />
             </div>
             {playlists.length > 1 && (
               <IconButton
@@ -184,7 +208,6 @@ function RuleBlock({ rule }: { rule: Rule }) {
           {showsAll ? "Show fewer" : `Show all ${playlists.length} playlists`}
         </Button>
       )}
-      {confirmation}
     </section>
   );
 }
@@ -324,8 +347,7 @@ export function PlaylistRulesSection({
         <p className="flex gap-2 text-sm text-text-muted">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            {LEAVING_RATING} Its tag goes, unless another rule gives it too. To
-            empty a playlist and keep what it gave, remove the rule first.
+            A song that you take out of a playlist keeps its rating and tags.
           </span>
         </p>
       </QueryStates>

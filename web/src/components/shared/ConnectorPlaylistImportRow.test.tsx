@@ -155,82 +155,40 @@ describe("ConnectorPlaylistImportRow", () => {
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledOnce());
   });
 
-  it("Undo makes a removed rule again", async () => {
-    const created: unknown[] = [];
+  it.each([
+    ["in the account", true],
+    ["no longer in the account", false],
+  ])("Undo brings back a rule of a playlist %s", async (_, accessible) => {
+    const restored: string[] = [];
     server.use(
       http.delete(
         `*/api/v1/playlist-assignments/${TAG_ASSIGN_ID}`,
         () => new HttpResponse(null, { status: 204 }),
       ),
-      http.post("*/api/v1/playlist-assignments", async ({ request }) => {
-        created.push(await request.json());
-        return HttpResponse.json({}, { status: 202 });
+      http.post("*/api/v1/playlist-assignments/:id/restore", ({ params }) => {
+        restored.push(String(params.id));
+        return HttpResponse.json({});
       }),
     );
     renderWithProviders(<Toaster />);
     setup(
       makeConnectorPlaylistBrowse({
         ...CHILL,
-        connector_playlist_db_id: "db-1",
+        accessible,
         current_assignments: [TAG],
       }),
     );
 
     await openMenu();
+    // A rule can't be added where the playlist is gone.
+    expect(
+      screen.queryAllByRole("menuitem", { name: "Add a rule…" }),
+    ).toHaveLength(accessible ? 1 : 0);
     await userEvent.click(
       screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
     );
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
 
-    await waitFor(() =>
-      expect(created).toEqual([
-        {
-          connector_playlist_ids: ["db-1"],
-          action_type: "add_tag",
-          action_value: "mood:chill",
-          only_songs_added_later: true,
-        },
-      ]),
-    );
-  });
-
-  it("offers only a final remove for a playlist not in the account", async () => {
-    const deleted: string[] = [];
-    server.use(
-      http.delete("*/api/v1/playlist-assignments/:id", ({ params }) => {
-        deleted.push(String(params.id));
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    renderWithProviders(<Toaster />);
-    setup(
-      makeConnectorPlaylistBrowse({
-        ...CHILL,
-        accessible: false,
-        current_assignments: [TAG],
-      }),
-    );
-
-    await openMenu();
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Remove rule: mood:chill",
-    ]);
-    await userEvent.click(
-      screen.getByRole("menuitem", { name: "Remove rule: mood:chill" }),
-    );
-
-    // The rule can't be made again, so the user confirms, and gets no Undo.
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "'Chill Vibes' is no longer in your account, so you can't make this rule again.",
-    );
-    expect(deleted).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Remove rule" }));
-    expect(
-      await screen.findByText("Removed the mood:chill rule from 'Chill Vibes'"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Undo" }),
-    ).not.toBeInTheDocument();
-    expect(deleted).toEqual([TAG_ASSIGN_ID]);
+    await waitFor(() => expect(restored).toEqual([TAG_ASSIGN_ID]));
   });
 });
