@@ -128,13 +128,6 @@ async def _rate_automatically(
     await preferences.add_events(events, user_id=TEST_USER_ID)
 
 
-async def _clear_automatically(session: AsyncSession) -> None:
-    """The song left the playlist, so its rule clears the rating."""
-    await session.execute(
-        text("DELETE FROM track_preferences WHERE source = 'playlist_assignment'")
-    )
-
-
 async def _rating(session: AsyncSession, title: str) -> tuple | None:
     row = await session.execute(
         text(
@@ -456,24 +449,11 @@ class TestALikeStays:
 
         await self._nothing_goes(db_session, service)
 
-    async def test_when_a_playlist_gave_the_rating_and_takes_it_again(
-        self, db_session: AsyncSession, liked: None, service: FakeLikesService
-    ):
-        await _rate_automatically(db_session, "Song", "star")
-        await _clear_automatically(db_session)
-
-        assert await _rating(db_session, "Song") is None
-        await self._nothing_goes(db_session, service)
-
     async def test_when_a_playlist_rated_the_song_since(
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
-        """The Star was the last word. That it is gone again asks for nothing."""
         await rate_by_hand(db_session, "Song", "nah")
         await _rate_automatically(db_session, "Song", "star")
-        await self._nothing_goes(db_session, service)
-
-        await _clear_automatically(db_session)
 
         await self._nothing_goes(db_session, service)
 

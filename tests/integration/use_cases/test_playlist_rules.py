@@ -725,6 +725,34 @@ async def test_a_merge_while_a_run_stores_does_not_end_it(new_fm, monkeypatch):
     assert await _rating("B") == STAR
 
 
+async def test_a_first_rating_by_hand_while_a_run_stores_wins(new_fm, monkeypatch):
+    """No lock holds a rating that isn't there yet."""
+    new_fm.remote.songs |= {"p1": ["A"]}
+    _ = await _rule(new_fm, "p1", "add_tag", "known")
+    _ = await _run()
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    read, rated = TrackPreferenceRepository.get_preferences, False
+
+    async def then_the_user_rates(
+        self: TrackPreferenceRepository, *args: Any, **kwargs: Any
+    ):
+        nonlocal rated
+        found = await read(self, *args, **kwargs)
+        if not rated:
+            rated = True
+            await _rate_by_hand("A", "nah", datetime.now(UTC))
+        return found
+
+    monkeypatch.setattr(
+        TrackPreferenceRepository, "get_preferences", then_the_user_rates
+    )
+    result = await _run()
+
+    assert rated
+    assert result.preferences_applied == 0
+    assert await _rating("A") == ("nah", "manual")
+
+
 class _Slow(FakePlaylistService):
     """Waits once before it answers about a playlist."""
 

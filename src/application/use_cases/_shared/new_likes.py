@@ -5,12 +5,11 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
+from src.application.use_cases._shared.given_ratings import give_ratings
 from src.application.use_cases._shared.like_means import load_like_means
 from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.preference import (
     PreferenceState,
-    TrackPreference,
-    plan_preference_changes,
     turned_down_since,
 )
 from src.domain.entities.track import TrackLike
@@ -77,7 +76,9 @@ async def record_new_likes(
         for song, liked_at in likes.items()
         if liked_at or not turned_down_since(rated.get(song), set_after or _EVER)
     }
-    rated |= await _rate(desired, rated, uow, user_id=user_id)
+    rated |= await give_ratings(
+        desired, rated, uow, user_id=user_id, source="service_import"
+    )
 
     like_repo = uow.get_like_repository()
     _ = await like_repo.save_track_likes_batch(
@@ -94,45 +95,3 @@ async def record_new_likes(
             ],
             user_id=user_id,
         )
-
-
-async def _rate(
-    desired: Mapping[UUID, tuple[PreferenceState | None, datetime]],
-    rated: Mapping[UUID, TrackPreference],
-    uow: UnitOfWorkProtocol,
-    *,
-    user_id: str,
-) -> dict[UUID, TrackPreference]:
-    """Store the ratings that the likes give.
-
-    The user can rate a song for the first time meanwhile. That rating stands, and is
-    in the answer.
-    """
-    repo = uow.get_preference_repository()
-    to_set, events = plan_preference_changes(
-        desired,
-        rated,
-        user_id=user_id,
-        source="service_import",
-        new_signals=desired.keys(),
-    )
-    first = [rating for rating in to_set if rating.track_id not in rated]
-    added = await repo.add_first_preferences(first, user_id=user_id)
-    missed = {rating.track_id for rating in first} - added
-    await repo.set_preferences(
-        [rating for rating in to_set if rating.track_id in rated], user_id=user_id
-    )
-    _ = await repo.add_events(
-        [event for event in events if event.track_id not in missed], user_id=user_id
-    )
-    if not missed:
-        return {}
-    meanwhile = await repo.get_preferences(
-        list(missed), user_id=user_id, for_update=True
-    )
-    again = {
-        song: desired[song]
-        for song, rating in meanwhile.items()
-        if rating.source != "manual"
-    }
-    return meanwhile | await _rate(again, meanwhile, uow, user_id=user_id)

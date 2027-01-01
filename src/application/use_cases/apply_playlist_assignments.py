@@ -30,6 +30,7 @@ from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
 )
+from src.application.use_cases._shared.given_ratings import give_ratings
 from src.config import get_logger
 from src.domain.entities.operations import (
     RESOLUTION_FAILURES_KEY,
@@ -43,7 +44,6 @@ from src.domain.entities.playlist_assignment import (
 )
 from src.domain.entities.preference import (
     PreferenceState,
-    plan_preference_changes,
     turned_down_since,
 )
 from src.domain.entities.progress import (
@@ -427,16 +427,10 @@ async def _rate(
         for song, (rating, added_at) in signals.items()
         if not turned_down_since(rated.get(song), added_at or _EVER)
     }
-    to_set, events = plan_preference_changes(
-        desired,
-        rated,
-        user_id=user_id,
-        source="playlist_assignment",
-        new_signals=desired.keys(),
+    given = await give_ratings(
+        desired, rated, uow, user_id=user_id, source="playlist_assignment"
     )
-    await repo.set_preferences(to_set, user_id=user_id)
-    _ = await repo.add_events(events, user_id=user_id)
-    return len(to_set)
+    return sum(rating.source == "playlist_assignment" for rating in given.values())
 
 
 async def _tag(

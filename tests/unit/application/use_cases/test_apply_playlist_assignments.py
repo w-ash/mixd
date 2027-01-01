@@ -88,7 +88,8 @@ async def test_the_rating_has_the_date_when_the_song_was_added(
     result = await ApplyPlaylistAssignmentsUseCase().execute(_CMD, uow)
 
     assert result.preferences_applied == 1
-    [rating] = uow.get_preference_repository().set_preferences.call_args.args[0]
+    added = uow.get_preference_repository().add_first_preferences.call_args
+    [rating] = added.args[0]
     assert (rating.track_id, rating.state) == (track.id, "star")
     assert rating.preferred_at == rated_at
 
