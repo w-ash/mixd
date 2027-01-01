@@ -17,6 +17,7 @@ from src.application.use_cases._shared.replaced_rules import (
     find_replaced_rules,
     require_seen_playlists,
 )
+from src.application.use_cases._shared.sign_in import sign_in_error
 from src.domain.entities.playlist import ConnectorPlaylistLabel
 from src.domain.entities.playlist_assignment import (
     AssignmentActionType,
@@ -25,7 +26,6 @@ from src.domain.entities.playlist_assignment import (
     ReplacedRatings,
 )
 from src.domain.entities.preference import PreferenceEvent, PreferenceState
-from src.domain.exceptions import ConnectorAuthRequiredError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -35,7 +35,7 @@ class CreatePlaylistAssignmentsCommand:
     connector_playlist_ids: Sequence[UUID]
     action_type: AssignmentActionType
     raw_action_value: str
-    # Needed if the rule replaces another rating rule.
+    # Needed if songs still have the rating of a rule that this one replaces.
     replaced_ratings: ReplacedRatings | None = None
 
 
@@ -65,7 +65,7 @@ class CreatePlaylistAssignmentsUseCase:
             NotFoundError: If the user's account has not shown one of the playlists.
             ValueError: If they are on several services, or the value is no rating
                 and no tag, or the rule replaces another one and the command doesn't
-                say what happens to the songs that it rated.
+                say what happens to the songs that still have its rating.
             ConnectorAuthRequiredError: If the user has to sign in to the service.
         """
         user_id = command.user_id
@@ -89,10 +89,8 @@ class CreatePlaylistAssignmentsUseCase:
                 service, user_id, "playlist_import"
             )
             if connection.state != "usable":
-                raise ConnectorAuthRequiredError(
-                    service,
-                    connection.state,
-                    label=default_connector_catalog().describe(service).display_name,
+                raise sign_in_error(
+                    default_connector_catalog().describe(service), connection
                 )
 
             repo = uow.get_playlist_assignment_repository()
@@ -104,9 +102,10 @@ class CreatePlaylistAssignmentsUseCase:
             created = await repo.create_assignments(rules, user_id=user_id)
             stored = [
                 rule
-                for rule in await repo.list_summaries(user_id=user_id)
-                if rule.connector_playlist_id in labels
-                and rule.action_type == command.action_type
+                for rule in await repo.list_summaries(
+                    user_id=user_id, connector_playlist_ids=playlist_ids
+                )
+                if rule.action_type == command.action_type
                 and rule.action_value == rules[0].action_value
             ]
             await uow.commit()
@@ -127,7 +126,7 @@ async def _replace(
     service. Gives how many rules and how many songs changed.
 
     Raises:
-        ValueError: If there is such a rule, and no choice.
+        ValueError: If songs still have the rating of such a rule, and no choice.
     """
     user_id = command.user_id
     old = await find_replaced_rules(
@@ -135,7 +134,7 @@ async def _replace(
     )
     if not old.rules:
         return 0, 0
-    if command.replaced_ratings is None:
+    if old.songs and command.replaced_ratings is None:
         names = ", ".join(
             f"'{labels[rule.connector_playlist_id].name}' ({rule.action_value})"
             for rule in old.rules
@@ -148,7 +147,7 @@ async def _replace(
     await uow.get_playlist_assignment_repository().change_rating(
         old.ids, rating, user_id=user_id
     )
-    if command.replaced_ratings == "keep":
+    if command.replaced_ratings != "change":
         return len(old.rules), 0
 
     ratings = uow.get_preference_repository()

@@ -36,12 +36,12 @@ from src.application.chat.dispatchers._common import (
     user_text,
 )
 from src.application.chat.dispatchers._targets import (
-    likes_to_change,
     load_workflow,
     load_workflow_version,
     public_playlist_warning,
     quoted,
     require_schedule,
+    what_a_sync_does,
 )
 from src.application.chat.pending_actions import PendingAction
 from src.application.chat.protocols import ToolContext
@@ -381,7 +381,7 @@ async def _what_it_does(ctx: ToolContext, sync_target: str | None) -> list[str]:
     spec = sync_targets().get(sync_target or "")
     if spec is None:
         return []
-    return [*await likes_to_change(ctx, spec), *([spec.note] if spec.note else [])]
+    return [*await what_a_sync_does(ctx, spec), *([spec.note] if spec.note else [])]
 
 
 async def handle_manage_schedule(

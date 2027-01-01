@@ -243,3 +243,7 @@ class ConnectorDescriptor:
     public_playlist_note: str | None = None
     # Where the user finds a playlist that has no link.
     playlist_without_link: str | None = None
+
+    @property
+    def offers_public_playlists(self) -> bool:
+        return self.public_playlist_note is not None

@@ -13,9 +13,11 @@ import {
   DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { IconButton } from "#/components/ui/icon-button";
-import { useRemovePlaylistRule } from "#/hooks/useRemovePlaylistRule";
+import {
+  ruleValueName,
+  useRemovePlaylistRule,
+} from "#/hooks/useRemovePlaylistRule";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { preferenceName } from "#/lib/preferences";
 import { cn } from "#/lib/utils";
 
 import { ConnectorPlaylistSummary } from "./ConnectorPlaylistSummary";
@@ -137,23 +139,15 @@ export function ConnectorPlaylistImportRow({
                 {hasRules && <DropdownMenuSeparator />}
               </>
             )}
-            {tagRules.map((a) => (
+            {[...tagRules, ...(ratingRule ? [ratingRule] : [])].map((rule) => (
               <DropdownMenuItem
-                key={`remove-${a.assignment_id}`}
+                key={rule.assignment_id}
                 variant="destructive"
-                onSelect={() => removeRule(a)}
+                onSelect={() => removeRule(rule)}
               >
-                Remove rule: {a.action_value}
+                Remove rule: {ruleValueName(rule)}
               </DropdownMenuItem>
             ))}
-            {ratingRule && (
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => removeRule(ratingRule)}
-              >
-                Remove rule: {preferenceName(ratingRule.action_value)}
-              </DropdownMenuItem>
-            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

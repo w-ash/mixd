@@ -89,6 +89,11 @@ export function describeRatingRule(state: PreferenceState): string {
   }
 }
 
+/** The place of a rating in `PREFERENCES`: a lower number is a better rating. */
+export function preferenceRank(state: string): number {
+  return PREFERENCES.findIndex(({ value }) => value === state);
+}
+
 export function preferenceName(state: string): string {
   return PREFERENCES.find(({ value }) => value === state)?.name ?? state;
 }

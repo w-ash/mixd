@@ -16,6 +16,7 @@ from src.application.use_cases.list_connector_playlists import (
 from src.domain.entities.connector import ConnectorDescriptor
 from src.domain.entities.playlist import Playlist
 from src.domain.entities.playlist_assignment import (
+    REPLACED_RATINGS,
     ReplacedRatings,
     as_replaced_ratings,
 )
@@ -1262,17 +1263,19 @@ def _choose_for_replaced(
         handle_cli_error(e, "Failed to look up the playlist's rules")
     for rule in replaced.replaces:
         console.print(
-            f"This replaces the rule {rule.action_type}={rule.action_value} of "
+            f"This replaces the rule set_preference={rule.action_value} of "
             f"{rule.playlist_name}. Songs that still have its rating: "
             f"{replaced.song_count}"
         )
-    if not replaced.replaces or choice is not None:
+    if not replaced.song_count or choice is not None:
         return choice
     console.print(
         f"Change them to {rating} too, also if that is lower, or keep them? Ratings by "
         "hand stay in both cases, and no like is taken back at a service."
     )
-    return as_replaced_ratings(Prompt.ask("change or keep", choices=["change", "keep"]))
+    return as_replaced_ratings(
+        Prompt.ask(" or ".join(REPLACED_RATINGS), choices=list(REPLACED_RATINGS))
+    )
 
 
 @app.command(name="unassign")

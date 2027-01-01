@@ -1,10 +1,10 @@
 """Repository for playlist assignment persistence."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import Select, and_, case, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,9 +35,6 @@ logger = get_logger(__name__)
 PlaylistAssignmentMapper = SimpleMapperFactory.create(
     DBPlaylistAssignment, PlaylistAssignment
 )
-PlaylistAssignmentMemberMapper = SimpleMapperFactory.create(
-    DBPlaylistAssignmentMember, PlaylistAssignmentMember
-)
 
 
 class PlaylistAssignmentRepository(
@@ -54,18 +51,24 @@ class PlaylistAssignmentRepository(
             model_class=DBPlaylistAssignment,
             mapper=PlaylistAssignmentMapper(),
         )
-        self._member_mapper = PlaylistAssignmentMemberMapper()
 
     @db_operation("list_for_user")
     async def list_for_user(
         self, *, user_id: str, for_update: bool = False
     ) -> list[PlaylistAssignment]:
+        return await self._standing(user_id=user_id, for_update=for_update)
+
+    async def _standing(
+        self, *conditions: ColumnElement[bool], user_id: str, for_update: bool
+    ) -> list[PlaylistAssignment]:
+        """The rules that aren't removed, locked in one order."""
         stmt = (
             self
             .select()
             .where(
                 self.model_class.user_id == user_id,
                 self.model_class.removed_at.is_(None),
+                *conditions,
             )
             .order_by(self.model_class.id)
         )
@@ -74,8 +77,10 @@ class PlaylistAssignmentRepository(
         return await self.mapper.map_collection(await self._execute_query(stmt))
 
     @db_operation("list_summaries")
-    async def list_summaries(self, *, user_id: str) -> list[PlaylistRuleSummary]:
-        """All rules with their playlist. One that the user can't see has no name."""
+    async def list_summaries(
+        self, *, user_id: str, connector_playlist_ids: Collection[UUID] | None = None
+    ) -> list[PlaylistRuleSummary]:
+        """Rules with their playlist. One that the user can't see has no name."""
         seen = seen_by(user_id)
         songs = (
             select(func.count())
@@ -111,6 +116,10 @@ class PlaylistAssignmentRepository(
                 self.model_class.action_value,
             )
         )
+        if connector_playlist_ids is not None:
+            stmt = stmt.where(
+                self.model_class.connector_playlist_id.in_(connector_playlist_ids)
+            )
         summaries: list[PlaylistRuleSummary] = []
         for (
             row,
@@ -160,19 +169,11 @@ class PlaylistAssignmentRepository(
     async def list_for_connector_playlist(
         self, connector_playlist_id: UUID, *, user_id: str, for_update: bool = False
     ) -> list[PlaylistAssignment]:
-        stmt = (
-            self
-            .select()
-            .where(
-                self.model_class.user_id == user_id,
-                self.model_class.connector_playlist_id == connector_playlist_id,
-                self.model_class.removed_at.is_(None),
-            )
-            .order_by(self.model_class.id)
+        return await self._standing(
+            self.model_class.connector_playlist_id == connector_playlist_id,
+            user_id=user_id,
+            for_update=for_update,
         )
-        if for_update:
-            stmt = stmt.with_for_update().execution_options(populate_existing=True)
-        return await self.mapper.map_collection(await self._execute_query(stmt))
 
     @db_operation("create_assignments")
     async def create_assignments(
@@ -322,31 +323,24 @@ class PlaylistAssignmentRepository(
             return RestoredRule(asked=rule, standing=taken)
         return RestoredRule(asked=rule, standing=rule)
 
-    @db_operation("get_members_for_assignments")
-    async def get_members_for_assignments(
+    @db_operation("get_handled_songs")
+    async def get_handled_songs(
         self, assignment_ids: Sequence[UUID], *, user_id: str
-    ) -> dict[UUID, list[PlaylistAssignmentMember]]:
-        """Batch-load the handled songs of many assignments in one query.
-
-        Returns ``{assignment_id: [members]}`` — assignments with no members
-        are absent from the result.
-        """
+    ) -> dict[UUID, dict[UUID, datetime]]:
         if not assignment_ids:
             return {}
-        stmt = (
-            select(DBPlaylistAssignmentMember)
-            .where(
-                DBPlaylistAssignmentMember.assignment_id.in_(assignment_ids),
-                DBPlaylistAssignmentMember.user_id == user_id,
-            )
-            .execution_options(populate_existing=True)
+        member = DBPlaylistAssignmentMember
+        rows = await self.session.execute(
+            select(
+                member.assignment_id,
+                member.track_id,
+                func.coalesce(member.added_at, member.synced_at),
+            ).where(member.assignment_id.in_(assignment_ids), member.user_id == user_id)
         )
-        result = await self.session.execute(stmt)
-        grouped: dict[UUID, list[PlaylistAssignmentMember]] = {}
-        for row in result.scalars().all():
-            member = await self._member_mapper.to_domain(row)
-            grouped.setdefault(member.assignment_id, []).append(member)
-        return grouped
+        handled: dict[UUID, dict[UUID, datetime]] = {}
+        for rule, song, added_at in rows:
+            handled.setdefault(rule, {})[song] = added_at
+        return handled
 
     @db_operation("record_run")
     async def record_run(

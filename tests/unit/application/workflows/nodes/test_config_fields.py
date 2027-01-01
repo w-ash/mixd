@@ -383,6 +383,15 @@ class TestJsonDefault:
         )
 
 
+@pytest.mark.parametrize(
+    "node", ["destination.create_playlist", "destination.update_playlist"]
+)
+def test_the_limit_of_new_songs_shows_only_where_songs_cant_be_removed(node: str):
+    fields = {f.key: f for f in get_node_config_fields()[node]}
+
+    assert fields["max_new_songs"].visible_when == {"connector": ("apple",)}
+
+
 def test_a_playlist_is_public_only_where_the_user_says_so():
     """The step says what public means there before it is saved."""
     fields = {f.key: f for f in get_node_config_fields()["destination.create_playlist"]}

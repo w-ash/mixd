@@ -86,7 +86,7 @@ def require_choice[Choice: str](
     raise ToolExecutionError(f"{key!r} must be one of: {allowed} (got {value!r})")
 
 
-RATINGS: Final = PREFERENCE_STATES
+RATING_NAMES: Final = "/".join(PREFERENCE_STATES)
 RATINGS_IN_WORDS: Final = (
     "star (highly curated), yah (approved), hmm (undecided), skip (fine, but the user "
     "doesn't need this one) or nah (rejected)"
@@ -94,7 +94,9 @@ RATINGS_IN_WORDS: Final = (
 
 
 def opt_preference(args: Mapping[str, JsonValue], key: str) -> PreferenceState | None:
-    return None if args.get(key) is None else require_choice(args, key, RATINGS)
+    if args.get(key) is None:
+        return None
+    return require_choice(args, key, PREFERENCE_STATES)
 
 
 def opt_choice(

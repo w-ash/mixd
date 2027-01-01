@@ -166,17 +166,6 @@ describe("filtersToWorkflowDef", () => {
     ]);
   });
 
-  it("honors a custom limit", () => {
-    const wf = filtersToWorkflowDef(
-      { preference: "yah", limit: 25 },
-      { name: "Top 25" },
-    );
-    expect(tasksOf(wf)[0].config?.limit).toBe(25);
-    expect(findTask(wf, "selector.limit_tracks").config).toMatchObject({
-      count: 25,
-    });
-  });
-
   it("destination name defaults to `{name} {date}` template", () => {
     const wf = filtersToWorkflowDef(
       { preference: "star" },

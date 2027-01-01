@@ -26,6 +26,9 @@ depends_on: str | Sequence[str] | None = None
 
 _ONE_RATING = "uq_playlist_assignments_one_rating"
 _ONE_OF_EACH = "uq_playlist_assignments_action"
+_BY_RULE = "ix_playlist_assignment_members_assignment_id"
+# A merge of two songs looks here for the song alone.
+_SEARCHED_BY_SONG = ("playlist_assignment_members", "track_likes")
 _ACTION = ["connector_playlist_id", "user_id", "action_type", "action_value"]
 
 _KEEP_THE_STRONGEST = """
@@ -92,10 +95,17 @@ def upgrade() -> None:
             "action_type = 'set_preference' AND removed_at IS NULL"
         ),
     )
+    for table in _SEARCHED_BY_SONG:
+        op.create_index(f"ix_{table}_track_id", table, ["track_id"])
+    # The unique key starts with this column.
+    op.drop_index(_BY_RULE, table_name="playlist_assignment_members")
 
 
 def downgrade() -> None:
     op.execute(sa.text("SET LOCAL row_security = off"))
+    op.create_index(_BY_RULE, "playlist_assignment_members", ["assignment_id"])
+    for table in _SEARCHED_BY_SONG:
+        op.drop_index(f"ix_{table}_track_id", table_name=table)
     op.execute(sa.text("DELETE FROM playlist_assignments WHERE removed_at IS NOT NULL"))
     op.drop_index(_ONE_RATING, table_name="playlist_assignments")
     op.drop_index(_ONE_OF_EACH, table_name="playlist_assignments")

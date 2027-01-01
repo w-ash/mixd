@@ -104,6 +104,11 @@ export function formatCount(n: number): string {
   return n.toLocaleString();
 }
 
+/** "sent 3 likes" → "Sent 3 likes". */
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Convert a snake_case metric name to Title Case (e.g. "lastfm_user_playcount" → "Lastfm User Playcount"). */
 export function formatMetricHeader(name: string): string {
   return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

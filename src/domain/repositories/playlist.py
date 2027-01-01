@@ -3,7 +3,7 @@
 Split from the former monolithic ``interfaces.py``.
 """
 
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Collection, Sequence
 from datetime import datetime
 from typing import Final, Literal, Protocol
 from uuid import UUID
@@ -235,8 +235,13 @@ class PlaylistAssignmentRepositoryProtocol(Protocol):
         """Fetch the given subset of rules in one round-trip."""
         ...
 
-    def list_summaries(self, *, user_id: str) -> Awaitable[list[PlaylistRuleSummary]]:
-        """All rules of a user, each with its playlist, by service and name."""
+    def list_summaries(
+        self, *, user_id: str, connector_playlist_ids: Collection[UUID] | None = None
+    ) -> Awaitable[list[PlaylistRuleSummary]]:
+        """The user's rules, each with its playlist, by service and name.
+
+        ``connector_playlist_ids`` leaves out the rules of all other playlists.
+        """
         ...
 
     def list_for_connector_playlist(
@@ -291,10 +296,14 @@ class PlaylistAssignmentRepositoryProtocol(Protocol):
         """
         ...
 
-    def get_members_for_assignments(
+    def get_handled_songs(
         self, assignment_ids: Sequence[UUID], *, user_id: str
-    ) -> Awaitable[dict[UUID, list[PlaylistAssignmentMember]]]:
-        """The songs that each rule has handled."""
+    ) -> Awaitable[dict[UUID, dict[UUID, datetime]]]:
+        """The songs that each rule has handled, by the rule's id.
+
+        Each has the date when it was added to the playlist, or else when the rule
+        handled it. A rule that handled none is absent.
+        """
         ...
 
     def record_run(

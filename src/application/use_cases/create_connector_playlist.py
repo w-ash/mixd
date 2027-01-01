@@ -29,7 +29,7 @@ from src.application.use_cases._shared.playlist_links import pull_where_mixd_can
 from src.application.use_cases._shared.playlist_results import PlaylistChanges
 from src.application.use_cases._shared.service_links import (
     PlaylistPlace,
-    find_playlists,
+    places_of,
 )
 from src.config import get_logger
 from src.config.constants import PlaylistConstants
@@ -96,7 +96,6 @@ class CreateConnectorPlaylistUseCase:
             refuse_too_many(len(target.slots), command.max_new_songs, service, uow)
 
             connector = uow.get_service_connector_provider().describe(service)
-            offers_public = connector.public_playlist_note is not None
             async with tell_what_is_there(
                 PlaylistWrite(
                     service, command.playlist_name, "create", total=len(target.slots)
@@ -107,7 +106,7 @@ class CreateConnectorPlaylistUseCase:
                 made = await writer.create_playlist(
                     command.playlist_name,
                     command.playlist_description,
-                    public=command.public and offers_public,
+                    public=command.public and connector.offers_public_playlists,
                 )
                 identifier = made.connector_playlist_identifier
                 write.playlist = evolve(
@@ -123,8 +122,8 @@ class CreateConnectorPlaylistUseCase:
                     service, identifier, user_id=command.user_id
                 )
                 await add_in_order(write, identifier, target.slots, uow)
-            places = await find_playlists(
-                service, [identifier], uow, user_id=command.user_id
+            places = await places_of(
+                service, {identifier: made.raw_metadata}, uow, user_id=command.user_id
             )
 
         logger.info(

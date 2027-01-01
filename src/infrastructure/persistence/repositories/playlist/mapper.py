@@ -20,6 +20,7 @@ from src.domain.entities import (
     ensure_utc,
 )
 from src.domain.entities.playlist import ConnectorPlaylistSummary
+from src.domain.entities.shared import JsonDict
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlaylist,
     DBConnectorTrack,
@@ -55,6 +56,7 @@ type ConnectorPlaylistSummaryRow = tuple[
     int | None,
     bool,
     str | None,
+    JsonDict,
     datetime,
     int,
 ]
@@ -281,6 +283,7 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             track_count,
             can_add,
             snapshot_id,
+            raw_metadata,
             last_updated,
             item_count,
         ) = row
@@ -299,6 +302,7 @@ class ConnectorPlaylistMapper(BaseModelMapper[DBConnectorPlaylist, ConnectorPlay
             track_count=track_count,
             can_add=can_add,
             snapshot_id=snapshot_id,
+            raw_metadata=raw_metadata,
             last_updated=last_updated,
             item_count=item_count,
         )

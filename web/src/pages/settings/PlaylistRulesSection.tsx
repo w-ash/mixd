@@ -10,7 +10,6 @@ import type {
   SyncTargetSchema,
 } from "#/api/generated/model";
 import { useListAssignmentsApiV1PlaylistAssignmentsGet } from "#/api/generated/playlist-assignments/playlist-assignments";
-import { useRunSyncTargetApiV1SyncTargetsTargetRunPost } from "#/api/generated/sync/sync";
 import { ConnectorPlaylistPickerDialog } from "#/components/shared/ConnectorPlaylistPickerDialog";
 import { CoverArt } from "#/components/shared/CoverArt";
 import { EmptyState } from "#/components/shared/EmptyState";
@@ -26,7 +25,6 @@ import { TagChip } from "#/components/shared/TagChip";
 import { Button } from "#/components/ui/button";
 import { IconButton } from "#/components/ui/icon-button";
 import { useServicesWith } from "#/hooks/useConnectors";
-import { useImportOperation } from "#/hooks/useImportOperation";
 import {
   ruleValueName,
   useRemovePlaylistRule,
@@ -38,15 +36,14 @@ import {
   describeRatingRule,
   PREFERENCES,
   parsePreference,
+  preferenceRank,
 } from "#/lib/preferences";
-import { SYNC_KIND_COPY } from "#/lib/sync-target";
 import { OperationCard } from "#/pages/settings/OperationCard";
+import { useSyncPanel } from "#/pages/settings/useSyncPanel";
 
 /** Playlists of one service that give the same thing. */
-interface Rule {
+interface Rule extends Pick<AssignmentSchema, "action_type" | "action_value"> {
   key: string;
-  type: AssignmentSchema["action_type"];
-  value: string;
   playlists: AssignmentSchema[];
 }
 
@@ -54,18 +51,23 @@ interface Rule {
 function groupRules(assignments: AssignmentSchema[]): Rule[] {
   const rules = new Map<string, Rule>();
   for (const assignment of assignments) {
-    const { action_type: type, action_value: value } = assignment;
-    const key = `${type}:${value}`;
-    const rule = rules.get(key) ?? { key, type, value, playlists: [] };
+    const { action_type, action_value } = assignment;
+    const key = `${action_type}:${action_value}`;
+    const rule = rules.get(key) ?? {
+      key,
+      action_type,
+      action_value,
+      playlists: [],
+    };
     rule.playlists.push(assignment);
     rules.set(key, rule);
   }
-  const rank = ({ type, value }: Rule) =>
-    type === "add_tag"
+  const rank = ({ action_type, action_value }: Rule) =>
+    action_type === "add_tag"
       ? PREFERENCES.length
-      : PREFERENCES.findIndex((p) => p.value === value);
+      : preferenceRank(action_value);
   return [...rules.values()].sort(
-    (a, b) => rank(a) - rank(b) || a.value.localeCompare(b.value),
+    (a, b) => rank(a) - rank(b) || a.action_value.localeCompare(b.action_value),
   );
 }
 
@@ -106,18 +108,18 @@ function PlaylistStatus({ playlist }: { playlist: AssignmentSchema }) {
 function RuleBlock({ rule }: { rule: Rule }) {
   const [showsAll, setShowsAll] = useState(false);
   const { remove, isPending } = useRemovePlaylistRule();
-  const { type, value, playlists } = rule;
+  const { action_type, action_value, playlists } = rule;
   const songs = playlists.reduce((sum, p) => sum + (p.song_count ?? 0), 0);
   const isLong = playlists.length > PLAYLISTS_SHOWN + 1;
   const shown =
     isLong && !showsAll ? playlists.slice(0, PLAYLISTS_SHOWN) : playlists;
-  const rating = type === "add_tag" ? null : parsePreference(value);
-  const name = ruleValueName({ action_type: type, action_value: value });
+  const rating =
+    action_type === "add_tag" ? null : parsePreference(action_value);
+  const name = ruleValueName(rule);
 
   const removeFrom = (from: AssignmentSchema[]) =>
     remove({
-      action_type: type,
-      action_value: value,
+      ...rule,
       playlists: from.map((p) => ({
         assignmentId: p.id,
         name: p.playlist_name,
@@ -131,11 +133,14 @@ function RuleBlock({ rule }: { rule: Rule }) {
     >
       <div className="flex items-center justify-between gap-3 px-4 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          {type === "add_tag" ? (
-            <TagChip tag={value} className="text-xs" />
+          {action_type === "add_tag" ? (
+            <TagChip tag={action_value} className="text-xs" />
           ) : (
             <span className="flex items-center gap-2">
-              <PreferenceBadge state={value as PreferenceState} decorative />
+              <PreferenceBadge
+                state={action_value as PreferenceState}
+                decorative
+              />
               <span className="font-display text-sm font-medium text-text">
                 {name}
               </span>
@@ -225,30 +230,18 @@ function RulesCard({
   /** The sync that a new rule started. */
   started: OperationStartedResponse | undefined;
 }) {
-  const operation = useImportOperation(
-    useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
-    target.label,
-  );
+  const { operation, panel } = useSyncPanel(target, checkpoint);
   const [seen, setSeen] = useState<OperationStartedResponse>();
   if (started && started !== seen) {
     setSeen(started);
     operation.attach(started);
   }
-  const copy = SYNC_KIND_COPY.playlist_rules;
 
   return (
     <OperationCard
-      connector={target.service}
+      {...panel}
       title={target.label}
-      description={copy.describe(getConnectorLabel(target.service))}
-      checkpoint={checkpoint}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType={`sync:${target.id}`}
-      isPending={operation.isPending}
       onTrigger={() => operation.trigger({ target: target.id, data: {} })}
-      triggerLabel={copy.action}
-      target={target}
     >
       <div className="space-y-3">
         {groupRules(assignments).map((rule) => (

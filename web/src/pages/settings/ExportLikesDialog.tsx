@@ -7,7 +7,7 @@ import type {
 import { ConfirmationDialog } from "#/components/shared/ConfirmationDialog";
 import { Input } from "#/components/ui/input";
 import { getConnectorLabel } from "#/lib/connector-brand";
-import { formatCount } from "#/lib/format";
+import { capitalize, formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
 import { SYNC_KIND_COPY } from "#/lib/sync-target";
 
@@ -99,7 +99,7 @@ export function ExportLikesDialog({
       onOpenChange={close}
       title={target.label}
       description={describeExport(target)}
-      confirmLabel={actions.charAt(0).toUpperCase() + actions.slice(1)}
+      confirmLabel={capitalize(actions)}
       disabled={!isValid}
       onConfirm={() => {
         onSend(limit);

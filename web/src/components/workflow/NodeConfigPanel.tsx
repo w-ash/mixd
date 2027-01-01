@@ -30,7 +30,6 @@ import { useConnectors, useServicesWith } from "#/hooks/useConnectors";
 import { useFieldValidation } from "#/hooks/useFieldValidation";
 import { useNodeSchemas } from "#/hooks/useNodeSchemas";
 import { coerceFieldValue, isFieldVisible } from "#/lib/config-fields";
-import { canPushTo } from "#/lib/connectors";
 import { formatNodeTypeName, resolveNodeCategory } from "#/lib/workflow-config";
 import {
   selectIncomingUpstreams,
@@ -44,9 +43,6 @@ import { TaskRefInput } from "./fields/TaskRefInput";
 /** Optional `task_ref` every non-source node declares; only meaningful when
  *  the node has more than one incoming edge to choose between. */
 const PRIMARY_INPUT_KEY = "primary_input";
-
-/** The limit of a step that writes where mixd can only add songs. */
-const MAX_NEW_SONGS_KEY = "max_new_songs";
 
 /** A step's playlist, on the service that `connector` names. */
 const PLAYLIST_KEY = "playlist_id";
@@ -249,7 +245,6 @@ export function NodeConfigPanel() {
   const fullSchema = getSchema(nodeType);
   const config = (node?.data.config ?? {}) as Record<string, unknown>;
   const service = connectors.find((c) => c.name === config[SERVICE_KEY]);
-  const hasSongLimit = service !== undefined && !canPushTo(service);
 
   // Edges change only on connect/disconnect/rename, never on drag, so the
   // upstream list can read `nodes` non-reactively without going stale.
@@ -271,10 +266,9 @@ export function NodeConfigPanel() {
       fullSchema.filter(
         (f) =>
           (f.key !== PRIMARY_INPUT_KEY || upstreams.length >= 2) &&
-          (f.key !== MAX_NEW_SONGS_KEY || hasSongLimit) &&
           isFieldVisible(f, fullSchema, config),
       ),
-    [fullSchema, upstreams.length, hasSongLimit, config],
+    [fullSchema, upstreams.length, config],
   );
 
   const validation = useFieldValidation(

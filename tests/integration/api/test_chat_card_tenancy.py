@@ -11,7 +11,7 @@ import pytest
 from src.application.chat.dispatchers._targets import (
     connector_playlist_names,
     load_assignments,
-    load_connector_playlist,
+    load_connector_playlists,
 )
 from src.application.chat.protocols import ToolContext
 from src.application.chat.user_data import strip_tags
@@ -60,14 +60,12 @@ async def test_only_a_user_who_has_seen_a_playlist_gets_its_name(
     cached = await _list_as_owner(is_public=is_public)
 
     assert await _name_by_identifier(_OWNER) == "“Songs for Anna”"
-    assert await load_connector_playlist(_OWNER, cached) == (
-        "spotify",
-        "Songs for Anna",
-    )
+    [label] = await load_connector_playlists(_OWNER, [cached])
+    assert (label.connector_name, label.name) == ("spotify", "Songs for Anna")
 
     assert await _name_by_identifier(_STRANGER) == "“sp-1”"
-    with pytest.raises(ToolExecutionError, match="no connector playlist") as refusal:
-        await load_connector_playlist(_STRANGER, cached)
+    with pytest.raises(ToolExecutionError, match="not found") as refusal:
+        await load_connector_playlists(_STRANGER, [cached])
     assert "Anna" not in str(refusal.value)
 
 

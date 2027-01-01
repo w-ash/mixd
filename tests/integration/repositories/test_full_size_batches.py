@@ -259,10 +259,8 @@ async def test_assignment_members(
     now = datetime.now(UTC)
     await repo.record_run([assignment.id], handled, at=now, user_id=TEST_USER_ID)
 
-    members = await repo.get_members_for_assignments(
-        [assignment.id], user_id=TEST_USER_ID
-    )
-    assert {m.track_id for m in members[assignment.id]} == set(ids)
+    handled_songs = await repo.get_handled_songs([assignment.id], user_id=TEST_USER_ID)
+    assert handled_songs[assignment.id].keys() == set(ids)
 
 
 async def test_plays_of_one_day(

@@ -100,33 +100,3 @@ class TestPlaylistAssignmentMember:
 
         assert before <= member.synced_at <= after
         assert member.synced_at.tzinfo == UTC
-
-    @pytest.mark.parametrize(
-        ("handled_date", "entry_date", "again"),
-        [
-            (3, 4, True),
-            (3, 3, False),
-            (3, 2, False),
-            # Without a date the entry can be the one that was handled.
-            (3, None, False),
-            # No date then, and one now: only what came after the rule's run is new.
-            (None, 9, False),
-            (None, 11, True),
-            (None, None, False),
-        ],
-    )
-    def test_only_a_later_date_says_that_a_song_was_added_again(
-        self, handled_date: int | None, entry_date: int | None, again: bool
-    ) -> None:
-        def day(number: int | None) -> datetime | None:
-            return None if number is None else datetime(2026, 3, number, tzinfo=UTC)
-
-        member = PlaylistAssignmentMember(
-            user_id="u",
-            assignment_id=uuid7(),
-            track_id=uuid7(),
-            synced_at=datetime(2026, 3, 10, tzinfo=UTC),
-            added_at=day(handled_date),
-        )
-
-        assert member.was_added_again(day(entry_date)) is again

@@ -18,7 +18,7 @@ from typing import cast, get_args
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
-    RATINGS,
+    RATING_NAMES,
     RATINGS_IN_WORDS,
     connector_names,
     iso,
@@ -66,6 +66,7 @@ from src.application.use_cases.list_artists import (
 )
 from src.application.use_cases.list_tracks import ListTracksCommand, ListTracksUseCase
 from src.domain.entities.album import Album
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import NotFoundError, ToolExecutionError
 from src.domain.repositories.album import ALBUM_SORTS, DEFAULT_ALBUM_SORT
@@ -217,17 +218,17 @@ QUERY_LIBRARY_INPUT_SCHEMA: JsonDict = {
         },
         "preference": {
             "type": "string",
-            "enum": list(RATINGS),
+            "enum": list(PREFERENCE_STATES),
             "description": (
                 f"Scope 'all' only: keep tracks with this rating — {RATINGS_IN_WORDS}."
             ),
         },
         "state": {
             "type": "string",
-            "enum": list(RATINGS),
+            "enum": list(PREFERENCE_STATES),
             "description": (
                 "Scope 'preferred' only, REQUIRED: the rating to return "
-                f"({'/'.join(RATINGS)})."
+                f"({RATING_NAMES})."
             ),
         },
         "tags": {
@@ -399,7 +400,7 @@ async def _track_detail(track_id: UUID, ctx: ToolContext) -> JsonValue:
 async def _preferred_tracks(
     tool_input: Mapping[str, JsonValue], ctx: ToolContext, limit: int
 ) -> JsonValue:
-    state = require_choice(tool_input, "state", RATINGS)
+    state = require_choice(tool_input, "state", PREFERENCE_STATES)
     command = GetPreferredTracksCommand(
         user_id=ctx.user_id, states=(state,), limit=limit
     )

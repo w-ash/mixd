@@ -81,9 +81,9 @@ async def test_the_rating_has_the_date_when_the_song_was_added(
 ) -> None:
     uow, _ = _with_rule(_playlist(dates))
     track = make_track(id=uuid7(), album_id=uuid7())
-    uow.get_connector_repository().find_tracks_by_connectors.return_value = {
-        ("spotify", "sp_t"): track
-    }
+    songs = uow.get_connector_repository()
+    songs.find_tracks_by_connectors.return_value = {("spotify", "sp_t"): track}
+    songs.find_track_ids.return_value = {"sp_t": track.id}
 
     result = await ApplyPlaylistAssignmentsUseCase().execute(_CMD, uow)
 
