@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from src.application.chat.dispatchers._common import (
-    RATINGS,
+    RATING_NAMES,
     RATINGS_IN_WORDS,
     commit,
     confirmed,
@@ -35,11 +35,8 @@ from src.application.use_cases.set_track_preferences import (
     SetTrackPreferencesCommand,
     SetTrackPreferencesUseCase,
 )
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.domain.entities.shared import JsonDict, JsonValue
-from src.domain.entities.sourced_metadata import MetadataSource
-
-# Agent-initiated preference writes are manual edits — same source the UI uses.
-_AGENT_SOURCE: MetadataSource = "manual"
 
 _OPERATION = "set"
 
@@ -60,7 +57,7 @@ SET_PREFERENCES_INPUT_SCHEMA: JsonDict = {
         },
         "state": {
             "type": "string",
-            "enum": list(RATINGS),
+            "enum": list(PREFERENCE_STATES),
             "description": (
                 f"The rating to record — {RATINGS_IN_WORDS}. Omit or pass null to "
                 "clear the rating."
@@ -105,7 +102,7 @@ async def handle_set_preferences(
 async def exec_set_preferences(action: PendingAction, user_id: str) -> JsonValue:
     """Commit the proposed preference change via its use case.
 
-    Reconstructs the Command from ``action.details`` and stamps ``source`` +
+    Reconstructs the Command from ``action.details`` and stamps
     ``preferred_at`` now (confirm time), so the preference records the moment the
     user approved rather than when the model proposed.
     """
@@ -117,7 +114,6 @@ async def exec_set_preferences(action: PendingAction, user_id: str) -> JsonValue
     command = SetTrackPreferencesCommand(
         user_id=user_id,
         changes=[change],
-        source=_AGENT_SOURCE,
         preferred_at=datetime.now(UTC),
     )
     result = await commit(
@@ -141,7 +137,7 @@ SPECS: list[dict[str, object]] = [
         "name": "set_preferences",
         "description": (
             "Call this to propose a preference change on the user's library — "
-            f"recording (or clearing) one track's rating: {'/'.join(RATINGS)}. Look "
+            f"recording (or clearing) one track's rating: {RATING_NAMES}. Look "
             "up the real track_id (query_library) first; never guess it. 'Skip this' "
             "while a song plays means the next song (steer_playback), not a rating."
         ),

@@ -39,12 +39,12 @@ from src.application.chat.dispatchers._targets import (
     connector_label,
     connector_playlist_names,
     direction_text,
-    likes_to_change,
     load_link,
     load_workflow,
     name_lines,
     public_playlist_warning,
     quoted,
+    what_a_sync_does,
 )
 from src.application.chat.protocols import ToolContext
 from src.application.use_cases._shared.sync_targets import SyncOptions, sync_targets
@@ -256,15 +256,9 @@ async def handle_run_sync(
         spec.check(SyncOptions(limit=limit, force=force))
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
-    if spec.kind == "playlist_rules":
-        changes = [
-            "Songs that are new in a playlist get its rating or tag",
-            "Songs that left keep theirs",
-        ]
-    else:
-        changes = await likes_to_change(ctx, spec) or [
-            "It starts from the beginning" if force else "It adds what is new"
-        ]
+    changes = await what_a_sync_does(ctx, spec) or [
+        "It starts from the beginning" if force else "It adds what is new"
+    ]
     if limit == 0:
         changes.append("It sends none, and only takes back")
     elif limit:

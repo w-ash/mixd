@@ -394,6 +394,7 @@ class ConnectorPlaylistRepository(
                 DBConnectorPlaylist.track_count,
                 DBConnectorPlaylist.can_add,
                 DBConnectorPlaylist.snapshot_id,
+                DBConnectorPlaylist.raw_metadata,
                 DBConnectorPlaylist.last_updated,
                 item_count.label("item_count"),
             )

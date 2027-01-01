@@ -24,30 +24,27 @@ type AssignmentActionType = Literal["set_preference", "add_tag"]
 type ReplacedRatings = Literal["change", "keep"]
 """What happens to the songs that still have the rating of a replaced rule."""
 
-# Typing the element as the literal alias forces pyright to reject any
-# typo'd value here at type-check time — keeping the runtime frozenset
-# in sync with the type alias without runtime ``get_args`` introspection
-# (which trips the strict reportAny rule on PEP 695 ``__value__``).
-ASSIGNMENT_ACTION_TYPES: Final[frozenset[AssignmentActionType]] = frozenset({
+# The element type makes the type checker refuse a value that the alias doesn't have.
+ASSIGNMENT_ACTION_TYPES: Final[tuple[AssignmentActionType, ...]] = (
     "set_preference",
     "add_tag",
-})
+)
+REPLACED_RATINGS: Final[tuple[ReplacedRatings, ...]] = ("change", "keep")
 
 
 def as_replaced_ratings(raw: str) -> ReplacedRatings:
     """Return the choice, or raise ``ValueError``."""
-    match raw:
-        case "change" | "keep":
-            return raw
-        case _:
-            raise ValueError(f"replaced_ratings must be change or keep, got {raw!r}")
+    if raw in REPLACED_RATINGS:
+        return raw
+    raise ValueError(
+        f"replaced_ratings must be {' or '.join(REPLACED_RATINGS)}, got {raw!r}"
+    )
 
 
 def as_rating(raw: str) -> PreferenceState:
     """Return the value as a rating, or raise ``ValueError``."""
-    for rating in PREFERENCE_STATES:
-        if rating == raw:
-            return rating
+    if raw in PREFERENCE_STATES:
+        return raw
     raise ValueError(
         f"action_value for set_preference must be one of "
         f"{', '.join(PREFERENCE_STATES)}, got {raw!r}"
@@ -142,13 +139,6 @@ class PlaylistAssignmentMember:
     # When the song was added to the playlist, if the service said so then.
     added_at: datetime | None = None
     id: UUID = field(factory=uuid7)
-
-    def was_added_again(self, added_at: datetime | None) -> bool:
-        """Whether an entry with this date came after the one that was handled.
-
-        An entry without a date can be the same one, so it did not.
-        """
-        return added_at is not None and added_at > (self.added_at or self.synced_at)
 
 
 @define(frozen=True, slots=True, kw_only=True)

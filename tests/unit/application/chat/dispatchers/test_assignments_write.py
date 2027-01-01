@@ -12,7 +12,6 @@ patched use-case ``execute`` to see the Command the dispatcher built.
 from typing import ClassVar
 from uuid import UUID, uuid4
 
-from attrs import evolve
 import pytest
 
 from src.application.chat.dispatchers import _common, assignments_write
@@ -29,6 +28,7 @@ from src.application.use_cases.delete_playlist_assignment import (
 from src.application.use_cases.preview_playlist_assignments import (
     PreviewPlaylistAssignmentsResult,
     PreviewPlaylistAssignmentsUseCase,
+    ReplacedRule,
 )
 from src.domain.entities.playlist_assignment import PlaylistRuleSummary
 from src.domain.exceptions import (
@@ -271,12 +271,14 @@ class TestReplacedRatings:
         fresh_store: InMemoryPendingActionStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        star = evolve(
-            _made_rule(UUID(int=1)), action_type="set_preference", action_value="star"
-        )
+        self._say_replaced(monkeypatch, song_count=12)
+
+    @staticmethod
+    def _say_replaced(monkeypatch: pytest.MonkeyPatch, *, song_count: int) -> None:
+        star = ReplacedRule(UUID(int=1), "Chill", "star")
 
         async def _preview(self: object, command: object, uow: object) -> object:
-            return PreviewPlaylistAssignmentsResult([star], song_count=12)
+            return PreviewPlaylistAssignmentsResult([star], song_count)
 
         monkeypatch.setattr(PreviewPlaylistAssignmentsUseCase, "execute", _preview)
 
@@ -289,6 +291,19 @@ class TestReplacedRatings:
         text = str(refused.value)
         for part in ("Chill", "star", "12 songs", "Ask the user", "replaced_ratings"):
             assert part in text
+
+    async def test_without_a_song_to_change_it_asks_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._say_replaced(monkeypatch, song_count=0)
+
+        proposal = await assignments_write.handle_manage_playlist_assignments(
+            self._INPUT, _CTX
+        )
+
+        [_, replaced, start] = proposal["details"]["changes"]
+        assert replaced.startswith("It replaces the rule of")
+        assert start == "It starts with the next sync of the playlist rules"
 
     @pytest.mark.parametrize(
         ("choice", "about_the_songs"),

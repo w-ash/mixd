@@ -65,16 +65,7 @@ class TagTrackUseCase:
             changed = await apply_with_event_log(
                 uow,
                 changed=bool(inserted),
-                events=[
-                    TagEvent(
-                        user_id=command.user_id,
-                        track_id=command.track_id,
-                        tag=tag.tag,
-                        action="add",
-                        source=command.source,
-                        tagged_at=command.tagged_at,
-                    )
-                ],
+                events=[TagEvent.added(tag)],
                 add_events=tag_repo.add_events,
                 user_id=command.user_id,
             )

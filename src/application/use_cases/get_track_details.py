@@ -176,13 +176,12 @@ class GetTrackDetailsUseCase:
                 track_id, user_id=command.user_id
             )
 
-            covers = (
-                await uow.get_album_repository().get_cover_urls(
+            cover_url = None
+            if track.album_id is not None:
+                covers = await uow.get_album_repository().get_cover_urls(
                     [track.album_id], user_id=command.user_id
                 )
-                if track.album_id is not None
-                else {}
-            )
+                cover_url = covers.get(track.album_id)
             annotations = await read_track_annotations(
                 [track_id], uow, user_id=command.user_id
             )
@@ -194,7 +193,7 @@ class GetTrackDetailsUseCase:
                 ),
                 play_summary=_build_play_summary(play_agg, track_id),
                 playlists=_build_playlist_summaries(playlists),
-                cover_url=covers.get(track.album_id) if track.album_id else None,
+                cover_url=cover_url,
                 outside_library=track_id in outside_library,
                 preference=annotations.preferences.get(track_id),
                 tags=annotations.tags.get(track_id, []),

@@ -137,3 +137,15 @@ class TagEvent:
     source: MetadataSource
     tagged_at: datetime
     id: UUID = field(factory=uuid7)
+
+    @classmethod
+    def added(cls, tag: TrackTag) -> TagEvent:
+        """The event of a tag that a track has got."""
+        return cls(
+            user_id=tag.user_id,
+            track_id=tag.track_id,
+            tag=tag.tag,
+            action="add",
+            source=tag.source,
+            tagged_at=tag.tagged_at,
+        )

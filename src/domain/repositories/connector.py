@@ -3,7 +3,7 @@
 Split from the former monolithic ``interfaces.py``.
 """
 
-from collections.abc import Awaitable, Mapping, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Protocol, Self, TypedDict, overload
 from uuid import UUID
@@ -283,6 +283,12 @@ class ConnectorRepositoryProtocol(Protocol):
         A track has several when several of the service's records are mapped to it. One
         without an id is left out.
         """
+        ...
+
+    def find_track_ids(
+        self, connector: str, identifiers: Collection[str], *, user_id: str
+    ) -> Awaitable[dict[str, UUID]]:
+        """The user's track for each of a service's ids. One without a track is absent."""
         ...
 
     @overload

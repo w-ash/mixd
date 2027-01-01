@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from typing import Final
 
 from src.application.chat.dispatchers._common import (
-    RATINGS,
     RATINGS_IN_WORDS,
     commit,
     confirmed,
@@ -37,6 +36,7 @@ from src.application.use_cases.playing_track import (
     run_find_playing_track,
 )
 from src.domain.entities.playback import PlaybackAction
+from src.domain.entities.preference import PREFERENCE_STATES
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
@@ -84,7 +84,7 @@ MARK_PLAYING_SONG_INPUT_SCHEMA: JsonDict = {
         "tag": {"type": "string", "description": "The tag to add."},
         "preference": {
             "type": "string",
-            "enum": list(RATINGS),
+            "enum": list(PREFERENCE_STATES),
             "description": (
                 f"The rating: {RATINGS_IN_WORDS}. 'skip' only if the user rates the "
                 "song: 'skip this' alone means the next song (steer_playback)."

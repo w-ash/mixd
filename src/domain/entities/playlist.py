@@ -376,6 +376,7 @@ class ConnectorPlaylistSummary:
     track_count: int | None = None
     can_add: bool = True
     snapshot_id: str | None = None
+    raw_metadata: Mapping[str, JsonValue] = field(factory=empty_json_map)
     last_updated: datetime = field(factory=utc_now_factory)
     item_count: int = 0
 

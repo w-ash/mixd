@@ -23,12 +23,12 @@ from src.application.use_cases._shared.connector_catalog import (
 )
 from src.application.use_cases._shared.mapping_guard import require_owned_mapping
 from src.application.use_cases._shared.playlist_resolver import require_playlist_link
+from src.application.use_cases._shared.replaced_rules import require_seen_playlists
 from src.application.use_cases._shared.sync_targets import SyncTargetSpec
 from src.application.use_cases.export_likes import count_exports
 from src.application.use_cases.preview_playlist_assignments import (
-    PreviewPlaylistAssignmentsCommand,
     PreviewPlaylistAssignmentsResult,
-    PreviewPlaylistAssignmentsUseCase,
+    run_preview_playlist_assignments,
 )
 from src.application.workflows.nodes.config_accessors import (
     cfg_bool,
@@ -207,7 +207,7 @@ def public_playlist_warning(definition: WorkflowDef) -> JsonDict:
         f"This workflow makes a public playlist on {service.display_name}."
         f" {service.public_playlist_note}"
         for service in descriptors_with("playlist_export")
-        if service.name in asked and service.public_playlist_note is not None
+        if service.name in asked and service.offers_public_playlists
     ]
     return {"warning": " ".join(lines)} if lines else {}
 
@@ -262,8 +262,13 @@ async def load_link(ctx: ToolContext, link_id: UUID) -> tuple[PlaylistLink, str]
     return link, f"{quoted(name)} and {other}"
 
 
-async def likes_to_change(ctx: ToolContext, spec: SyncTargetSpec) -> list[str]:
-    """The lines that say how many likes a sync would send and take back now, if any."""
+async def what_a_sync_does(ctx: ToolContext, spec: SyncTargetSpec) -> list[str]:
+    """What a sync would do now, for the kinds where that needs saying."""
+    if spec.kind == "playlist_rules":
+        return [
+            "Songs that are new in a playlist get its rating or tag",
+            "Songs that left keep theirs",
+        ]
     if spec.kind != "likes_export":
         return []
     service = spec.service
@@ -340,38 +345,25 @@ async def load_rejection(
     return await _read(ctx, _fetch)
 
 
-async def load_connector_playlist(
-    ctx: ToolContext, connector_playlist_id: UUID
-) -> tuple[str, str]:
-    """The service and the name of a playlist that the user has seen.
+async def load_connector_playlists(
+    ctx: ToolContext, playlist_ids: Sequence[UUID]
+) -> list[ConnectorPlaylistLabel]:
+    """What to call each service playlist, in the order of the ids.
 
-    All users share the cache, so any other playlist is refused as unknown.
+    All users share the cache, so one that the user has not seen is refused.
     """
-
-    async def _fetch(uow: UnitOfWorkProtocol) -> tuple[str, str]:
-        labels = await uow.get_connector_playlist_repository().get_labels(
-            [connector_playlist_id], user_id=ctx.user_id
-        )
-        label = labels.get(connector_playlist_id)
-        if label is None or label.name is None:
-            raise NotFoundError(
-                f"no connector playlist with id {connector_playlist_id}"
-            )
-        return label.connector_name, label.name
-
-    return await _read(ctx, _fetch)
+    labels = await _read(
+        ctx, lambda uow: require_seen_playlists(playlist_ids, uow, user_id=ctx.user_id)
+    )
+    return [labels[playlist_id] for playlist_id in playlist_ids]
 
 
 async def load_replaced_rules(
     ctx: ToolContext, playlist_ids: Sequence[UUID], rating: str
 ) -> PreviewPlaylistAssignmentsResult:
     """The rating rules that a new one would replace, and how many songs they rated."""
-    command = PreviewPlaylistAssignmentsCommand(ctx.user_id, playlist_ids, rating)
     try:
-        return await execute_use_case(
-            lambda uow: PreviewPlaylistAssignmentsUseCase().execute(command, uow),
-            user_id=ctx.user_id,
-        )
+        return await run_preview_playlist_assignments(ctx.user_id, playlist_ids, rating)
     except ValueError as exc:
         raise ToolExecutionError(str(exc)) from exc
 

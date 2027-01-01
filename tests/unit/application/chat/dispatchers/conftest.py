@@ -11,6 +11,7 @@ from uuid import UUID, uuid5
 import attrs
 import pytest
 
+from src.application import runner
 from src.application.chat import tool_executor
 from src.application.chat.dispatchers import _common, _targets, now_playing
 from src.application.use_cases.now_playing import GetNowPlayingResult
@@ -246,6 +247,7 @@ def library(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(_targets, "execute_use_case", _run)
     monkeypatch.setattr(tool_executor, "execute_use_case", _run)
+    monkeypatch.setattr(runner, "execute_use_case", _run)
     monkeypatch.setattr(now_playing, "run_get_now_playing", plays)
     return asked
 

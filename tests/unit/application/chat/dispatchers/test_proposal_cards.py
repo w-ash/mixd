@@ -540,6 +540,21 @@ async def test_a_schedule_that_sends_likes_says_how_many_and_what_else_happens(
     assert "adds each song to your library" in note
 
 
+async def test_a_schedule_of_the_rules_says_what_they_do(
+    store: InMemoryPendingActionStore,
+) -> None:
+    proposal = await execute_tool(
+        "manage_schedule",
+        {"sync_target": "spotify:playlist_rules", "operation": "upsert", "hour": 3},
+        ToolContext(user_id="user-7"),
+    )
+
+    assert proposal["details"]["changes"][1:] == [
+        "Songs that are new in a playlist get its rating or tag",
+        "Songs that left keep theirs",
+    ]
+
+
 async def test_a_pause_sends_nothing(store: InMemoryPendingActionStore) -> None:
     proposal = await execute_tool(
         "manage_schedule",

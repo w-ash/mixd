@@ -1,4 +1,4 @@
-"""Set or clear the user's preference on a batch of tracks in one transaction.
+"""Set or clear ratings by hand on a batch of tracks in one transaction.
 
 One track, a selection, and an Undo with mixed old states are the same request.
 ``plan_preference_changes()`` in the domain layer decides which changes apply. A change
@@ -18,7 +18,6 @@ from src.domain.entities.preference import (
     PreferenceState,
     plan_preference_changes,
 )
-from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -37,7 +36,6 @@ class SetTrackPreferencesCommand:
 
     user_id: str
     changes: Sequence[PreferenceChange]
-    source: MetadataSource
     preferred_at: datetime
 
 
@@ -89,15 +87,14 @@ class SetTrackPreferencesUseCase:
             )
 
             to_set, events = plan_preference_changes(
-                desired, existing, user_id=command.user_id, source=command.source
+                desired, existing, user_id=command.user_id, source="manual"
             )
             to_remove = [e.track_id for e in events if e.new_state is None]
             if to_set:
                 await pref_repo.set_preferences(to_set, user_id=command.user_id)
             if to_remove:
                 await pref_repo.remove_preferences(to_remove, user_id=command.user_id)
-            if command.source == "manual":
-                await follow_ratings_by_hand(events, uow, user_id=command.user_id)
+            await follow_ratings_by_hand(events, uow, user_id=command.user_id)
             _ = await apply_with_event_log(
                 uow,
                 changed=bool(events),
@@ -126,13 +123,12 @@ class SetTrackPreferencesUseCase:
 async def run_set_track_preferences(
     user_id: str, changes: Sequence[PreferenceChange]
 ) -> SetTrackPreferencesResult:
-    """Record the user's own choices: source ``manual``, dated now."""
+    """Record the user's own choices, dated now."""
     from src.application.runner import execute_use_case
 
     command = SetTrackPreferencesCommand(
         user_id=user_id,
         changes=changes,
-        source="manual",
         preferred_at=datetime.now(UTC),
     )
     return await execute_use_case(
