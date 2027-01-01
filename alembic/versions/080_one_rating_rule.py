@@ -11,6 +11,9 @@ a playlist that is out of the user's account already, the name stays unknown.
 A playlist could have two rules with different ratings. The stronger rating won on
 each run, so that rule stays.
 
+The downgrade deletes the removed rules, and forgets when each song was added and the
+names of playlists that are out of the user's account.
+
 Revision ID: 080_one_rating_rule
 Revises: 079_one_rating
 Create Date: 2026-12-28

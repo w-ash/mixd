@@ -25,6 +25,8 @@ that a run stored stay as they ran.
 
 The downgrade makes ``mixd`` likes from ``yah`` and ``star``. It can't restore the
 earlier ratings, and ``skip`` becomes ``nah``, which that release doesn't tell apart.
+It also forgets which likes were taken back or wait for it, so a later upgrade can rate
+such a song ``yah`` again.
 
 Revision ID: 079_one_rating
 Revises: 078_album_facts
