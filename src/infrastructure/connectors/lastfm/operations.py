@@ -342,26 +342,28 @@ class LastFMOperations:
         """Take the love of every song back, with one result for each, in order.
 
         Last.fm knows a song by its names, so each spelling that it has for the song
-        goes, and the one that mixd loves it by.
+        goes, and the one that mixd loves it by. One that is refused stops no other.
         """
 
         async def _unlove(like: LikeToRemove) -> LikeResult:
             names = _names_on_lastfm(like)
             if not names:
                 return LikeResult("unsendable")
-            try:
-                for artist, title in names:
+            errors: list[str] = []
+            for artist, title in names:
+                try:
                     await self.client.unlove_track(artist, title)
-            except ConnectorActionRequiredError:
-                raise
-            except Exception as exc:
-                logger.warning(
-                    "Failed to unlove track on Last.fm",
-                    title=like.song.title,
-                    error=str(exc),
-                )
-                return LikeResult("failed", str(exc))
-            return LikeResult("done")
+                except ConnectorActionRequiredError:
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to unlove track on Last.fm",
+                        artist=artist,
+                        title=title,
+                        error=str(exc),
+                    )
+                    errors.append(str(exc))
+            return LikeResult("failed", errors[0]) if errors else LikeResult("done")
 
         return await bounded_fan_out(
             likes,

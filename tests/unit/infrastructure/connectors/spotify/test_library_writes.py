@@ -45,6 +45,6 @@ async def test_one_wrong_song_costs_only_itself():
 
     results = await SERVICE_LIKES["spotify"](remote).add_likes(_songs(*titles))
 
-    failed = [t for t, r in zip(titles, results, strict=True) if r.outcome == "failed"]
-    assert failed == ["Song 57"]
+    outcomes = {t: r.outcome for t, r in zip(titles, results, strict=True)}
+    assert outcomes == dict.fromkeys(titles, "done") | {"Song 57": "unsendable"}
     assert remote.liked.keys() == set(titles) - {"Song 57"}

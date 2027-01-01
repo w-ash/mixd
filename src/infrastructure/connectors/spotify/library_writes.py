@@ -36,6 +36,18 @@ class _Failure:
     # The request may have worked.
     in_doubt: bool = False
     shares_request: bool = False
+    # Spotify refuses the song itself, so it can't work the next time either.
+    for_good: bool = False
+
+    def as_result(self) -> LikeResult:
+        if self.for_good:
+            return LikeResult("unsendable")
+        return LikeResult(
+            "failed",
+            self.error,
+            shares_request=self.shares_request,
+            may_be_there=self.in_doubt,
+        )
 
 
 async def save_songs(
@@ -66,14 +78,7 @@ async def save_songs(
                 shares_request=True,
             )
         failure = failures.get(uri)
-        if failure is None:
-            return LikeResult("done")
-        return LikeResult(
-            "failed",
-            failure.error,
-            shares_request=failure.shares_request,
-            may_be_there=failure.in_doubt,
-        )
+        return failure.as_result() if failure else LikeResult("done")
 
     return [_result(song) for song in songs]
 
@@ -92,13 +97,11 @@ async def remove_songs(
     def _result(like: LikeToRemove) -> LikeResult:
         if not like.service_ids:
             return LikeResult("unsendable")
-        failed = [failures.get(track_uri(i)) for i in like.service_ids]
-        failure = next((f for f in failed if f is not None), None)
-        if failure is None:
-            return LikeResult("done")
-        return LikeResult(
-            "failed", failure.error, shares_request=failure.shares_request
-        )
+        uris = [track_uri(i) for i in like.service_ids]
+        failed = [failures[uri] for uri in uris if uri in failures]
+        # One that can work the next time counts first, so that it is tried again.
+        failure = min(failed, key=lambda f: f.for_good, default=None)
+        return failure.as_result() if failure else LikeResult("done")
 
     return [_result(like) for like in likes]
 
@@ -143,6 +146,7 @@ async def _change(
                 f"Spotify refused it (HTTP {status})",
                 in_doubt=got_no_answer(error),
                 shares_request=len(batch) > 1,
+                for_good=status in _WRONG_SONG,
             )
         except httpx2.RequestError:
             failure = _Failure(
