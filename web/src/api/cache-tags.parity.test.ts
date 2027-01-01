@@ -41,6 +41,7 @@ const UNTAGGED_PATHS = new Set([
   "/api/v1/workflows/validate",
   "/api/v1/workflows/{workflow_id}/preview",
   "/api/v1/playlists/{playlist_id}/links/{link_id}/sync/preview",
+  "/api/v1/playlist-assignments/preview",
 ]);
 
 /**

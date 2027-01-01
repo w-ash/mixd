@@ -52,18 +52,20 @@ function setup(
   } = {},
 ) {
   const created: unknown[] = [];
+  const previewed: unknown[] = [];
   server.use(
     http.get("*/api/v1/tags", () => HttpResponse.json([])),
-    http.post("*/api/v1/playlist-assignments/preview", () =>
-      HttpResponse.json({
+    http.post("*/api/v1/playlist-assignments/preview", async ({ request }) => {
+      previewed.push(await request.json());
+      return HttpResponse.json({
         replaces: replaces.map(([playlist_name, action_value], i) => ({
           connector_playlist_id: `p-${i}`,
           playlist_name,
           action_value,
         })),
         song_count,
-      }),
-    ),
+      });
+    }),
     http.post("*/api/v1/playlist-assignments", async ({ request }) => {
       created.push(await request.json());
       return HttpResponse.json(
@@ -90,7 +92,7 @@ function setup(
       <Toaster />
     </>,
   );
-  return { created, onOpenChange, onCreated };
+  return { created, previewed, onOpenChange, onCreated };
 }
 
 const add = () => screen.getByRole("button", { name: "Add rule" });
@@ -248,7 +250,7 @@ describe("PlaylistRuleDialog", () => {
   );
 
   it("replaces a rule without a question when no song has its rating", async () => {
-    const { created } = setup([playlist("p-1", STAR)], {
+    const { created, previewed } = setup([playlist("p-1", STAR)], {
       replaces: [["Playlist p-1", "star"]],
     });
     await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
@@ -260,9 +262,16 @@ describe("PlaylistRuleDialog", () => {
     await userEvent.click(add());
     await waitFor(() =>
       expect(created).toEqual([
-        expect.objectContaining({ replaced_ratings: "keep" }),
+        {
+          connector_playlist_ids: ["p-1"],
+          action_type: "set_preference",
+          action_value: "yah",
+        },
       ]),
     );
+    // The saved rule leaves nothing to ask the server about.
+    expect(await screen.findByText("Rule added")).toBeInTheDocument();
+    expect(previewed).toHaveLength(1);
   });
 
   it("adds no rating rule while it can't tell what the rule replaces", async () => {

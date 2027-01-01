@@ -67,6 +67,7 @@ const RULES: readonly Rule[] = [
   { match: /^\/api\/v1\/connectors\/[^/]+\/auth-url/ },
   { match: /^\/api\/v1\/connectors\/apple\/musickit-config/ },
   { match: /^\/api\/v1\/playlists\/[^/]+\/links\/[^/]+\/sync\/preview/ },
+  { match: /^\/api\/v1\/playlist-assignments\/preview/ },
 
   // Steering changes the user's device, and the bar reads again by itself.
   { match: /^\/api\/v1\/now-playing\/(?!track$)/ },

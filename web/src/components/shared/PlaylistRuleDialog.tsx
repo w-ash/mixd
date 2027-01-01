@@ -30,6 +30,7 @@ import {
   PREFERENCES,
   parsePreference,
   preferenceName,
+  preferenceRank,
 } from "#/lib/preferences";
 import { toasts } from "#/lib/toasts";
 
@@ -41,9 +42,6 @@ const GIVES = [
   { value: "set_preference", label: "A rating" },
   { value: "add_tag", label: "A tag" },
 ] as const satisfies { value: AssignmentActionType; label: string }[];
-
-const rankOf = (rating: string) =>
-  PREFERENCES.findIndex((p) => p.value === rating);
 
 /** The rules that a new rating rule replaces, and how many songs they rated. */
 function useReplacedRules(playlistIds: string[], rating: string | null) {
@@ -87,7 +85,9 @@ function ReplacedRatingsField({
   const old = new Set(replaces.map((r) => r.action_value));
   const oldName =
     old.size === 1 ? preferenceName(replaces[0].action_value) : null;
-  const isLower = replaces.some((r) => rankOf(r.action_value) < rankOf(rating));
+  const isLower = replaces.some(
+    (r) => preferenceRank(r.action_value) < preferenceRank(rating),
+  );
   const question = `${pluralize(song_count, "song")} still ${isOne ? "has" : "have"} the ${oldName ?? "rating"} that ${replaces.length === 1 ? "it" : "they"} gave ${isOne ? "it" : "them"}. What happens to ${isOne ? "it" : "them"}?`;
 
   return (
@@ -173,11 +173,10 @@ export function PlaylistRuleDialog({
     playlists.map((p) => p.connector_playlist_db_id),
     !isTag && isNew ? rating : null,
   );
-  const isReplacing = !isTag && !!preview?.replaces.length;
-  const isAsking = isReplacing && preview.song_count > 0;
+  const replacedCount = preview?.replaces.length ?? 0;
+  const isAsking = !!preview && preview.song_count > 0;
 
   // The songs that a replaced rule handled aren't new to the rule that takes its place.
-  const replacedCount = isReplacing ? preview.replaces.length : 0;
   const firstRuleCount = playlists.length - replacedCount;
   const these = only ? "this playlist" : "these playlists";
   const others =
@@ -301,7 +300,7 @@ export function PlaylistRuleDialog({
             )}
           </div>
         )}
-        {isReplacing && rating && (
+        {preview && replacedCount > 0 && rating && (
           <ReplacedRatingsField
             preview={preview}
             rating={rating}
@@ -309,7 +308,7 @@ export function PlaylistRuleDialog({
             onValueChange={setReplaced}
           />
         )}
-        {!isTag && failed && (
+        {failed && (
           <div
             role="alert"
             className="flex items-center justify-between gap-3 text-sm text-status-expired"
@@ -346,8 +345,7 @@ export function PlaylistRuleDialog({
                 ),
                 action_type: gives,
                 action_value: value,
-                // Where no song has the old rating, there was nothing to ask.
-                ...(isReplacing && { replaced_ratings: replaced ?? "keep" }),
+                ...(isAsking && { replaced_ratings: replaced }),
               },
             });
           }}
