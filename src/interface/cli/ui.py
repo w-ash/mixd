@@ -77,13 +77,13 @@ def display_operation_result(
         _display_table_result(result, title, next_step_message)
 
 
-def display_sync_result(result: OperationResult) -> None:
+def display_sync_result(result: OperationResult, title: str | None = None) -> None:
     """Show what a sync did. If it reports a failure, say why and exit with code 1.
 
     Raises:
         typer.Exit: If the result is a failure, also one that saved something.
     """
-    display_operation_result(result)
+    display_operation_result(result, title=title)
     if result.is_failure:
         reason = result.failure_message or "Not everything could be synced"
         err_console.print(f"[red]Error: {escape(reason)}[/red]")

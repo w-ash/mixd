@@ -124,6 +124,21 @@ async def _rate_automatically(
     await preferences.add_events(events, user_id=TEST_USER_ID)
 
 
+async def _check_in_a_workflow(
+    session: AsyncSession, service: FakeLikesService
+) -> None:
+    """A workflow asks which of the songs are liked there. The answer has no dates."""
+    uow = get_unit_of_work(session)
+    songs = await session.scalars(text("SELECT id FROM tracks"))
+    tracks = await uow.get_track_repository().find_tracks_by_ids(list(songs))
+    workflow = MagicMock(user_id=TEST_USER_ID, execute_service=lambda work: work(uow))
+    workflow.connectors.describe = discovery.describe_connector
+    workflow.connectors.get_connector.return_value = service
+    await make_liked_status_enricher(discovery.describe_connector("newfm"))(
+        {"tracklist": TrackList([*tracks.values()]), "workflow_context": workflow}, {}
+    )
+
+
 async def _rating(session: AsyncSession, title: str) -> tuple | None:
     row = await session.execute(
         text(
@@ -238,23 +253,88 @@ class TestANewLikeRatesItsSong:
     ):
         await db_session.execute(text("DELETE FROM track_likes"))
         await db_session.execute(text("DELETE FROM track_preferences"))
-        uow = get_unit_of_work(db_session)
-        [song] = await db_session.scalars(text("SELECT id FROM tracks"))
-        tracks = await uow.get_track_repository().find_tracks_by_ids([song])
-        workflow = MagicMock(
-            user_id=TEST_USER_ID, execute_service=lambda work: work(uow)
-        )
-        workflow.connectors.describe = discovery.describe_connector
-        workflow.connectors.get_connector.return_value = service
 
-        await make_liked_status_enricher(discovery.describe_connector("newfm"))(
-            {"tracklist": TrackList([*tracks.values()]), "workflow_context": workflow},
-            {},
-        )
+        await _check_in_a_workflow(db_session, service)
 
         rating = await _rating(db_session, "Song")
         assert rating is not None
         assert rating[:2] == ("yah", "service_import")
+
+
+class TestAWorkflowFindsALikeBeforeTheImport:
+    """The workflow can't date the like, and the import can."""
+
+    @pytest.fixture
+    async def found(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ) -> None:
+        """Mixd knows the song, which is a Nah since last year, and not its like."""
+        # The import that rated the song ran before the Nah.
+        await db_session.execute(
+            text("UPDATE track_preference_events SET created_at = :at"),
+            {"at": LONG_AGO},
+        )
+        await rate_by_hand(db_session, "Song", "nah", at=LAST_YEAR)
+        await db_session.execute(text("DELETE FROM track_likes"))
+        await db_session.execute(text("UPDATE sync_checkpoints SET cursor = NULL"))
+        await _check_in_a_workflow(db_session, service)
+        assert await _on_record(db_session) == {"Song"}
+        assert await _to_take_back(db_session) == 0
+
+    async def test_one_from_before_the_nah_goes(
+        self, db_session: AsyncSession, found: None, service: FakeLikesService
+    ):
+        await _import(db_session)
+        assert await _to_take_back(db_session) == 1
+        await _export(db_session)
+
+        assert _there(service) == set()
+
+    async def test_one_from_after_the_nah_raises_the_rating(
+        self, db_session: AsyncSession, found: None, service: FakeLikesService
+    ):
+        service.likes.clear()
+        since = LAST_YEAR + timedelta(days=1)
+        service.like("Song", since)
+
+        await _import(db_session)
+
+        assert await _rating(db_session, "Song") == ("yah", "service_import", since)
+        assert await _to_take_back(db_session) == 0
+
+    async def test_one_whose_song_is_no_nah_any_more_stays(
+        self, db_session: AsyncSession, found: None, service: FakeLikesService
+    ):
+        await rate_by_hand(db_session, "Song", "skip")
+        await rate_by_hand(db_session, "Song", "yah")
+
+        await _import(db_session)
+        await _export(db_session)
+
+        assert _there(service) == {"Song"}
+
+    async def test_a_merge_takes_the_date_of_the_other_like(
+        self, db_session: AsyncSession, found: None, service: FakeLikesService
+    ):
+        """The user left that one alone."""
+        service.like("Other", LONG_AGO)
+        await _import(db_session)
+        await db_session.execute(
+            text(
+                "UPDATE track_likes SET liked_at = NULL, removal_asked_at = NULL"
+                " WHERE track_id = (SELECT id FROM tracks WHERE title = 'Song')"
+            )
+        )
+        rows = await db_session.execute(text("SELECT title, id FROM tracks"))
+        ids = dict(rows.tuples().all())
+        await (
+            get_unit_of_work(db_session)
+            .get_track_repository()
+            .move_references_to_track(ids["Other"], ids["Song"])
+        )
+
+        [liked_at] = await db_session.scalars(text("SELECT liked_at FROM track_likes"))
+        assert liked_at == LONG_AGO
 
 
 class TestALikeWithoutADate:
@@ -512,6 +592,20 @@ class TestALikeStays:
 
         await self._nothing_goes(db_session, service)
 
+    async def test_when_it_stood_beside_a_nah_before_mixd_took_likes_back(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ):
+        """Every like had a date then, also if a workflow had found it."""
+        await rate_by_hand(db_session, "Song", "nah", at=LAST_YEAR)
+        await db_session.execute(
+            text("UPDATE track_likes SET removal_asked_at = NULL, liked_at = now()")
+        )
+        await db_session.execute(text("UPDATE sync_checkpoints SET cursor = '150'"))
+
+        await _import(db_session)
+
+        await self._nothing_goes(db_session, service)
+
     async def test_when_a_playlist_rated_the_song_since(
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
@@ -596,13 +690,18 @@ class TestTheUserActsWhileTheExportRuns:
         assert len(service.removed) == 50
         assert _there(service) == titles
 
+    @pytest.mark.parametrize("state", ["nah", None])
     async def test_a_song_turned_down_while_its_like_is_sent_loses_it_next_time(
-        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+        self,
+        db_session: AsyncSession,
+        liked: None,
+        service: FakeLikesService,
+        state: PreferenceState | None,
     ):
         await rate_by_hand(db_session, "Song", "nah")
         await _export(db_session)
         await rate_by_hand(db_session, "Song", "yah")
-        service.on_send = lambda: rate_by_hand(db_session, "Song", "nah")
+        service.on_send = lambda: rate_by_hand(db_session, "Song", state)
 
         await _export(db_session)
         assert _there(service) == {"Song"}
@@ -610,8 +709,7 @@ class TestTheUserActsWhileTheExportRuns:
         await _import(db_session)
 
         rating = await _rating(db_session, "Song")
-        assert rating is not None
-        assert rating[0] == "nah"
+        assert (rating and rating[0]) == state
         await _export(db_session)
         assert _there(service) == set()
 

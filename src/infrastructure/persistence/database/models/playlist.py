@@ -381,6 +381,8 @@ class DBPlaylistAssignment(BaseEntity):
     action_value: Mapped[str] = mapped_column(
         String(64)
     )  # a PreferenceState, or normalized tag
+    # As the user's own account showed it last. NULL: nobody knows.
+    playlist_name: Mapped[str | None] = mapped_column(String())
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Since when the service gives no songs for the playlist.
     unreadable_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

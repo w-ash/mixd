@@ -300,7 +300,7 @@ describe("ConnectorPlaylistPickerDialog", () => {
       http.post("*/api/v1/playlist-assignments", async ({ request }) => {
         created.push(await request.json());
         return HttpResponse.json(
-          { assignments: [], operation },
+          { assignments: [], operation, sync: "started" },
           { status: 202 },
         );
       }),

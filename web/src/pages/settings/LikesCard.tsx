@@ -136,7 +136,9 @@ function LikesImport({ target, checkpoint, means }: LikesSyncProps) {
           )
         }
       >
-        {checkpoint && <LikesProgress checkpoint={checkpoint} />}
+        {checkpoint && (
+          <LikesProgress service={target.service} checkpoint={checkpoint} />
+        )}
         {checkpoint && (
           <label
             htmlFor={`start-again-${target.id}`}
@@ -161,16 +163,24 @@ function LikesImport({ target, checkpoint, means }: LikesSyncProps) {
   );
 }
 
-/** How many of the service's likes are here, once an import has counted them. */
-function LikesProgress({ checkpoint }: { checkpoint: CheckpointStatusSchema }) {
+/** How many likes mixd has on record for the service, once an import has run. They can
+ * be more than it has now: mixd keeps those that it sent or that the user took back. */
+function LikesProgress({
+  service,
+  checkpoint,
+}: {
+  service: string;
+  checkpoint: CheckpointStatusSchema;
+}) {
   const { local_count: here, remote_total: there } = checkpoint;
   if (here == null) return null;
+  const onRecord = `${formatCount(here)} like${pluralSuffix(here)} on record`;
   const hasGap = there != null && here < there * 0.95;
   return (
     <p className="font-mono text-xs text-text-muted">
       {hasGap
-        ? `${formatCount(here)} of ${formatCount(there)} track${pluralSuffix(there)} imported`
-        : `${formatCount(here)} track${pluralSuffix(here)} imported`}
+        ? `${onRecord}, ${formatCount(there)} on ${getConnectorLabel(service)}`
+        : onRecord}
     </p>
   );
 }

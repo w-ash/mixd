@@ -99,7 +99,13 @@ class CreatePlaylistAssignmentsUseCase:
                 replaced, changed = await _replace(
                     command, rules[0].as_preference_state(), labels, uow
                 )
-            created = await repo.create_assignments(rules, user_id=user_id)
+            created = await repo.create_assignments(
+                [
+                    evolve(rule, playlist_name=labels[rule.connector_playlist_id].name)
+                    for rule in rules
+                ],
+                user_id=user_id,
+            )
             stored = [
                 rule
                 for rule in await repo.list_summaries(

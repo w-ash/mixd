@@ -7,6 +7,9 @@ service gives no dates, as Apple Music, unless a test sets ``dates``.
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from itertools import count
+from operator import itemgetter
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +17,9 @@ from attrs import evolve
 import pytest
 
 from src.application.runner import execute_use_case
+from src.application.services.connector_playlist_sync_service import (
+    forget_playlist_access,
+)
 from src.application.use_cases.apply_playlist_assignments import (
     ApplyPlaylistAssignmentsCommand,
     ApplyPlaylistAssignmentsUseCase,
@@ -411,8 +417,9 @@ async def test_the_run_is_on_record(new_fm):
     assert checkpoint.service == "newfm"
     assert rated.last_run_at is not None
     assert tagged.last_run_at is not None
-    assert before < rated.last_run_at < tagged.last_run_at
-    assert checkpoint.last_timestamp == tagged.last_run_at
+    runs = sorted([rated.last_run_at, tagged.last_run_at])
+    assert before < runs[0] < runs[1]
+    assert checkpoint.last_timestamp == runs[1]
 
 
 def _day(number: int) -> str:
@@ -661,6 +668,21 @@ async def test_a_playlist_that_is_gone_is_said_once_on_its_rule(
     assert await _rating("A") == HMM
 
 
+async def test_a_run_keeps_the_latest_name_of_the_playlist_with_its_rule(new_fm):
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.names["p1"] = "Road Trip"
+    _ = await _run()
+    await forget_playlist_access("newfm", user_id=TEST_USER_ID)
+
+    [rule] = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+
+    assert (rule.playlist_name, rule.accessible) == ("Road Trip", False)
+
+
 async def test_a_song_that_was_unreadable_for_a_while_is_not_new(monkeypatch):
     """mixd can have another title for it, so a name says nothing."""
     service = _register(monkeypatch, _LeavesTheCatalog(RemotePlaylists({"p1": ["A"]})))
@@ -811,6 +833,8 @@ async def test_a_slow_run_with_an_old_answer_makes_no_song_new(monkeypatch):
 
 async def test_a_run_stores_each_playlist_when_it_is_done(monkeypatch):
     """So a run that is stopped keeps what it did."""
+    by_name = partial(list.sort, key=itemgetter(1))
+    monkeypatch.setattr("random.shuffle", by_name)
     service = _register(monkeypatch, _Slow(RemotePlaylists({"p1": ["A"], "p2": ["B"]})))
     _ = await _rule(service, "p1", "set_preference", "star")
     _ = await _rule(service, "p2", "set_preference", "star")
@@ -825,10 +849,9 @@ async def test_a_run_stores_each_playlist_when_it_is_done(monkeypatch):
 
 
 async def test_a_run_ends_at_its_time_limit_and_the_next_one_goes_on(new_fm):
-    """The playlists that waited longest come first, so each gets its turn."""
     for playlist in ("p1", "p2", "p3"):
         _ = await _rule(new_fm, playlist, "set_preference", "star")
-    seconds = iter(range(0, 1000, 60))
+    seconds = count(step=60)
     command = ApplyPlaylistAssignmentsCommand(
         user_id=TEST_USER_ID, service="newfm", time_limit=timedelta(minutes=1)
     )
@@ -842,11 +865,50 @@ async def test_a_run_ends_at_its_time_limit_and_the_next_one_goes_on(new_fm):
         )
         return result.assignments_processed, result.playlists_left
 
+    async def has_waiting() -> bool:
+        rules = [await _listed(playlist) for playlist in ("p1", "p2", "p3")]
+        return any(rule.last_run_at is None for rule in rules)
+
     assert await limited() == (1, 2)
-    assert await limited() == (1, 2)
-    assert await limited() == (1, 2)
-    for playlist in ("p1", "p2", "p3"):
-        assert (await _listed(playlist)).last_run_at is not None
+    await _until_not(has_waiting, limited)
+
+
+async def _until_not(
+    waiting: Callable[[], Awaitable[bool]], run: Callable[[], Awaitable[object]]
+) -> None:
+    """Run again until nothing waits. The order is random, so 50 runs are plenty."""
+    for _again in range(50):
+        if not await waiting():
+            return
+        _ = await run()
+    pytest.fail("a playlist never got its turn")
+
+
+async def test_a_playlist_that_fails_each_time_holds_back_no_other(monkeypatch):
+    """It has no run, and each run has time for one playlist."""
+    service = _Refusing(RemotePlaylists({"p1": ["A"], "p2": ["B"]}))
+    _ = _register(monkeypatch, service)
+    for playlist in ("p1", "p2"):
+        _ = await _rule(service, playlist, "set_preference", "star")
+    service.silent = frozenset({"p1"})
+    seconds = count(step=60)
+    command = ApplyPlaylistAssignmentsCommand(
+        user_id=TEST_USER_ID, service="newfm", time_limit=timedelta(minutes=1)
+    )
+
+    async def limited() -> object:
+        return await execute_use_case(
+            lambda uow: ApplyPlaylistAssignmentsUseCase(
+                clock=lambda: float(next(seconds))
+            ).execute(command, uow),
+            user_id=TEST_USER_ID,
+        )
+
+    async def has_waiting() -> bool:
+        return (await _listed("p2")).last_run_at is None
+
+    await _until_not(has_waiting, limited)
+    assert await _rating("B") == STAR
 
 
 async def test_the_strongest_rule_wins_over_all_playlists_of_a_run(new_fm):

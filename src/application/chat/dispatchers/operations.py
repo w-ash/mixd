@@ -177,7 +177,8 @@ async def _view_sync_checkpoint(
         "target": status.target,
         "last_sync_timestamp": iso(status.last_sync_timestamp),
         "has_previous_sync": status.has_previous_sync,
-        "local_count": status.local_count,
+        # Also the ones that mixd sent, and that the user took back there since.
+        "likes_on_record": status.local_count,
         "remote_total": status.remote_total,
         "unsent_count": status.unsent_count,
         "to_take_back_count": status.to_take_back_count,

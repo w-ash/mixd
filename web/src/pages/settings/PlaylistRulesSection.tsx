@@ -97,7 +97,7 @@ function PlaylistStatus({ playlist }: { playlist: AssignmentSchema }) {
   return (
     <p className="text-xs text-text-muted">
       <span className="tabular-nums">{formatCount(songs)}</span> song
-      {pluralSuffix(songs)} ·{" "}
+      {pluralSuffix(songs)} so far ·{" "}
       {last_run_at
         ? `ran ${formatRelativeTime(last_run_at)}`
         : "hasn't run yet"}
@@ -149,7 +149,7 @@ function RuleBlock({ rule }: { rule: Rule }) {
           <span className="font-mono text-xs text-text-muted">
             {pluralize(playlists.length, "playlist")} · {formatCount(songs)}{" "}
             song
-            {pluralSuffix(songs)}
+            {pluralSuffix(songs)} so far
           </span>
         </div>
         <Button

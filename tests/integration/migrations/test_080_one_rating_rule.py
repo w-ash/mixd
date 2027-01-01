@@ -62,6 +62,37 @@ def _playlist(conn: sa.Connection, name: str) -> uuid.UUID:
     )
 
 
+def test_a_rule_gets_the_name_of_a_playlist_only_if_its_user_still_has_it(
+    engine: sa.Engine,
+) -> None:
+    with engine.begin() as conn:
+        playlist = _playlist(conn, "Road Trip")
+        for user in ("ann", "bob"):
+            _ = _insert(
+                conn,
+                "playlist_assignments",
+                user_id=user,
+                connector_playlist_id=playlist,
+                action_type="add_tag",
+                action_value="gym",
+            )
+        _ = _insert(
+            conn,
+            "user_connector_playlists",
+            user_id="ann",
+            connector_playlist_id=playlist,
+            listed=True,
+        )
+
+    command.upgrade(alembic_config(), _HEAD)
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            sa.text("SELECT user_id, playlist_name FROM playlist_assignments")
+        ).all()
+    assert {tuple(row) for row in rows} == {("ann", "Road Trip"), ("bob", None)}
+
+
 def _rules(engine: sa.Engine) -> set[tuple[str, str, str]]:
     with engine.connect() as conn:
         rows = conn.execute(

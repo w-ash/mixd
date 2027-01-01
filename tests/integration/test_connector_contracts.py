@@ -373,6 +373,14 @@ def _songs(service: str, *titles: str) -> list[Track]:
     ]
 
 
+def _refused_by(name: str) -> str:
+    """What becomes of a song that the service refuses in ``RemoteLikes``.
+
+    Spotify says with it that the song is wrong. The others can take it next time.
+    """
+    return "unsendable" if name == "spotify" else "failed"
+
+
 class TestLikes:
     """A like is the same thing on every service that lists, takes or checks it."""
 
@@ -437,8 +445,7 @@ class TestLikes:
 
         results = await SERVICE_LIKES[name](remote).add_likes(songs)
 
-        assert [result.outcome for result in results] == ["done", "failed", "done"]
-        assert results[1].error
+        assert [r.outcome for r in results] == ["done", _refused_by(name), "done"]
         assert set(remote.liked) == {"Airbag", "Lucky"}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
@@ -451,7 +458,7 @@ class TestLikes:
         )
 
         assert (lost.outcome, lost.may_be_there) == ("failed", True)
-        assert (refused.outcome, refused.may_be_there) == ("failed", False)
+        assert (refused.outcome, refused.may_be_there) == (_refused_by(name), False)
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
     async def test_a_removal_answers_for_each_song_in_order(self, name: str):
@@ -465,8 +472,7 @@ class TestLikes:
             for song in _songs(name, "Airbag", "Creep", "Lucky")
         ])
 
-        assert [r.outcome for r in results] == ["done", "failed", "done"]
-        assert results[1].error
+        assert [r.outcome for r in results] == ["done", _refused_by(name), "done"]
         assert remote.liked == dict.fromkeys(["Creep", "Kept"], _LONG_AGO)
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
@@ -486,7 +492,7 @@ class TestLikes:
         assert remote.liked == {}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
-    async def test_a_song_of_which_one_id_fails_has_failed(self, name: str):
+    async def test_an_id_that_fails_keeps_only_itself(self, name: str):
         """Its like stays marked, so that the next export takes the rest."""
         ids = ("Airbag", "Creep")
         remote = RemoteLikes(
@@ -499,7 +505,8 @@ class TestLikes:
             LikeToRemove(song, known)
         ])
 
-        assert result.outcome == "failed"
+        assert result.outcome == _refused_by(name)
+        assert remote.liked.keys() == {"Creep"}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
     async def test_a_removal_without_an_answer_has_failed(self, name: str):

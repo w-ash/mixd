@@ -11,8 +11,8 @@ an entry that is matched to a song gets something.
 
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+import random
 import time
-from typing import Final
 from uuid import UUID
 
 from attrs import Factory, define, evolve
@@ -68,9 +68,6 @@ from src.domain.exceptions import (
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
-
-# Before every rating. Without a date, nobody knows if a song was added later.
-_EVER: Final = datetime.min.replace(tzinfo=UTC)
 
 
 @define(frozen=True, slots=True)
@@ -176,7 +173,7 @@ class ApplyPlaylistAssignmentsUseCase:
     """Reads the service's playlists that have a rule, and stores what each changes.
 
     Each playlist is read and stored on its own, so a run that ends early keeps what it
-    did. Those that waited longest come first, so that each gets its turn.
+    did. Their order is random, so that one that fails each time holds back no other.
     """
 
     processing: ConnectorPlaylistProcessingService = Factory(
@@ -268,22 +265,19 @@ class ApplyPlaylistAssignmentsUseCase:
     async def _playlists_with_rules(
         command: ApplyPlaylistAssignmentsCommand, uow: UnitOfWorkProtocol
     ) -> list[tuple[UUID, ConnectorPlaylistIdentifier]]:
-        """The service's playlists that have a rule, the longest unread one first."""
-        read_at: dict[UUID, datetime] = {}
-        for rule in await uow.get_playlist_assignment_repository().list_for_user(
+        """The service's playlists that have a rule, in a random order."""
+        rules = await uow.get_playlist_assignment_repository().list_for_user(
             user_id=command.user_id
-        ):
-            playlist_id, ran_at = rule.connector_playlist_id, rule.last_run_at or _EVER
-            read_at[playlist_id] = min(read_at.get(playlist_id, ran_at), ran_at)
-        found = await uow.get_connector_playlist_repository().get_identifiers(
-            command.service, list(read_at)
         )
-        return [
+        found = await uow.get_connector_playlist_repository().get_identifiers(
+            command.service, list({rule.connector_playlist_id for rule in rules})
+        )
+        playlists = [
             (playlist_id, ConnectorPlaylistIdentifier(identifier))
-            for playlist_id, identifier in sorted(
-                found.items(), key=lambda p: (read_at[p[0]], p[1])
-            )
+            for playlist_id, identifier in found.items()
         ]
+        random.shuffle(playlists)
+        return playlists
 
     async def _read(
         self,
@@ -392,6 +386,7 @@ async def _handle_new_songs(
             for rule, added_at in signals
         ],
         at=now,
+        playlist_name=playlist.name,
         user_id=user_id,
     )
     _ = await uow.get_checkpoint_repository().save_sync_checkpoint(

@@ -161,7 +161,8 @@ async def _list_rules(ctx: ToolContext) -> JsonValue:
                 "playlist_name": user_text(rule.playlist_name),
                 "action_type": rule.action_type,
                 "action_value": user_text(rule.action_value),
-                "song_count": rule.song_count,
+                # Also the songs that have left the playlist since.
+                "songs_so_far": rule.song_count,
                 "last_run_at": iso(rule.last_run_at),
                 "unreadable_since": iso(rule.unreadable_since),
                 "accessible": rule.accessible,

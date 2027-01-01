@@ -7,15 +7,18 @@
  */
 import type { AssignmentSchema } from './assignmentSchema.ts';
 import type { OperationStartedResponse } from './operationStartedResponse.ts';
+import type { RuleSync } from './ruleSync.ts';
 
 /**
  * The new rules, and the sync that applies them to the songs already there.
  *
- * ``operation`` is null when a sync of these rules is running already. The rules
- * are saved, and the next run applies them.
+ * ``operation`` is null unless ``sync`` is ``started``. The rules are saved all the
+ * same. Where a sync of these rules is ``running``, the next one applies them. Where
+ * it is ``not_started``, such as on a busy server, the user has to start one.
  */
 export interface CreateAssignmentsResponse {
   assignments: AssignmentSchema[];
+  sync: RuleSync;
   operation: OperationStartedResponse | null;
   changed_count?: number;
 }

@@ -208,6 +208,17 @@ def test_a_liked_song_becomes_at_least_yah(rows: _Rows) -> None:
     assert marked == 0
 
 
+def test_a_stored_like_without_a_date_gets_the_one_of_its_row(rows: _Rows) -> None:
+    """Else the next import would take it back from a song that is a Nah since."""
+    before = datetime.now(UTC)
+    rows.song("undated", rated=("nah", "manual", _LATE), lastfm=None)
+
+    command.upgrade(alembic_config(), _HEAD)
+
+    [(liked_at,)] = rows._all("SELECT liked_at FROM track_likes")
+    assert before <= liked_at <= datetime.now(UTC)
+
+
 def test_down_makes_likes_again_and_up_ends_them(rows: _Rows) -> None:
     rows.song("liked", spotify=_LIKED, mixd=_LIKED)
     rows.song("star", rated=("star", "manual", _LATE))

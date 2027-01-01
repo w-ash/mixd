@@ -61,6 +61,17 @@ class TestSyncRun:
             ),
         )
 
+    def test_the_heading_is_the_name_that_the_user_knows(self, ran: AsyncMock) -> None:
+        ran.return_value = SyncTargetRunOutcome(
+            status="completed",
+            result=OperationResult(operation_name="apply_playlist_assignments"),
+        )
+
+        result = runner.invoke(app, ["sync", "run", "spotify:playlist_rules"])
+
+        assert "Spotify playlist rules" in plain(result.output)
+        assert "apply_playlist_assignments" not in result.output
+
     @pytest.mark.parametrize(
         "arguments",
         [

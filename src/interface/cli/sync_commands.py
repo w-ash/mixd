@@ -159,7 +159,7 @@ def run_sync(
     if outcome.error:
         handle_cli_error(outcome.error, f"{spec.label}: sync failed")
     if outcome.result:
-        display_sync_result(outcome.result)
+        display_sync_result(outcome.result, spec.label)
 
 
 @app.command(name="schedule")
