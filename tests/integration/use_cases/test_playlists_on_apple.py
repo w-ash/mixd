@@ -527,6 +527,20 @@ async def test_a_public_playlist_has_its_link_everywhere(apple: RemotePlaylists)
     assert (place.open_url, place.open_hint) == (link, None)
 
 
+async def test_a_public_playlist_is_not_called_private_without_a_country(
+    apple: RemotePlaylists,
+):
+    """mixd can't complete its link, and the hint says why a private one has none."""
+    songs = await _library(apple, "101")
+
+    changes = await _step(create_playlist, songs, name="Mix", public=True)
+
+    row, place = await _rows()
+    assert (changes["open_url"], changes["open_hint"]) == (None, None)
+    assert (row.open_url, row.open_hint) == (None, None)
+    assert (place.open_url, place.open_hint) == (None, None)
+
+
 async def test_a_private_playlist_says_where_it_is(apple: RemotePlaylists):
     songs = await _library(apple, "101", "102")
 

@@ -74,17 +74,18 @@ async def places_of(
 ) -> dict[str, PlaylistPlace]:
     """How to open playlists whose ``raw_metadata`` the caller has, by identifier."""
     catalog = default_connector_catalog()
-    urls = await in_users_country(
-        {i: catalog.playlist_url(service, i, raw) for i, raw in playlists.items()},
-        service,
-        uow,
-        user_id=user_id,
-    )
+    addresses = {
+        i: catalog.playlist_url(service, i, raw) for i, raw in playlists.items()
+    }
+    urls = await in_users_country(addresses, service, uow, user_id=user_id)
     connector = uow.get_service_connector_provider().describe(service)
     hint = connector.playlist_without_link
     return {
-        identifier: PlaylistPlace(open_url=url, open_hint=None if url else hint)
-        for identifier, url in urls.items()
+        # The hint says why there is no address, not that the country isn't known.
+        identifier: PlaylistPlace(
+            open_url=urls[identifier], open_hint=None if address else hint
+        )
+        for identifier, address in addresses.items()
     }
 
 
