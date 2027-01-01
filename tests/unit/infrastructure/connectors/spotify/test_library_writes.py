@@ -48,3 +48,13 @@ async def test_one_wrong_song_costs_only_itself():
     outcomes = {t: r.outcome for t, r in zip(titles, results, strict=True)}
     assert outcomes == dict.fromkeys(titles, "done") | {"Song 57": "unsendable"}
     assert remote.liked.keys() == set(titles) - {"Song 57"}
+
+
+async def test_a_refusal_of_every_song_is_no_fault_of_the_songs():
+    """Spotify can withdraw the address. The export has to see that and give up."""
+    titles = [f"Song {n}" for n in range(40)]
+    remote = RemoteLikes(refuses=frozenset(titles))
+
+    results = await SERVICE_LIKES["spotify"](remote).add_likes(_songs(*titles))
+
+    assert {r.outcome for r in results} == {"failed"}

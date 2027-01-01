@@ -313,6 +313,23 @@ class TestAWorkflowFindsALikeBeforeTheImport:
 
         assert _there(service) == {"Song"}
 
+    @pytest.mark.parametrize("state", ["hmm", None])
+    async def test_one_whose_song_was_rated_anew_changes_no_rating(
+        self,
+        db_session: AsyncSession,
+        found: None,
+        service: FakeLikesService,
+        state: PreferenceState | None,
+    ):
+        """The user rated it after mixd knew the like. Only the date is news."""
+        await rate_by_hand(db_session, "Song", state)
+        before = await _rating(db_session, "Song")
+
+        await _import(db_session)
+
+        assert await _rating(db_session, "Song") == before
+        assert await _to_take_back(db_session) == 0
+
     async def test_a_merge_takes_the_date_of_the_other_like(
         self, db_session: AsyncSession, found: None, service: FakeLikesService
     ):

@@ -10,6 +10,7 @@ from rich.table import Table
 import typer
 
 from src.application.use_cases.list_connector_playlists import (
+    ConnectorPlaylistView,
     ListConnectorPlaylistsResult,
     run_list_connector_playlists,
 )
@@ -935,6 +936,16 @@ def _list_playlists(
         handle_cli_error(e, f"Failed to list {service.display_name} playlists")
 
 
+def _names_by_id(views: Sequence[ConnectorPlaylistView]) -> dict[str, str]:
+    """What a name can mean. One that is gone from the account goes by its ID."""
+    return {
+        v.connector_playlist_identifier: (
+            v.name if v.accessible else v.connector_playlist_identifier
+        )
+        for v in views
+    }
+
+
 def _resolve_playlist_refs(
     refs: Sequence[str],
     names_by_id: Mapping[str, str],
@@ -1051,7 +1062,7 @@ def import_playlists(
             f"{service.display_name}...[/cyan]"
         )
     else:
-        names_by_id = {v.connector_playlist_identifier: v.name for v in views}
+        names_by_id = _names_by_id(views)
         resolved_ids, errors = _resolve_playlist_refs(refs or [], names_by_id)
         for err in errors:
             err_console.print(f"[red]{err}[/red]")
@@ -1122,7 +1133,7 @@ def refresh_playlist(
     # --refresh means "I know that it changed there", so a new playlist must resolve.
     listing = _list_playlists(service, refresh=refresh)
 
-    names_by_id = {v.connector_playlist_identifier: v.name for v in listing.playlists}
+    names_by_id = _names_by_id(listing.playlists)
     resolved_ids, errors = _resolve_playlist_refs([ref], names_by_id)
     for err in errors:
         err_console.print(f"[red]{err}[/red]")
@@ -1311,7 +1322,7 @@ def unassign_playlist(
     action_type = validate_assignment_action(action)
     canonical_value = validate_assignment_action_value(value, action_type=action_type)
 
-    cp_id = _resolve_connector_playlist_id(playlist_ref, connector)
+    cp_id = _resolve_connector_playlist_id(playlist_ref, connector, gone_too=True)
 
     from src.application.runner import execute_use_case
     from src.application.use_cases.delete_playlist_assignment import (
@@ -1359,12 +1370,20 @@ def unassign_playlist(
         console.print(f"[yellow]No such rule:[/yellow] {action_type}={canonical_value}")
 
 
-def _resolve_connector_playlist_id(ref: str, connector: str | None) -> UUID:
+def _resolve_connector_playlist_id(
+    ref: str, connector: str | None, *, gone_too: bool = False
+) -> UUID:
     """Resolve a playlist's ID on its service, or a part of its name, to the
-    ``DBConnectorPlaylist`` UUID, via the cached browser listing."""
+    ``DBConnectorPlaylist`` UUID, via the cached browser listing.
+
+    With ``gone_too``, a name that fits no playlist of the account can be the name of
+    one that is gone.
+    """
     views = _list_playlists(pick_playlist_service(connector)).playlists
-    names_by_id = {v.connector_playlist_identifier: v.name for v in views}
-    resolved_ids, errors = _resolve_playlist_refs([ref], names_by_id)
+    resolved_ids, errors = _resolve_playlist_refs([ref], _names_by_id(views))
+    if errors and gone_too:
+        every_name = {v.connector_playlist_identifier: v.name for v in views}
+        resolved_ids, errors = _resolve_playlist_refs([ref], every_name)
     if errors:
         raise typer.BadParameter(errors[0])
 

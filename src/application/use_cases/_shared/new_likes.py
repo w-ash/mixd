@@ -1,6 +1,6 @@
 """Store likes that a service has and mixd has not seen, and rate their songs."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -42,6 +42,15 @@ def is_new_like(
     )
 
 
+def is_known_undated(record: TrackLike) -> bool:
+    """Whether the like stands on record, and only its date is missing."""
+    return (
+        record.liked_at is None
+        and record.removal_asked_at is None
+        and record.taken_back_at is None
+    )
+
+
 async def record_new_likes(
     likes: Mapping[UUID, datetime | None],
     service: ConnectorDescriptor,
@@ -50,6 +59,7 @@ async def record_new_likes(
     user_id: str,
     means: LikeMeans,
     set_after: datetime | None = None,
+    known_undated: Collection[UUID] = (),
 ) -> None:
     """Store new likes, by song with the date of each, and rate the songs by them.
 
@@ -61,6 +71,10 @@ async def record_new_likes(
     down keeps both, its rating and the like, which is stored without a date.
     ``set_after`` settles it, if the caller knows that no like is older.
 
+    ``known_undated`` are the songs whose like mixd had without its date. The date is
+    news only for a song that is turned down. Any other one, the user has rated or
+    cleared since, so its rating stands.
+
     The caller passes only likes that are new, and commits.
     """
     if not likes:
@@ -71,7 +85,11 @@ async def record_new_likes(
     )
     now = datetime.now(UTC)
     rated |= await give_ratings(
-        {song: (means, liked_at) for song, liked_at in likes.items()},
+        {
+            song: (means, liked_at)
+            for song, liked_at in likes.items()
+            if song not in known_undated or turned_down_since(rated.get(song), None)
+        },
         rated,
         uow,
         user_id=user_id,

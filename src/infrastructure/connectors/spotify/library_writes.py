@@ -11,7 +11,7 @@ from itertools import batched
 from typing import Final, Literal
 from uuid import UUID
 
-from attrs import define
+from attrs import define, evolve
 import httpx2
 
 from src.config import get_logger
@@ -26,6 +26,9 @@ logger = get_logger(__name__).bind(service="spotify_library")
 
 # Spotify says that a song of the request is wrong, not that it can't answer now.
 _WRONG_SONG: Final = frozenset({HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND})
+
+# So many wrong songs, and no right one, can't be chance: Spotify refuses the request.
+_TOO_MANY_WRONG: Final = 10
 
 
 @define(frozen=True, slots=True)
@@ -161,4 +164,6 @@ async def _change(
             error=failure.error,
         )
         failures |= dict.fromkeys(batch, failure)
+    if len(uris) >= _TOO_MANY_WRONG and len(failures) == len(uris):
+        return {uri: evolve(f, for_good=False) for uri, f in failures.items()}
     return failures

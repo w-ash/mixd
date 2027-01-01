@@ -40,6 +40,7 @@ from src.domain.entities.playlist_link import SyncDirection
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.interface.cli.app import app
+from src.interface.cli.playlist_commands import _resolve_connector_playlist_id
 from tests.fixtures import TEST_USER_ID, plain
 from tests.fixtures.service_playlists import (
     FakePlaylistService,
@@ -191,6 +192,38 @@ class TestImportResolution:
         assert result.exit_code == 1
         assert "matches multiple" in result.output
         assert "Traceback" not in result.output
+
+
+class TestAPlaylistThatIsGone:
+    """A rule keeps its name, and a new playlist can have the same one."""
+
+    _GONE = _view("old", "Road Trip", accessible=False)
+    _HERE = _view("new", "Road Trip")
+
+    def test_the_name_means_the_one_that_is_here(self) -> None:
+        import_mock = AsyncMock(return_value=_empty_import_result())
+        with (
+            patch(
+                _LIST_PATCH, AsyncMock(return_value=_listing([self._GONE, self._HERE]))
+            ),
+            patch(_IMPORT_PATCH, import_mock),
+        ):
+            result = runner.invoke(app, ["playlist", "import", "Road Trip"])
+
+        assert result.exit_code == 0, result.output
+        sent = import_mock.await_args.kwargs["connector_playlist_identifiers"]
+        assert list(sent) == ["new"]
+
+    @pytest.mark.parametrize(
+        ("views", "found"), [([_GONE, _HERE], _HERE), ([_GONE], _GONE)]
+    )
+    def test_its_rule_can_be_removed_by_name(
+        self, views: list[ConnectorPlaylistView], found: ConnectorPlaylistView
+    ) -> None:
+        with patch(_LIST_PATCH, AsyncMock(return_value=_listing(views))):
+            playlist = _resolve_connector_playlist_id("Road Trip", None, gone_too=True)
+
+        assert playlist == found.connector_playlist_db_id
 
 
 class TestImportDirection:

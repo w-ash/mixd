@@ -17,7 +17,11 @@ from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import resolve_likes_reader
 from src.application.use_cases._shared.like_means import load_like_means
-from src.application.use_cases._shared.new_likes import is_new_like, record_new_likes
+from src.application.use_cases._shared.new_likes import (
+    is_known_undated,
+    is_new_like,
+    record_new_likes,
+)
 from src.config import get_logger
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikesPage
@@ -261,6 +265,7 @@ class ImportLikesUseCase:
             user_id=user_id,
             means=means,
             set_after=last_complete,
+            known_undated={s for s, r in records.items() if is_known_undated(r)},
         )
         tally.imported += len(new)
         tally.already_liked += len(liked_at) - len(new)
