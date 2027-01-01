@@ -73,9 +73,11 @@ async def create_assignments(
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     target = sync_target_name(result.service, "playlist_rules")
+    launched = await launch_sync_of_saved(user_id, target)
     return CreateAssignmentsResponse(
         assignments=[AssignmentSchema.model_validate(r) for r in result.assignments],
-        operation=await launch_sync_of_saved(user_id, target),
+        sync=launched if isinstance(launched, str) else "started",
+        operation=None if isinstance(launched, str) else launched,
         changed_count=result.changed_count,
     )
 

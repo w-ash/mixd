@@ -2,7 +2,7 @@ import { HttpResponse, http } from "msw";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ActiveAssignmentSchema } from "#/api/generated/model";
+import type { ActiveAssignmentSchema, RuleSync } from "#/api/generated/model";
 import { Toaster } from "#/components/ui/sonner";
 import { makeConnectorMetadata } from "#/test/factories";
 import { server } from "#/test/setup";
@@ -34,18 +34,18 @@ const playlist = (
 const STARTED = { operation_id: "op-1", run_id: null };
 
 /**
- * `running`: a sync of the rules runs already, so the server starts none.
+ * `sync`: what became of the run that applies the rule.
  * `replaces`: the rating rules that the server says a new one replaces.
  */
 function setup(
   playlists: ReturnType<typeof playlist>[],
   {
-    running = false,
+    sync = "started",
     replaces = [],
     song_count = 0,
     changed_count = 0,
   }: {
-    running?: boolean;
+    sync?: RuleSync;
     replaces?: [name: string, rating: string][];
     song_count?: number;
     changed_count?: number;
@@ -71,7 +71,8 @@ function setup(
       return HttpResponse.json(
         {
           assignments: [],
-          operation: running ? null : STARTED,
+          operation: sync === "started" ? STARTED : null,
+          sync,
           changed_count,
         },
         { status: 202 },
@@ -296,24 +297,32 @@ describe("PlaylistRuleDialog", () => {
     await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
   });
 
-  it("says that the next run applies a rule that is saved while a sync runs", async () => {
-    const { onCreated, onOpenChange } = setup([playlist("p-1")], {
-      running: true,
-    });
+  it.each([
+    [
+      "running",
+      "Your rules are running already. The next run rates these songs.",
+    ],
+    [
+      "not_started",
+      "The run couldn't start. Press Run now in Settings → Sync to rate these songs.",
+    ],
+  ] as const)(
+    "says what rates the songs when the sync is %s",
+    async (sync, sentence) => {
+      const { onCreated, onOpenChange } = setup([playlist("p-1")], { sync });
 
-    await userEvent.click(await screen.findByRole("button", { name: /^Yah/ }));
-    await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
-    await userEvent.click(add());
+      await userEvent.click(
+        await screen.findByRole("button", { name: /^Yah/ }),
+      );
+      await waitFor(() => expect(add()).not.toHaveAttribute("aria-disabled"));
+      await userEvent.click(add());
 
-    expect(await screen.findByText("Rule added")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Your rules are running already. The next run rates these songs.",
-      ),
-    ).toBeInTheDocument();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
-    expect(onCreated).toHaveBeenCalledWith(null);
-  });
+      expect(await screen.findByText("Rule added")).toBeInTheDocument();
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onCreated).toHaveBeenCalledWith(null);
+    },
+  );
 
   it("says why it can't add a rule", async () => {
     const { created } = setup([playlist("p-1", STAR)]);

@@ -5,7 +5,7 @@ The domain calls it a ``PlaylistAssignment``.
 """
 
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -91,14 +91,19 @@ class AssignmentListResponse(BaseModel):
     data: list[AssignmentSchema]
 
 
+type RuleSync = Literal["started", "running", "not_started"]
+
+
 class CreateAssignmentsResponse(BaseModel):
     """The new rules, and the sync that applies them to the songs already there.
 
-    ``operation`` is null when a sync of these rules is running already. The rules
-    are saved, and the next run applies them.
+    ``operation`` is null unless ``sync`` is ``started``. The rules are saved all the
+    same. Where a sync of these rules is ``running``, the next one applies them. Where
+    it is ``not_started``, such as on a busy server, the user has to start one.
     """
 
     assignments: list[AssignmentSchema]
+    sync: RuleSync
     operation: OperationStartedResponse | None
     # How many songs of the replaced rules have the new rating now.
     changed_count: int = 0

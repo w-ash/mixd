@@ -8417,6 +8417,9 @@
             "type": "array",
             "title": "Assignments"
           },
+          "sync": {
+            "$ref": "#/components/schemas/RuleSync"
+          },
           "operation": {
             "anyOf": [
               {
@@ -8436,10 +8439,11 @@
         "type": "object",
         "required": [
           "assignments",
+          "sync",
           "operation"
         ],
         "title": "CreateAssignmentsResponse",
-        "description": "The new rules, and the sync that applies them to the songs already there.\n\n``operation`` is null when a sync of these rules is running already. The rules\nare saved, and the next run applies them."
+        "description": "The new rules, and the sync that applies them to the songs already there.\n\n``operation`` is null unless ``sync`` is ``started``. The rules are saved all the\nsame. Where a sync of these rules is ``running``, the next one applies them. Where\nit is ``not_started``, such as on a busy server, the user has to start one."
       },
       "CreateLinkRequest": {
         "properties": {
@@ -11638,6 +11642,14 @@
         ],
         "title": "ResolveReviewResponse",
         "description": "Response after resolving a review."
+      },
+      "RuleSync": {
+        "type": "string",
+        "enum": [
+          "started",
+          "running",
+          "not_started"
+        ]
       },
       "SaidSchema": {
         "properties": {

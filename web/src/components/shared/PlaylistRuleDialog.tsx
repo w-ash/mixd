@@ -8,6 +8,7 @@ import type {
   ConnectorPlaylistBrowseSchema,
   OperationStartedResponse,
   ReplacedRatings,
+  RuleSync,
 } from "#/api/generated/model";
 import {
   getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostUrl,
@@ -42,6 +43,18 @@ const GIVES = [
   { value: "set_preference", label: "A rating" },
   { value: "add_tag", label: "A tag" },
 ] as const satisfies { value: AssignmentActionType; label: string }[];
+
+/** What rates or tags the songs that are in the playlists already. */
+function describeSync(sync: RuleSync, isTag: boolean) {
+  switch (sync) {
+    case "started":
+      return `mixd is ${isTag ? "tagging" : "rating"} the songs now.`;
+    case "running":
+      return `Your rules are running already. The next run ${isTag ? "tags" : "rates"} these songs.`;
+    case "not_started":
+      return `The run couldn't start. Press Run now in Settings → Sync to ${isTag ? "tag" : "rate"} these songs.`;
+  }
+}
 
 /** The rules that a new rating rule replaces, and how many songs they rated. */
 function useReplacedRules(playlistIds: string[], rating: string | null) {
@@ -134,8 +147,7 @@ interface PlaylistRuleDialogProps {
     ConnectorPlaylistBrowseSchema,
     "connector_playlist_db_id" | "name" | "current_assignments"
   >[];
-  /** Gets the sync that applies the new rule, or null if a sync runs already and
-   * the next one applies it. */
+  /** Gets the sync that applies the new rule, or null if none was started. */
   onCreated?: (started: OperationStartedResponse | null) => void;
 }
 
@@ -189,15 +201,13 @@ export function PlaylistRuleDialog({
     mutation: {
       onSuccess: (response) => {
         if (response.status !== 202) return;
-        const { operation, changed_count = 0 } = response.data;
+        const { operation, sync, changed_count = 0 } = response.data;
         toasts.success("Rule added", {
           description: [
             changed_count > 0 &&
               rating &&
               `Changed ${pluralize(changed_count, "song")} to ${preferenceName(rating)}.`,
-            operation
-              ? `mixd is ${isTag ? "tagging" : "rating"} the songs now.`
-              : `Your rules are running already. The next run ${isTag ? "tags" : "rates"} these songs.`,
+            describeSync(sync, isTag),
           ]
             .filter(Boolean)
             .join(" "),

@@ -853,7 +853,7 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. A song you add becomes a Star, unless you rated it Nah or Skip since.
+1. **Add a rule** asks for the service, if several have playlists, then for one or more playlists, then for a rating or a tag. The songs already there get it at once, or at the next run if one is running. If no run can start, mixd says to press **Run now**. A song you add becomes a Star, unless you rated it Nah or Skip since.
 2. **If a playlist has another rating rule**, the dialog names it, says how many songs still have its rating, and asks: change them too, or keep them. Nothing is chosen beforehand, and the rule can't be saved without a choice. Ratings by hand stay in both cases. If the new rating is lower, the dialog also says that no like is taken back.
 3. The section shows a card for each service with rules. A rule stands under what it gives, "Star, 7 playlists, 357 songs", with its playlists below.
 4. The rules of a service run on a schedule or with **Run now**. A song is handled once, when it appears in the playlist, so a rating or tag that the user changes later stays.

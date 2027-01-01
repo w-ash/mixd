@@ -90,6 +90,7 @@ async def test_one_rule_for_several_playlists_starts_the_sync(signed_in):
     assert response.status_code == 202
     body = response.json()
     assert [r["playlist_name"] for r in body["assignments"]] == ["a", "b"]
+    assert body["sync"] == "started"
     run = await signed_in.get(f"/api/v1/operation-runs/{body['operation']['run_id']}")
     assert run.json()["operation_type"] == "sync:spotify:playlist_rules"
     [first, _] = (await signed_in.get(_RULES)).json()["data"]
@@ -116,7 +117,8 @@ async def test_a_sync_that_runs_already_leaves_the_rule_to_the_next_one(signed_i
     response = await signed_in.post(_RULES, json=_body(playlist))
 
     assert response.status_code == 202
-    assert response.json()["operation"] is None
+    body = response.json()
+    assert (body["sync"], body["operation"]) == ("running", None)
     assert await _stored(signed_in) == [("a", "star")]
     runs = await signed_in.get("/api/v1/operation-runs")
     assert [run["id"] for run in runs.json()["data"]] == [str(run_id)]
@@ -130,7 +132,8 @@ async def test_a_sync_that_cannot_start_hides_no_saved_rule(signed_in, monkeypat
     response = await signed_in.post(_RULES, json=_body(playlist))
 
     assert response.status_code == 202
-    assert response.json()["operation"] is None
+    body = response.json()
+    assert (body["sync"], body["operation"]) == ("not_started", None)
     assert await _stored(signed_in) == [("a", "star")]
 
 

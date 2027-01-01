@@ -161,6 +161,7 @@ export * from './replacedRuleSchema.ts';
 export * from './resolveReviewRequest.ts';
 export * from './resolveReviewRequestAction.ts';
 export * from './resolveReviewResponse.ts';
+export * from './ruleSync.ts';
 export * from './scheduleListItem.ts';
 export * from './scheduleListItemScheduleType.ts';
 export * from './scheduleListItemStatus.ts';

@@ -454,8 +454,8 @@ GET    /playlist-assignments
 POST   /playlist-assignments
        body: { connector_playlist_ids: uuid[], action_type: "set_preference" | "add_tag",
                action_value: str, replaced_ratings?: "change" | "keep" }
-       → 202 { assignments: Assignment[], operation: { operation_id, run_id } | null,
-               changed_count: int }
+       → 202 { assignments: Assignment[], sync: "started" | "running" | "not_started",
+               operation: { operation_id, run_id } | null, changed_count: int }
 
 POST   /playlist-assignments/preview
        body: { connector_playlist_ids: uuid[], action_value: str }     a rating
@@ -470,12 +470,12 @@ POST   /playlist-assignments/{id}/restore   → 200 Assignment
 - **A replacement needs `replaced_ratings`** while songs still have the old rule's rating, else `422`. `change` gives the new rating, also a lower one, to the songs that still have the old rule's rating. A song that the user rated by hand is none of them, and neither is one that another rule has handled and gives the same rating. `song_count` of the preview counts these songs, and `changed_count` says how many changed. It is no rating by hand, so no like is taken back. Where `song_count` is 0, there is nothing to ask.
 - The answer names the run of `<service>:playlist_rules`, which applies the rules. It reads each playlist, stores the songs that mixd lacks, and handles only those that are new to the rule. An entry is also new if the service says that it was added again since. A song that leaves the playlist keeps what it got. A playlist that gives no answer changes nothing, and the run says so. Each playlist is stored when it is read, and a scheduled run that gets too long leaves the rest for the next one.
 - `unreadable_since`: since when the service gives no songs for the playlist, because it is deleted or empty. That is no run and no error.
-- `operation` is null when such a sync runs already or none could start. The rules are saved, and the next run applies them.
+- `sync` says what became of that run, and `operation` is null unless it is `started`. The rules are saved in each case. `running`: one runs already, and the next one applies them. `not_started`: none could start, such as when the server runs as many operations as it allows, so the user has to start one.
 - Removing a rule keeps what it gave. **Restore** brings it back with the songs that it handled, also where the account no longer shows the playlist, and starts no sync. `404` for an unknown rule, `409` if the playlist has another rating since. A rule that is there already, or that was made again, is given as it is.
 
 ### Links to a Service (v0.13.4)
 
-A playlist's link, its row in `GET /connectors/{service}/playlists`, and `playlist_changes` of a run have `open_url`, which opens the playlist for others too. Where there is no link, `open_hint` says in the service's words where the user finds it.
+A playlist's link, its row in `GET /connectors/{service}/playlists`, and `playlist_changes` of a run have `open_url`, which opens the playlist for others too. Where the playlist has no link, `open_hint` says in the service's words where the user finds it. Both are null where mixd can't complete the link, because it doesn't know the country of the user's account.
 
 ### Playlist Object Schemas
 
