@@ -296,7 +296,7 @@ class TestSending:
             connect(handler), [_song("1"), _song("2"), _song("3")]
         )
 
-        assert [r.outcome for r in results] == ["liked", "unsendable", "liked"]
+        assert [r.outcome for r in results] == ["done", "unsendable", "done"]
         [write] = [r for r in requests if r.method == "PUT"]
         assert write.url.path == f"{RATINGS}/3"
         assert write.headers["Music-User-Token"] == MUSIC_USER_TOKEN
@@ -319,7 +319,7 @@ class TestSending:
 
         results = await send_hearts(connect(handler), [_song("1"), _song("2")])
 
-        assert [r.outcome for r in results] == ["liked", "unsendable"]
+        assert [r.outcome for r in results] == ["done", "unsendable"]
         assert [r.url.path for r in requests if r.method == "PUT"] == [f"{RATINGS}/1"]
 
     async def test_nothing_is_written_while_the_rating_is_not_known(self, connect):
