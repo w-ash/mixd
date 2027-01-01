@@ -69,6 +69,10 @@ def _patch_execute_deps(
             "src.application.workflows.engine.executor.run_workflow",
             new_callable=AsyncMock,
         ) as mock_run,
+        patch(
+            "src.application.services.play_freshness.wait_for_fresh_plays",
+            new_callable=AsyncMock,
+        ),
     ):
         mock_logger.bind.return_value = mock_logger
 
