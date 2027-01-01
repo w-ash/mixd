@@ -312,10 +312,7 @@ def make_mock_like_repo(**overrides) -> NonCallableMagicMock:
     repo.save_track_likes_batch.return_value = overrides.pop(
         "save_track_likes_batch", []
     )
-    repo.get_liked_status_batch.return_value = overrides.pop(
-        "get_liked_status_batch", {}
-    )
-    repo.get_asked_removals.return_value = overrides.pop("get_asked_removals", {})
+    repo.get_records.return_value = overrides.pop("get_records", {})
     repo.get_likes_to_take_back.return_value = overrides.pop(
         "get_likes_to_take_back", []
     )
@@ -614,6 +611,9 @@ def make_mock_preference_repo(**overrides) -> NonCallableMagicMock:
     repo = protocol_mock(PreferenceRepositoryProtocol)
     repo.get_preferences.return_value = overrides.pop("get_preferences", {})
     repo.set_preferences.return_value = overrides.pop("set_preferences", None)
+    repo.add_first_preferences.side_effect = overrides.pop(
+        "add_first_preferences", lambda rated, **kw: {r.track_id for r in rated}
+    )
     repo.remove_preferences.return_value = overrides.pop("remove_preferences", 0)
     repo.count_by_state.return_value = overrides.pop("count_by_state", {})
     repo.get_last_by_hand.return_value = overrides.pop("get_last_by_hand", {})

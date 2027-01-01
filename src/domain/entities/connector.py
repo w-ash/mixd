@@ -14,7 +14,7 @@ from typing import Final, Literal
 
 from attrs import define, field
 
-from .preference import LikesFrom, PreferenceState
+from .preference import LikeMeans
 
 type ConnectorCategory = Literal["streaming", "enrichment", "history", "physical"]
 """Taxonomy of music-service kinds, used to group connectors on the UI.
@@ -83,16 +83,14 @@ type ImportOption = Literal["since", "until", "limit", "force"]
 class LikeTraits:
     """What a like on one service is, for a connector with a likes capability."""
 
-    # What the user says about a song when they like it there. None: mixd reads no
-    # likes there, so the ones on record are those that it sent.
-    worth: PreferenceState | None = None
+    # What a like there means, until the user chooses. Whether mixd reads likes
+    # there, sends them or both is what the capabilities say.
+    means: LikeMeans = "yah"
     # It takes a like by its own id of the song, not by the names. A song that it
     # has no id for can't be sent.
     by_id: bool = False
     # Its list begins with the like that was set last, and dates each one.
     newest_first: bool = False
-    # The lowest rating that mixd likes there, until the user chooses another.
-    likes_from: LikesFrom = "yah"
 
 
 @define(frozen=True, slots=True, kw_only=True)

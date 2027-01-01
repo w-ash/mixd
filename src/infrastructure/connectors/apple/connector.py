@@ -209,7 +209,7 @@ def get_connector_config() -> ConnectorConfig:
                 " dislike is left alone."
             ),
         },
-        "likes": LikeTraits(worth="yah", by_id=True),
+        "likes": LikeTraits(means="yah", by_id=True),
         # In-app MusicKit connect — no redirect URL exists for this method.
         "build_auth_url": None,
         "play_importer_factories": {

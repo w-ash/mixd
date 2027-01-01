@@ -502,9 +502,10 @@ async def _worth_of_likes(
 ) -> dict[UUID, DatedRating]:
     """What the likes of each song say about it: the strongest, with its date."""
     worth: dict[str, PreferenceState] = {
-        service.name: service.likes.worth
+        service.name: service.likes.means
         for service in default_connector_catalog().list_descriptors()
-        if service.likes is not None and service.likes.worth is not None
+        if service.likes is not None
+        and not service.capabilities.isdisjoint({"likes_import", "likes_check"})
     }
     likes = await uow.get_like_repository().get_likes(
         track_ids, list(worth), user_id=user_id

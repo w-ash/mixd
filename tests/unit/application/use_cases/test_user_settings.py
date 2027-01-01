@@ -31,12 +31,12 @@ _DEFAULTS = {"apple": "yah", "lastfm": "star", "spotify": "yah"}
 
 
 class TestGetUserSettings:
-    async def test_every_service_that_takes_likes_has_its_level(self) -> None:
+    async def test_every_service_with_likes_says_what_one_means(self) -> None:
         """What the user didn't choose, the connector says. A stray key is left out."""
         uow, repo = _uow_with_settings(
             load={
                 "theme_mode": "light",
-                "likes_from": {"spotify": "star", "napster": "yah"},
+                "like_means": {"spotify": "star", "napster": "yah"},
             }
         )
 
@@ -46,7 +46,7 @@ class TestGetUserSettings:
 
         assert result.settings == {
             "theme_mode": "light",
-            "likes_from": _DEFAULTS | {"spotify": "star"},
+            "like_means": _DEFAULTS | {"spotify": "star"},
         }
         repo.load.assert_awaited_once_with("u1")
 
@@ -69,16 +69,16 @@ class TestPatchUserSettings:
             PatchUserSettingsCommand(user_id="u1", updates={"theme_mode": "light"}), uow
         )
 
-        assert result.settings == {"theme_mode": "light", "likes_from": _DEFAULTS}
+        assert result.settings == {"theme_mode": "light", "like_means": _DEFAULTS}
         repo.patch.assert_awaited_once_with({"theme_mode": "light"}, "u1")
         uow.commit.assert_awaited_once()
 
-    async def test_a_service_that_takes_no_likes_is_refused(self) -> None:
+    async def test_a_service_without_likes_is_refused(self) -> None:
         uow, repo = _uow_with_settings()
 
-        with pytest.raises(ValueError, match="no likes to napster"):
+        with pytest.raises(ValueError, match="no likes of napster"):
             await PatchUserSettingsUseCase().execute(
-                PatchUserSettingsCommand("u1", {"likes_from": {"napster": "yah"}}), uow
+                PatchUserSettingsCommand("u1", {"like_means": {"napster": "yah"}}), uow
             )
 
         repo.patch.assert_not_awaited()

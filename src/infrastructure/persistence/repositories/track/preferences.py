@@ -10,7 +10,11 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, literal, select
-from sqlalchemy.dialects.postgresql import distinct_on, insert as pg_insert
+from sqlalchemy.dialects.postgresql import (
+    Insert,
+    distinct_on,
+    insert as pg_insert,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import get_logger
@@ -81,6 +85,32 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
         """Upsert preferences in one statement. UNIQUE on (user_id, track_id)."""
         if not preferences:
             return
+        stmt = self._insert(preferences, user_id=user_id)
+        refreshed = ("state", "source", "preferred_at", "updated_at")
+        await self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[self.model_class.user_id, self.model_class.track_id],
+                set_={name: stmt.excluded[name] for name in refreshed},
+            )
+        )
+
+    @db_operation("add_first_preferences")
+    async def add_first_preferences(
+        self, preferences: Sequence[TrackPreference], *, user_id: str
+    ) -> set[UUID]:
+        """Store the preferences of tracks that have none. Gives those tracks."""
+        if not preferences:
+            return set()
+        stmt = self._insert(preferences, user_id=user_id).on_conflict_do_nothing(
+            index_elements=[self.model_class.user_id, self.model_class.track_id]
+        )
+        return set(
+            await self.session.scalars(stmt.returning(self.model_class.track_id))
+        )
+
+    def _insert(
+        self, preferences: Sequence[TrackPreference], *, user_id: str
+    ) -> Insert:
         # Rows lock in this order. A fixed order stops two batches that overlap
         # from deadlocking.
         preferences = sorted(preferences, key=lambda p: p.track_id)
@@ -99,17 +129,10 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
             ],
         )
         now = datetime.now(UTC)
-        stmt = pg_insert(self.model_class).from_select(
+        return pg_insert(self.model_class).from_select(
             [*incoming.c.keys(), "user_id", "created_at", "updated_at"],
             select(incoming, literal(user_id), literal(now), literal(now)),
             include_defaults=False,
-        )
-        refreshed = ("state", "source", "preferred_at", "updated_at")
-        await self.session.execute(
-            stmt.on_conflict_do_update(
-                index_elements=[self.model_class.user_id, self.model_class.track_id],
-                set_={name: stmt.excluded[name] for name in refreshed},
-            )
         )
 
     @db_operation("remove_preferences")
@@ -222,6 +245,10 @@ class TrackPreferenceRepository(BaseRepository[DBTrackPreference, TrackPreferenc
                 stmt = stmt.order_by(rated.preferred_at.desc(), rated.track_id.desc())
             case "rated_at_asc":
                 stmt = stmt.order_by(rated.preferred_at, rated.track_id)
+            case "played_at_desc":
+                stmt = stmt.order_by(
+                    DBTrack.last_played_at.desc().nulls_last(), rated.track_id.desc()
+                )
             case "title_asc":
                 stmt = stmt.order_by(DBTrack.title, rated.track_id)
             case "random":

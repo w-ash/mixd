@@ -37,7 +37,11 @@ from src.application.services.sync_target_runner import (
     safe_failure_message,
 )
 from src.domain.entities.schedule import Schedule
-from src.domain.exceptions import NotFoundError, WorkflowAlreadyRunningError
+from src.domain.exceptions import (
+    ConnectorAuthRequiredError,
+    NotFoundError,
+    WorkflowAlreadyRunningError,
+)
 from tests.fixtures import make_mock_uow
 
 pytestmark = pytest.mark.unit
@@ -489,6 +493,15 @@ class TestSafeFailureMessage:
 
         msg = safe_failure_message(SpotifyAuthError("token=abc123 leaked"))
         assert msg == "SpotifyAuthError"
+
+    def test_a_missing_permission_says_what_to_do(self) -> None:
+        msg = safe_failure_message(
+            ConnectorAuthRequiredError("spotify", "scope_missing", label="Spotify")
+        )
+        assert msg == (
+            "Spotify needs a new permission for this. "
+            "Reconnect it in Settings → Integrations."
+        )
 
 
 class TestSchedulerTick:

@@ -255,25 +255,40 @@ moved_connector_plays AS (
     WHERE resolved_track_id = :from_id
     RETURNING id
 ),
--- Likes are presence rows, so a conflict is simply both tracks liked on the
--- same service by the same user: the winner keeps its row (and its earlier
--- liked_at), the loser's row goes. The next export takes the like back only if the
--- user asked that of both.
+-- Both tracks have a row for the same service and user: the winner keeps its row,
+-- the loser's row goes. The next export takes the like back only if the user asked
+-- that of both. A like that is there counts more than one that mixd took back.
 like_conflicts AS (
     SELECT loser.id AS loser_id, winner.id AS winner_id,
-           loser.removal_asked_at AS loser_removal_asked_at
+           loser.liked_at AS loser_liked_at,
+           loser.removal_asked_at AS loser_asked_at,
+           loser.taken_back_at AS loser_taken_back_at
     FROM track_likes loser
     JOIN track_likes winner
       ON loser.service = winner.service AND loser.user_id = winner.user_id
     WHERE loser.track_id = :from_id AND winner.track_id = :to_id
 ),
 kept_conflict_likes AS (
-    UPDATE track_likes
-    SET removal_asked_at = NULL
-    WHERE id IN (
-        SELECT winner_id FROM like_conflicts WHERE loser_removal_asked_at IS NULL
-    )
-    RETURNING id
+    UPDATE track_likes winner
+    SET liked_at = CASE
+            WHEN winner.taken_back_at IS NOT NULL AND loser_taken_back_at IS NULL
+            THEN loser_liked_at ELSE winner.liked_at
+        END,
+        removal_asked_at = CASE
+            WHEN loser_taken_back_at IS NULL
+             AND (winner.taken_back_at IS NOT NULL OR loser_asked_at IS NULL)
+            THEN loser_asked_at
+            WHEN winner.taken_back_at IS NOT NULL
+            THEN GREATEST(winner.removal_asked_at, loser_asked_at)
+            ELSE winner.removal_asked_at
+        END,
+        taken_back_at = CASE
+            WHEN winner.taken_back_at IS NULL OR loser_taken_back_at IS NULL
+            THEN NULL ELSE GREATEST(winner.taken_back_at, loser_taken_back_at)
+        END
+    FROM like_conflicts
+    WHERE winner.id = winner_id
+    RETURNING winner.id
 ),
 -- Delete all conflicting loser likes
 deleted_conflict_likes AS (
@@ -413,6 +428,22 @@ _MOVE_REFERENCES_SQL = (
     .replace("__LOSER_STATE_RANK__", _LOSER_STATE_RANK)
     .replace("__WINNER_STATE_RANK__", _WINNER_STATE_RANK)
 )
+
+
+# A later setting could wake a mark that rests under a better rating.
+_REST_MARKS_AFTER_MERGE_SQL = """
+UPDATE track_likes SET removal_asked_at = NULL
+WHERE track_id = :to_id
+  AND removal_asked_at IS NOT NULL
+  AND taken_back_at IS NULL
+  AND NOT EXISTS (
+      SELECT FROM track_preferences rated
+      WHERE rated.track_id = track_likes.track_id
+        AND rated.user_id = track_likes.user_id
+        AND rated.source = 'manual'
+        AND rated.state IN ('nah', 'skip')
+  )
+"""
 
 
 # Typed row shapes for the single-row aggregate SELECTs that terminate the
@@ -1253,6 +1284,9 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
             {"from_id": from_id, "to_id": to_id, "now": datetime.now(UTC)},
         )
         counts = _MoveReferenceCounts._make(result.one())
+        _ = await self.session.execute(
+            text(_REST_MARKS_AFTER_MERGE_SQL), {"to_id": to_id}
+        )
         logger.debug(
             f"Moved references: {from_id} → {to_id} "
             f"(playlist_tracks={counts.playlist_tracks_moved}, "

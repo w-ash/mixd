@@ -232,10 +232,13 @@ class Track:
 class TrackLike:
     """A track liked on one service.
 
-    A like is a presence row. On a service that mixd sends likes to, it says that
-    the track was liked there once: it stays when the user takes the like back, so
-    that mixd never sends it again. On any other, it is deleted then.
-    mixd deletes it when it takes the like back itself.
+    On a service that mixd sends likes to, it says that the track was liked there
+    once: it stays when the user takes the like back there, so that mixd never sends
+    it again. On any other, it is deleted then.
+
+    When mixd takes the like back itself, the record stays with ``taken_back_at``. It
+    counts as no like then, for every reader. It is there for the imports, so that
+    one that still sees the old like doesn't take it for a new one.
     """
 
     track_id: UUID
@@ -243,9 +246,10 @@ class TrackLike:
     user_id: str
     liked_at: datetime | None = None
     updated_at: datetime | None = None
-    # When the user rated the song below what mixd likes on this service. The next
-    # export takes the like back there and deletes the row.
+    # When the user turned the song down. The next export takes the like back there.
     removal_asked_at: datetime | None = None
+    # When mixd took the like back, or saw the old like there for the last time since.
+    taken_back_at: datetime | None = None
     id: UUID = field(factory=uuid7)
 
 

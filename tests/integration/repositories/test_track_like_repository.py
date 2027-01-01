@@ -3,7 +3,7 @@
 Likes are presence rows: liking upserts a ``(user, track, service)`` row and
 unliking deletes it. Covers the like/unlike round-trip, the grouped counts
 (one GROUP BY, every requested service present, scoped to the owning user),
-the per-track service sets, and the source-minus-target anti-join.
+and which likes an export sends and takes back.
 """
 
 from datetime import UTC, datetime
@@ -11,8 +11,10 @@ from uuid import uuid7
 
 from attrs import evolve
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.preference import PreferenceState
+from src.domain.entities.sourced_metadata import MetadataSource
 from src.domain.entities.track import ArtistCredit, Track
 from src.domain.matching.content_digest import DigestSide
 from src.domain.repositories.connector import ConnectorMappingSpec
@@ -114,33 +116,68 @@ class TestLikeUnlikeRoundTrip:
         )
 
 
-class TestGetLikedStatusBatch:
-    """Per-track set of services that carry a like row."""
+async def test_a_like_that_mixd_took_back_is_no_like_for_any_reader(
+    db_session: AsyncSession,
+):
+    uow = get_unit_of_work(db_session)
+    likes, tracks = uow.get_like_repository(), uow.get_track_repository()
+    song = await tracks.save_track(_new_track(TEST_USER_ID))
+    like = (song.id, "lastfm")
+    await likes.save_track_likes_batch([(*like, RATED)], user_id=TEST_USER_ID)
+    await likes.ask_removals([(*like, RATED)], user_id=TEST_USER_ID)
 
-    async def test_returns_services_with_rows_only(self, db_session):
-        uow = get_unit_of_work(db_session)
-        track_repo = uow.get_track_repository()
-        like_repo = uow.get_like_repository()
+    await likes.mark_taken_back([like], user_id=TEST_USER_ID)
+    # A change of mind finds nothing to keep, and a second No nothing to take back.
+    await likes.cancel_removals([like], user_id=TEST_USER_ID)
+    await likes.ask_removals([(*like, datetime.now(UTC))], user_id=TEST_USER_ID)
 
-        user_id = TEST_USER_ID
-        liked = await track_repo.save_track(_new_track(user_id))
-        unliked = await track_repo.save_track(_new_track(user_id))
-        await like_repo.save_track_likes_batch(
-            [(liked.id, "spotify", None), (liked.id, "mixd", None)],
-            user_id=user_id,
-        )
+    who = {"user_id": TEST_USER_ID}
+    assert await likes.get_likes([song.id], ["lastfm"], **who) == []
+    assert await likes.count_liked_tracks_by_service(["lastfm"], **who) == {"lastfm": 0}
+    assert (
+        await likes.get_likes_to_take_back("lastfm", ("star",), by_id=False, **who)
+        == []
+    )
+    assert await likes.count_likes_to_take_back(
+        {"lastfm": ("star",)}, by_id=(), **who
+    ) == {"lastfm": 0}
+    db_session.expunge_all()
+    stored = (await tracks.find_tracks_by_ids([song.id]))[song.id]
+    assert not stored.is_liked_on("lastfm")
+    assert (await tracks.list_tracks(library="in", **who))["total"] == 0
+    assert (await likes.get_records([song.id], "lastfm", **who))[
+        song.id
+    ].removal_asked_at == RATED
 
-        status = await like_repo.get_liked_status_batch(
-            [liked.id, unliked.id], ["spotify", "mixd", "lastfm"], user_id=user_id
-        )
+    await _rate(uow, "star", song, user_id=TEST_USER_ID)
+    assert await likes.get_unsynced_likes("lastfm", ("star",), **who) == {
+        song.id: RATED
+    }
 
-        assert status == {liked.id: {"spotify", "mixd"}}
-        assert (
-            await like_repo.get_liked_status_batch(
-                [liked.id, unliked.id], user_id=user_id
-            )
-            == status
-        )
+
+@pytest.mark.parametrize(
+    ("source", "goes"), [("manual", True), ("playlist_assignment", False)]
+)
+async def test_only_a_rating_by_hand_takes_a_like_back(
+    db_session: AsyncSession, source: MetadataSource, goes: bool
+):
+    uow = get_unit_of_work(db_session)
+    likes = uow.get_like_repository()
+    song = await uow.get_track_repository().save_track(_new_track(TEST_USER_ID))
+    await likes.save_track_likes_batch(
+        [(song.id, "lastfm", RATED)], user_id=TEST_USER_ID
+    )
+    await likes.ask_removals([(song.id, "lastfm", RATED)], user_id=TEST_USER_ID)
+    rating = make_track_preference(track_id=song.id, state="hmm", source=source)
+    await uow.get_preference_repository().set_preferences(
+        [rating], user_id=TEST_USER_ID
+    )
+
+    marked = await likes.get_likes_to_take_back(
+        "lastfm", ("star", "yah"), by_id=False, user_id=TEST_USER_ID
+    )
+
+    assert marked == ([song.id] if goes else [])
 
 
 async def _rate(uow, state: PreferenceState, *tracks: Track, user_id: str) -> None:

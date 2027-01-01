@@ -16,7 +16,7 @@ pytestmark = pytest.mark.slow
 
 
 @pytest.mark.usefixtures("empty_database")
-@pytest.mark.parametrize("stored", [{}, {"likes_from": {"apple": "star"}}])
+@pytest.mark.parametrize("stored", [{}, {"like_means": {"apple": "star"}}])
 async def test_two_changes_at_once_both_hold(
     postgres_url: str, stored: dict[str, dict[str, str]]
 ):
@@ -28,13 +28,13 @@ async def test_two_changes_at_once_both_hold(
 
         async with sessions() as first, sessions() as second, sessions() as observer:
             await UserSettingsRepository(first).patch(
-                {"likes_from": {"spotify": "star"}, "theme_mode": "light"}, _USER
+                {"like_means": {"spotify": "star"}, "theme_mode": "light"}, _USER
             )
             pid = await second.scalar(sa.text("SELECT pg_backend_pid()"))
             async with asyncio.TaskGroup() as tg:
                 tg.create_task(
                     UserSettingsRepository(second).patch(
-                        {"likes_from": {"lastfm": "yah"}}, _USER
+                        {"like_means": {"lastfm": "yah"}}, _USER
                     )
                 )
                 await wait_until_blocked(observer, pid)
@@ -46,6 +46,6 @@ async def test_two_changes_at_once_both_hold(
 
     assert settings == {
         "theme_mode": "light",
-        "likes_from": stored.get("likes_from", {})
+        "like_means": stored.get("like_means", {})
         | {"spotify": "star", "lastfm": "yah"},
     }

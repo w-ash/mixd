@@ -218,6 +218,9 @@ EXPLICIT_FILTER_OPTIONS = (
 SORT_BY_RATED_OPTIONS = (
     ConfigFieldOption("rated_at_desc", "Recently rated", "Most recently rated first"),
     ConfigFieldOption("rated_at_asc", "Earliest rated", "Earliest rated first"),
+    ConfigFieldOption(
+        "played_at_desc", "Recently played", "Most recently played first"
+    ),
     ConfigFieldOption("title_asc", "Title A-Z", "Alphabetical by title"),
     ConfigFieldOption("random", "Random", "Random order"),
 )

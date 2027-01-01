@@ -142,8 +142,9 @@ class TrackMapper(BaseModelMapper[DBTrack, Track]):
                 stacklevel=2,
             )
 
-        # A like row is presence: its existence marks the service as liked.
         for like in active_likes:
+            if like.taken_back_at is not None:
+                continue
             service = like.service
             if service not in connector_metadata:
                 connector_metadata[service] = {}

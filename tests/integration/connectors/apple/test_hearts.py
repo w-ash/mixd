@@ -10,6 +10,7 @@ import httpx2
 import pytest
 
 from src.domain.entities import Track
+from src.domain.entities.likes import LikeToRemove
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
     ConnectorAuthRequiredError,
@@ -18,6 +19,7 @@ from src.domain.exceptions import (
 from src.infrastructure.connectors.apple.hearts import (
     check_hearts,
     read_hearts,
+    remove_hearts,
     send_hearts,
 )
 from tests.fixtures import make_track
@@ -450,3 +452,17 @@ class TestChecking:
             await check_hearts(connect(lambda _: REFUSED), [_song("1")])
 
         assert storage.rejected == [("apple", TEST_USER_ID, MUSIC_USER_TOKEN)]
+
+
+async def test_a_song_keeps_its_rating_while_apple_says_nothing_about_it(connect):
+    """It could be a dislike, and the request deletes a rating whatever it says."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(204 if request.method == "DELETE" else 500)
+
+    handler, requests = recording(answer)
+
+    [result] = await remove_hearts(connect(handler), [LikeToRemove(_song("1"), ("1",))])
+
+    assert result.outcome == "failed"
+    assert [r for r in requests if r.method == "DELETE"] == []

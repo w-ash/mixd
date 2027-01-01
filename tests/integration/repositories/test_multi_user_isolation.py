@@ -158,14 +158,12 @@ class TestLikeIsolation:
             {"spotify": liked}, by_id=(), user_id=USER_B
         ) == {"spotify": 0}
 
-    async def test_get_liked_status_batch_scoped(self, db_session):
+    async def test_the_likes_on_record_are_scoped(self, db_session):
         uow = get_unit_of_work(db_session)
         track_a = await self._create_liked_track(uow, USER_A)
 
         like_repo = uow.get_like_repository()
-        result = await like_repo.get_liked_status_batch(
-            [track_a.id], ["spotify"], user_id=USER_B
-        )
+        result = await like_repo.get_records([track_a.id], "spotify", user_id=USER_B)
         assert result == {}
 
 
