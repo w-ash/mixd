@@ -73,6 +73,8 @@ class PlaylistAssignment:
     connector_playlist_id: UUID
     action_type: AssignmentActionType
     action_value: str
+    # As the user's own account showed it last. The user can lose the playlist.
+    playlist_name: str | None = None
     # When it last read its playlist. A run that got no answer doesn't count.
     last_run_at: datetime | None = None
     id: UUID = field(factory=uuid7)
@@ -159,10 +161,12 @@ class PlaylistRuleSummary:
     id: UUID
     connector_name: str
     connector_playlist_id: UUID
+    # The service's id of it, if the user can't see it and nobody knows its name.
     playlist_name: str
     image_url: str | None
     action_type: AssignmentActionType
     action_value: str
+    # How many songs the rule has handled, also those that have left the playlist.
     song_count: int
     last_run_at: datetime | None
     # Since when the service gives no songs for the playlist. It is deleted or empty.

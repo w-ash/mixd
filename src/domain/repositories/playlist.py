@@ -312,9 +312,10 @@ class PlaylistAssignmentRepositoryProtocol(Protocol):
         handled: Sequence[PlaylistAssignmentMember],
         *,
         at: datetime,
+        playlist_name: str,
         user_id: str,
     ) -> Awaitable[None]:
-        """Store that these rules read their playlist, and the songs they handled."""
+        """Store that these rules read their playlist, its name, and what they handled."""
         ...
 
     def mark_unreadable(

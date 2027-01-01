@@ -257,7 +257,9 @@ async def test_assignment_members(
         for tid in ids
     ]
     now = datetime.now(UTC)
-    await repo.record_run([assignment.id], handled, at=now, user_id=TEST_USER_ID)
+    await repo.record_run(
+        [assignment.id], handled, at=now, playlist_name="Mix", user_id=TEST_USER_ID
+    )
 
     handled_songs = await repo.get_handled_songs([assignment.id], user_id=TEST_USER_ID)
     assert handled_songs[assignment.id].keys() == set(ids)

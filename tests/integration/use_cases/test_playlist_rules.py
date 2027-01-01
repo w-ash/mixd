@@ -17,6 +17,9 @@ from attrs import evolve
 import pytest
 
 from src.application.runner import execute_use_case
+from src.application.services.connector_playlist_sync_service import (
+    forget_playlist_access,
+)
 from src.application.use_cases.apply_playlist_assignments import (
     ApplyPlaylistAssignmentsCommand,
     ApplyPlaylistAssignmentsUseCase,
@@ -663,6 +666,21 @@ async def test_a_playlist_that_is_gone_is_said_once_on_its_rule(
     _ = await _run()
     assert (await _listed()).unreadable_since is None
     assert await _rating("A") == HMM
+
+
+async def test_a_run_keeps_the_latest_name_of_the_playlist_with_its_rule(new_fm):
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.names["p1"] = "Road Trip"
+    _ = await _run()
+    await forget_playlist_access("newfm", user_id=TEST_USER_ID)
+
+    [rule] = await _in_uow(
+        lambda uow: uow.get_playlist_assignment_repository().list_summaries(
+            user_id=TEST_USER_ID
+        )
+    )
+
+    assert (rule.playlist_name, rule.accessible) == ("Road Trip", False)
 
 
 async def test_a_song_that_was_unreadable_for_a_while_is_not_new(monkeypatch):

@@ -80,7 +80,11 @@ class PlaylistAssignmentRepository(
     async def list_summaries(
         self, *, user_id: str, connector_playlist_ids: Collection[UUID] | None = None
     ) -> list[PlaylistRuleSummary]:
-        """Rules with their playlist. One that the user can't see has no name."""
+        """Rules with their playlist.
+
+        One that the user can't see has the name that the rule kept, or else its id:
+        the stored playlist can have another user's version by now.
+        """
         seen = seen_by(user_id)
         songs = (
             select(func.count())
@@ -89,7 +93,10 @@ class PlaylistAssignmentRepository(
         )
         name = case(
             (seen, DBConnectorPlaylist.name),
-            else_=DBConnectorPlaylist.connector_playlist_identifier,
+            else_=func.coalesce(
+                self.model_class.playlist_name,
+                DBConnectorPlaylist.connector_playlist_identifier,
+            ),
         )
         stmt: Select[DBPlaylistAssignment, str, str, str | None, int, bool] = (
             select(
@@ -192,6 +199,7 @@ class PlaylistAssignmentRepository(
                 "connector_playlist_id": a.connector_playlist_id,
                 "action_type": a.action_type,
                 "action_value": a.action_value,
+                "playlist_name": a.playlist_name,
             }
             for a in assignments
         ]
@@ -349,6 +357,7 @@ class PlaylistAssignmentRepository(
         handled: Sequence[PlaylistAssignmentMember],
         *,
         at: datetime,
+        playlist_name: str,
         user_id: str,
     ) -> None:
         if handled:
@@ -382,7 +391,7 @@ class PlaylistAssignmentRepository(
                 self.model_class.id.in_(assignment_ids),
                 self.model_class.user_id == user_id,
             )
-            .values(last_run_at=at, unreadable_since=None)
+            .values(last_run_at=at, unreadable_since=None, playlist_name=playlist_name)
         )
 
     @db_operation("mark_unreadable")

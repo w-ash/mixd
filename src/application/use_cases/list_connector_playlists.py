@@ -76,8 +76,8 @@ class ConnectorPlaylistView:
     open_hint: str | None = None
     current_assignments: list[ActiveAssignmentSummary] = field(factory=list)
     # False when the playlist has not been seen in the account. The view then has
-    # only the service's identifier and the user's assignments. Applying one asks
-    # the service again.
+    # only the service's identifier, the user's assignments, and the name that they
+    # kept. Applying one asks the service again.
     accessible: bool = True
 
 
@@ -134,7 +134,10 @@ class ListConnectorPlaylistsUseCase:
                 link.connector_playlist_identifier for link in imported_links
             }
             assignments_by_cp: dict[UUID, list[ActiveAssignmentSummary]] = {}
+            names: dict[UUID, str] = {}
             for a in await assignment_repo.list_for_user(user_id=command.user_id):
+                if a.playlist_name is not None:
+                    names[a.connector_playlist_id] = a.playlist_name
                 assignments_by_cp.setdefault(a.connector_playlist_id, []).append(
                     ActiveAssignmentSummary(
                         assignment_id=a.id,
@@ -187,7 +190,7 @@ class ListConnectorPlaylistsUseCase:
                 ConnectorPlaylistView(
                     connector_playlist_identifier=identifier,
                     connector_playlist_db_id=cp_id,
-                    name=identifier,
+                    name=names.get(cp_id, identifier),
                     description=None,
                     owner=None,
                     image_url=None,

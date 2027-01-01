@@ -4,6 +4,10 @@ That is when it last ran, since when its playlist can't be read, and for each so
 it handled when that was added to the playlist. A removed rule stays, so that it can
 come back with its songs. So only the rules that aren't removed have to differ.
 
+A rule also keeps the name of its playlist, as the user's own account showed it. All
+users share the stored playlists, so a user who lost one can't read its name there. For
+a playlist that is out of the user's account already, the name stays unknown.
+
 A playlist could have two rules with different ratings. The stronger rating won on
 each run, so that rule stays.
 
@@ -58,6 +62,13 @@ _FILL_LAST_RUN = """
     WHERE ran.assignment_id = rule.id
 """
 
+_KEEP_THE_NAME = """
+    UPDATE playlist_assignments AS rule SET playlist_name = playlist.name
+    FROM connector_playlists AS playlist
+    JOIN user_connector_playlists AS seen ON seen.connector_playlist_id = playlist.id
+    WHERE playlist.id = rule.connector_playlist_id AND seen.user_id = rule.user_id
+"""
+
 
 def upgrade() -> None:
     # Every tenant's rows. ``row_security = off`` makes a policy an error where it
@@ -69,6 +80,10 @@ def upgrade() -> None:
         sa.Column("last_run_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.execute(sa.text(_FILL_LAST_RUN))
+    op.add_column(
+        "playlist_assignments", sa.Column("playlist_name", sa.String(), nullable=True)
+    )
+    op.execute(sa.text(_KEEP_THE_NAME))
     for name in ("unreadable_since", "removed_at"):
         op.add_column(
             "playlist_assignments",
@@ -111,5 +126,5 @@ def downgrade() -> None:
     op.drop_index(_ONE_OF_EACH, table_name="playlist_assignments")
     op.create_unique_constraint(_ONE_OF_EACH, "playlist_assignments", _ACTION)
     op.drop_column("playlist_assignment_members", "added_at")
-    for name in ("removed_at", "unreadable_since", "last_run_at"):
+    for name in ("removed_at", "unreadable_since", "playlist_name", "last_run_at"):
         op.drop_column("playlist_assignments", name)

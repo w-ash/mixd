@@ -30,14 +30,19 @@ _RULES = "/api/v1/playlist-assignments"
 
 
 async def _seen(
-    user_id: str, name: str, connector: str = "spotify", *, listed: bool = False
+    user_id: str,
+    name: str,
+    connector: str = "spotify",
+    *,
+    listed: bool = False,
+    identifier: str | None = None,
 ) -> str:
     """A playlist that the user's account has shown them, alone or in its list."""
     playlist = make_connector_playlist(
         [],
         id=uuid7(),
         connector_name=connector,
-        connector_playlist_identifier=name,
+        connector_playlist_identifier=identifier or name,
         name=name,
         cover_url=f"https://img/{name}",
     )
@@ -168,6 +173,7 @@ async def _rated_by_rule(rule_id: str) -> None:
                     )
                 ],
                 at=now,
+                playlist_name="a",
                 user_id=TEST_USER_ID,
             )
             await uow.commit()
@@ -253,7 +259,7 @@ async def test_a_removed_rule_comes_back_as_it_was(signed_in):
 
 
 async def test_a_rule_comes_back_where_the_account_lost_the_playlist(client):
-    """Nobody has to be signed in, and its name stays hidden."""
+    """Nobody has to be signed in."""
     playlist = await _seen(TEST_USER_ID, "a")
     rule_id = await commit_playlist_rule(TEST_USER_ID, UUID(playlist), "add_tag", "gym")
     _ = await client.delete(f"{_RULES}/{rule_id}")
@@ -263,6 +269,23 @@ async def test_a_rule_comes_back_where_the_account_lost_the_playlist(client):
 
     assert back.status_code == 200
     assert (back.json()["id"], back.json()["accessible"]) == (str(rule_id), False)
+
+
+async def test_a_rule_keeps_the_name_of_a_playlist_that_left_the_account(signed_in):
+    """The user's own, not what somebody else's account says now."""
+    playlist = await _seen(TEST_USER_ID, "Road Trip", identifier="3pl")
+    _ = await signed_in.post(_RULES, json=_body(playlist))
+    _ = await _seen(TEST_USER_ID, "Still there", identifier="4pl", listed=True)
+    await forget_playlist_access("spotify", user_id=TEST_USER_ID)
+    _ = await _seen("somebody", "Secret", identifier="3pl")
+    _ = await _seen(TEST_USER_ID, "Still there", identifier="4pl", listed=True)
+
+    [rule] = (await signed_in.get(_RULES)).json()["data"]
+    picker = await signed_in.get("/api/v1/connectors/spotify/playlists")
+
+    assert (rule["playlist_name"], rule["accessible"]) == ("Road Trip", False)
+    shown = {p["name"]: p["accessible"] for p in picker.json()["data"]}
+    assert shown == {"Still there": True, "Road Trip": False}
 
 
 async def test_a_rule_whose_place_is_taken_does_not_come_back(signed_in):

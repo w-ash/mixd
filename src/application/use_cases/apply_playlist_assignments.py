@@ -386,6 +386,7 @@ async def _handle_new_songs(
             for rule, added_at in signals
         ],
         at=now,
+        playlist_name=playlist.name,
         user_id=user_id,
     )
     _ = await uow.get_checkpoint_repository().save_sync_checkpoint(
