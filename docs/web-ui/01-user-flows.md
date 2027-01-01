@@ -830,8 +830,8 @@ With one operation running, the badge leads straight to that run.
 
 **Steps**:
 
-1. The page has one card for each thing a connected service can sync, in the order in which a song's rating comes about: listening history, "Likes Become Ratings", "Playlist Rules" (Flow 4.8), "Ratings Become Likes".
-2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, and says how many it takes back; 0 only takes likes back. This holds for every service. The first schedule repeats the numbers and the note before it is saved. If the numbers don't load, the card says so and nothing starts.
+1. The page goes from listening history to likes to playlist rules (Flow 4.8). Under Likes, each service has one card: "A like on Apple Music means: Yah / Star", and below it that service's import and sending. The line of each direction follows the choice.
+2. "Likes to Apple Music" is off at first. It says how many likes it will send, and that Apple Music adds each of these songs to the user's library. **Update likes** then asks how many to send now, with 100 filled in, and says how many it takes back; 0 only takes likes back. This holds for every service. A sync without a schedule offers "Set a schedule". The first schedule repeats the numbers and the note before it is saved. If the numbers don't load, the card says so and nothing starts.
 3. "Likes from Apple Music" brings hearts in. Each gives its song at least the rating that a like on Apple Music means (Yah, until the user chooses Star), and that rating goes on to the other services where a like means no more than that.
 4. The result says how many songs can't be sent: the ones that the service doesn't have, and on Apple Music those that Apple says the user dislikes, or refuses for good. It also says how many likes still wait.
 
