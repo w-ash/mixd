@@ -6,6 +6,24 @@ linked backlog version file. Versioning follows mixd's four-segment
 `major.minor.feature.revision` scheme (`.claude/rules/version-management.md`), not strict
 SemVer. Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.4] — 2027-01-01
+
+**Rate a song once, and your services follow.** A Yah or Star in mixd becomes a like on Spotify, Apple Music and Last.fm, and a like there becomes a rating here. Playlists can rate and tag songs too, and the track page now starts with the song.
+
+**Connect Spotify once more to send likes there** (Settings → Integrations). It asks for one new permission: to change your saved songs. Until then, likes still come in from Spotify.
+
+- **One rating instead of a rating and a like.** mixd's own like is gone. Every song that you liked is now at least a Yah; a song that you rated Nah stays Nah.
+- **Skip is new:** "fine, but I don't need this one". Each rating has its own color: Star gold, Yah green, Hmm blue, Skip gray, Nah orange-red.
+- **You choose what a like means on each service, Yah or Star**, in Settings → Sync. It counts in both directions. It starts at Yah for Spotify and Apple Music, and at Star for Last.fm. A change counts from then on.
+- **Lower a rating and the like goes at the next sync.** Nah and Skip take it back on every service. Nothing else does: no automatic rating, no changed setting.
+- **Playlist rules:** choose playlists once, say "Star" or a tag, and each song that you add there gets it. Rules run on a schedule or with "Run now", and handle each song once, so what you change afterwards stays. A song that leaves the playlist keeps its rating and tags.
+- **When you change a playlist's rating rule, mixd asks** whether the songs that the old rule rated change too.
+- **The track page starts with the song:** cover, rating, tags, where to listen, and a play chart that shows pauses and goes on to today. How services were matched stands closed at the bottom, and opens by itself when a match looks doubtful.
+- **Open a playlist in its service** from a workflow's run and from the playlist. Apple Music gives a link only to a public playlist, so "Create playlist" has that choice. Private stays the default, and mixd says then where the playlist is.
+- **Saved workflows that started from liked songs** now start from Yahs and Stars.
+
+→ [details](docs/backlog/v0.13.x.md#v0134-one-rating-playlist-rules-and-apple-music-links)
+
 ## [0.13.3.1] — 2026-12-28
 
 **On your own machine, mixd works on the local database unless you ask for another one.** Before, a remote database in `.env.local` counted for every command, so a test start could change the real library. On the website nothing changes.

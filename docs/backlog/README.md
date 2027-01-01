@@ -1,13 +1,14 @@
 # Project Mixd — Planning
 
-**Current Version**: 0.13.3.1
+**Current Version**: 0.13.4
 
-**Next**: **[v0.13.4 — One Rating, Playlist Rules and Apple Music Links](v0.13.x.md#v0134-one-rating-playlist-rules-and-apple-music-links)**. A song has one rating that the services feed and follow, playlists can give it, the track page starts with the song, and a workflow's playlist opens in Apple Music with one tap. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
+**Next**: **[v0.13.5 — The Record Collection](v0.13.x.md#v0135-the-record-collection)**. The records on the shelf are on the albums in mixd: what you own, on what, and which pressing. Three stories of v0.13.0 are built and wait for the owner: the sign-in page (Neon and an iPhone), Sign in with Apple (Apple's keys and Neon), and the check whether Apple's feed loses plays (three songs on a phone). Six decisions for the owner stand at the top of [v0.13.x](v0.13.x.md#decisions-for-the-owner); the plan follows the recommended answers. Open residue carried forward: whether `uq_tracks_user_isrc` should constrain a reference-only field ([findings](v0.10.3-audit-findings.md)); the PLR0913/0917 flip ([spoke 26](fable-sweep/26-ratchet-closeout.md)); `docker-compose.yml` launches uvicorn without `--timeout-graceful-shutdown`; lock contention surfaced only in logs; and the demand-gated candidates (conversation persistence, memory tool, subagent fan-out, chat-voices toggle).
 
 ## Shipped — current cycle (v0.9.x–v0.11.x)
 
 Canonical release log: [CHANGELOG.md](../../CHANGELOG.md) (all ships, full entries). This narrative keeps one line per ship for the current + previous minor cycle only; older lines are pruned at cycle close.
 
+- **v0.13.4** (2027-01-01) — Rate a song once and your services follow; playlists can rate and tag songs, and the track page starts with the song. [changelog](../../CHANGELOG.md#0134--2027-01-01)
 - **v0.13.3.1** (2026-12-28) — On a developer's machine, commands use the local database unless told otherwise. [changelog](../../CHANGELOG.md#01331--2026-12-28)
 - **v0.13.3** (2026-12-28) — A bar shows the song that Spotify plays on any of your devices; pause, skip, tag and rate it there. [changelog](../../CHANGELOG.md#0133--2026-12-28)
 - **v0.13.2** (2026-12-27) — A workflow can write its playlist to Apple Music, and Apple Music playlists come into mixd; Spotify playlists end in the right order, a run names the songs that didn't arrive, and an album that two services have is one. [changelog](../../CHANGELOG.md#0132--2026-12-27)
@@ -209,7 +210,7 @@ Each milestone delivers a **vertical slice** — backend API + frontend page tog
 | **v0.13.1** | Apple Music likes — hearts both ways; plays that found no song retried; Apple plays polled while you listen | 🚀 Shipped | [details](v0.13.x.md#v0131-apple-music-likes) |
 | **v0.13.2** | Apple Music playlists and albums — read, create and append; albums joined by barcode | 🚀 Shipped | [details](v0.13.x.md#v0132-apple-music-playlists-and-albums) |
 | **v0.13.3** | Now Playing — see, steer, tag and rate what Spotify plays | 🚀 Shipped | [details](v0.13.x.md#v0133-now-playing) |
-| **v0.13.4** | One rating that services feed and follow, playlist rules, a new track page, and Apple Music links | 🔨 In Progress | [details](v0.13.x.md#v0134-one-rating-playlist-rules-and-apple-music-links) |
+| **v0.13.4** | One rating that services feed and follow, playlist rules, a new track page, and Apple Music links | 🚀 Shipped | [details](v0.13.x.md#v0134-one-rating-playlist-rules-and-apple-music-links) |
 | **v0.13.5** | The record collection — Discogs records on the albums they are pressings of | 🔜 Not Started | [details](v0.13.x.md#v0135-the-record-collection) |
 | **v0.13.6** | Manual listens — log a record, send it to Last.fm, take it back | 🔜 Not Started | [details](v0.13.x.md#v0136-manual-listens) |
 | **v0.13.7** | Tidal likes and playlists, with real edits (no plays: Tidal reports none) | 🔜 Not Started | [details](v0.13.x.md#v0137-tidal-likes-and-playlists) |
