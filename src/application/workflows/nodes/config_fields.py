@@ -377,12 +377,12 @@ def _require_options_for_required_selects(
 
 def _public_playlist_field() -> tuple[ConfigFieldDef, ...]:
     """The choice to make a playlist public, for the services that offer it."""
-    notes = {
-        service.name: (service.display_name, service.public_playlist_note)
+    offering = [
+        service
         for service in descriptors_with("playlist_export")
-        if service.public_playlist_note is not None
-    }
-    if not notes:
+        if service.offers_public_playlists
+    ]
+    if not offering:
         return ()
     return (
         ConfigFieldDef(
@@ -390,11 +390,34 @@ def _public_playlist_field() -> tuple[ConfigFieldDef, ...]:
             label="Public, with a link",
             field_type="boolean",
             description=" ".join(
-                f"{label}: {note}" if len(notes) > 1 else note
-                for label, note in notes.values()
+                f"{f'{s.display_name}: ' if len(offering) > 1 else ''}"
+                f"{s.public_playlist_note}"
+                for s in offering
             ),
             default=False,
-            visible_when={"connector": tuple(notes)},
+            visible_when={"connector": tuple(s.name for s in offering)},
+        ),
+    )
+
+
+def _max_new_songs_field() -> tuple[ConfigFieldDef, ...]:
+    """The limit for a run, for the services that can't remove songs."""
+    add_only = tuple(
+        service.name
+        for service in descriptors_with("playlist_export")
+        if "playlist_sync" not in service.capabilities
+    )
+    if not add_only:
+        return ()
+    return (
+        ConfigFieldDef(
+            key="max_new_songs",
+            label="Most new songs",
+            field_type="number",
+            description="Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
+            default=PlaylistConstants.MAX_NEW_SONGS,
+            min=1,
+            visible_when={"connector": add_only},
         ),
     )
 
@@ -407,14 +430,6 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
     """
     readable = _connector_options("playlist_import")
     writable = _connector_options("playlist_export")
-    max_new_songs = ConfigFieldDef(
-        key="max_new_songs",
-        label="Most new songs",
-        field_type="number",
-        description="Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
-        default=PlaylistConstants.MAX_NEW_SONGS,
-        min=1,
-    )
     service_options = _service_options()
     metric_options = get_metric_options()
 
@@ -913,7 +928,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 options=writable,
             ),
             *_public_playlist_field(),
-            max_new_songs,
+            *_max_new_songs_field(),
         ),
         # KNOWN TERMINOLOGY EXCEPTION — see source.playlist above.
         # Same polymorphic ``playlist_id`` shape: canonical UUID without
@@ -941,7 +956,7 @@ def _build_node_config_fields() -> dict[str, tuple[ConfigFieldDef, ...]]:
                 description="Add the tracks that are not there yet, and leave the rest. Some services can only do this.",
                 default=False,
             ),
-            max_new_songs,
+            *_max_new_songs_field(),
             ConfigFieldDef(
                 key="name",
                 label="New Name",

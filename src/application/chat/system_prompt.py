@@ -47,8 +47,6 @@ _CATEGORY_ORDER: tuple[NodeType, ...] = (
     "destination",
 )
 
-# Preference states in display order (strongest positive first).
-
 # Select options are inlined as value1|value2 up to this count; beyond it the
 # line just says "select" and only describe_node carries the full option list.
 # Set to cover every select field in the catalog, so the catalog is complete on

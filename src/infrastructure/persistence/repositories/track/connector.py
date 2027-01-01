@@ -14,7 +14,7 @@ instantiation, adding only what the generic cannot know about tracks: the
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Final, cast, overload, override
@@ -1707,6 +1707,27 @@ class TrackConnectorRepository:
         for track_id, identifier in rows.tuples():
             found[track_id] = (*found.get(track_id, ()), identifier)
         return found
+
+    @db_operation("find_track_ids")
+    async def find_track_ids(
+        self, connector: str, identifiers: Collection[str], *, user_id: str
+    ) -> dict[str, UUID]:
+        if not identifiers:
+            return {}
+        rows = await self.session.execute(
+            select(DBConnectorTrack.connector_track_identifier, DBTrackMapping.track_id)
+            .join(
+                DBTrackMapping,
+                DBTrackMapping.connector_track_id == DBConnectorTrack.id,
+            )
+            .where(
+                DBTrackMapping.user_id == user_id,
+                DBConnectorTrack.connector_track_identifier.in_(identifiers),
+                DBConnectorTrack.connector_name == connector,
+                live_only(DBTrackMapping),
+            )
+        )
+        return dict(rows.tuples().all())
 
     @overload
     async def get_connector_metadata(

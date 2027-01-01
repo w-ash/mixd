@@ -135,7 +135,6 @@ async def test_a_batch_that_sets_and_clears_completes(
                 PreferenceChange(track_id=high, state="star"),
                 PreferenceChange(track_id=low, state=None),
             ],
-            source="manual",
             preferred_at=datetime.now(UTC),
         )
         await SetTrackPreferencesUseCase().execute(command, get_unit_of_work(session))

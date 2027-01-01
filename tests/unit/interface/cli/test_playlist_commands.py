@@ -31,11 +31,11 @@ from src.application.use_cases.list_connector_playlists import (
 )
 from src.application.use_cases.preview_playlist_assignments import (
     PreviewPlaylistAssignmentsResult,
+    ReplacedRule,
 )
 from src.application.use_cases.refresh_connector_playlists import (
     RefreshConnectorPlaylistsResult,
 )
-from src.domain.entities.playlist_assignment import PlaylistRuleSummary
 from src.domain.entities.playlist_link import SyncDirection
 from src.infrastructure.connectors import discovery
 from src.infrastructure.connectors.discovery import discover_connectors
@@ -378,33 +378,23 @@ class TestAssignReplacesARatingRule:
     _ASSIGN = ("playlist", "assign", "Chill", "-a", "set_preference", "-v", "yah")
 
     @pytest.mark.parametrize(
-        ("flags", "typed", "sent"),
+        ("flags", "songs", "typed", "sent"),
         [
-            ([], "change\n", "change"),
-            ([], "keep\n", "keep"),
-            (["--replaced-ratings", "keep"], "", "keep"),
+            ([], 31, "change\n", "change"),
+            ([], 31, "keep\n", "keep"),
+            (["--replaced-ratings", "keep"], 31, "", "keep"),
+            # Nothing to choose for no songs.
+            ([], 0, "", None),
         ],
     )
     def test_the_choice_reaches_the_rule(
-        self, flags: list[str], typed: str, sent: str
+        self, flags: list[str], songs: int, typed: str, sent: str | None
     ) -> None:
         view = _view("sp1", "Chill Vibes")
-        old = PlaylistRuleSummary(
-            id=uuid7(),
-            connector_name="spotify",
-            connector_playlist_id=view.connector_playlist_db_id,
-            playlist_name="Chill Vibes",
-            image_url=None,
-            action_type="set_preference",
-            action_value="star",
-            song_count=40,
-            last_run_at=None,
-            unreadable_since=None,
-            accessible=True,
-        )
+        old = ReplacedRule(view.connector_playlist_db_id, "Chill Vibes", "star")
         create = AsyncMock(
             return_value=CreatePlaylistAssignmentsResult(
-                "spotify", [], created=1, changed_count=31
+                "spotify", [], created=1, changed_count=songs
             )
         )
         use_cases = "src.application.use_cases"
@@ -413,7 +403,7 @@ class TestAssignReplacesARatingRule:
             patch(
                 f"{use_cases}.preview_playlist_assignments."
                 "run_preview_playlist_assignments",
-                AsyncMock(return_value=PreviewPlaylistAssignmentsResult([old], 31)),
+                AsyncMock(return_value=PreviewPlaylistAssignmentsResult([old], songs)),
             ),
             patch(
                 f"{use_cases}.create_playlist_assignments."
@@ -430,8 +420,8 @@ class TestAssignReplacesARatingRule:
         assert result.exit_code == 0, result.output
         output = " ".join(plain(result.output).split())
         assert "replaces the rule set_preference=star of Chill Vibes" in output
-        assert "still have its rating: 31" in output
-        assert ("or keep them?" in output) == (not flags)
+        assert f"still have its rating: {songs}" in output
+        assert ("or keep them?" in output) == bool(typed)
         assert create.await_args.kwargs["replaced_ratings"] == sent
 
     def test_another_choice_is_refused(self) -> None:

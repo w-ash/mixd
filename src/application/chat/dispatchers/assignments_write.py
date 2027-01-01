@@ -15,9 +15,9 @@ from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from src.application.chat.dispatchers._common import (
+    RATING_NAMES,
     commit,
     confirmed,
-    opt_str,
     plural,
     propose_action,
     require_choice,
@@ -30,7 +30,7 @@ from src.application.chat.dispatchers._targets import (
     assignment_text,
     connector_label,
     load_assignments,
-    load_connector_playlist,
+    load_connector_playlists,
     load_replaced_rules,
     name_lines,
     quoted,
@@ -52,20 +52,17 @@ from src.application.use_cases.restore_playlist_assignment import (
     RestorePlaylistAssignmentUseCase,
 )
 from src.domain.entities.playlist_assignment import (
-    AssignmentActionType,
+    ASSIGNMENT_ACTION_TYPES,
+    REPLACED_RATINGS,
     PlaylistRuleSummary,
     ReplacedRatings,
     as_rating,
-    as_replaced_ratings,
 )
-from src.domain.entities.preference import PREFERENCE_ORDER, PREFERENCE_STATES
+from src.domain.entities.preference import PREFERENCE_ORDER
 from src.domain.entities.shared import JsonDict, JsonValue
 from src.domain.exceptions import PlaylistHasRatingRuleError, ToolExecutionError
 
 _OPERATIONS = ("create", "delete", "restore")
-_ACTION_TYPES = ("set_preference", "add_tag")
-_REPLACED_RATINGS = ("change", "keep")
-_RATINGS = "/".join(PREFERENCE_STATES)
 
 _ASSIGN_NOT_FOUND = (
     "A connector playlist could not be found — it may have been removed since "
@@ -96,9 +93,9 @@ MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
         },
         "action_type": {
             "type": "string",
-            "enum": list(_ACTION_TYPES),
+            "enum": list(ASSIGNMENT_ACTION_TYPES),
             "description": (
-                f"create: 'set_preference' (action_value is one of {_RATINGS}) or "
+                f"create: 'set_preference' (action_value is one of {RATING_NAMES}) or "
                 "'add_tag' (action_value is a tag name). A playlist has one rating at "
                 "most: a new one takes the place of the old."
             ),
@@ -111,7 +108,7 @@ MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
         },
         "replaced_ratings": {
             "type": "string",
-            "enum": list(_REPLACED_RATINGS),
+            "enum": list(REPLACED_RATINGS),
             "description": (
                 "create: what happens to the songs that still have the rating of a rule "
                 "that the new one replaces. 'change': they get the new rating, also a "
@@ -129,25 +126,10 @@ MANAGE_PLAYLIST_ASSIGNMENTS_INPUT_SCHEMA: JsonDict = {
 }
 
 
-def _to_action_type(value: str) -> AssignmentActionType:
-    """Coerce a tool ``action_type`` string to the domain literal (no cast)."""
-    match value:
-        case "set_preference":
-            return "set_preference"
-        case "add_tag":
-            return "add_tag"
-        case _:
-            raise ToolExecutionError(
-                f"action_type must be one of: set_preference, add_tag (got {value!r})"
-            )
-
-
 def _replaced_ratings(values: Mapping[str, JsonValue]) -> ReplacedRatings | None:
-    choice = opt_str(values, "replaced_ratings")
-    try:
-        return as_replaced_ratings(choice) if choice else None
-    except ValueError as exc:
-        raise ToolExecutionError(str(exc)) from exc
+    if values.get("replaced_ratings") is None:
+        return None
+    return require_choice(values, "replaced_ratings", REPLACED_RATINGS)
 
 
 async def _lines_about_replaced(
@@ -159,16 +141,17 @@ async def _lines_about_replaced(
     """What the card says of the rating rules that the new one replaces.
 
     Raises:
-        ToolExecutionError: If there are some, and the user hasn't chosen yet.
+        ToolExecutionError: If songs still have a rating from them, and the user
+            hasn't chosen yet.
     """
     replaced = await load_replaced_rules(ctx, playlist_ids, rating)
-    if not replaced.replaces:
-        return []
     lines = [
         f"It replaces the rule of {quoted(rule.playlist_name)} that "
-        f"{assignment_text(rule.action_type, rule.action_value)}"
+        f"{assignment_text('set_preference', rule.action_value)}"
         for rule in replaced.replaces
     ]
+    if not replaced.song_count:
+        return lines
     songs = f"{replaced.song_count} song{plural(replaced.song_count)}"
     if choice is None:
         raise ToolExecutionError(
@@ -200,15 +183,14 @@ async def handle_manage_playlist_assignments(
     operation = require_choice(tool_input, "operation", _OPERATIONS)
 
     if operation == "create":
-        playlist_ids = require_uuid_list(tool_input, "connector_playlist_ids")
-        action_type = require_choice(tool_input, "action_type", _ACTION_TYPES)
+        playlist_ids = list(
+            dict.fromkeys(require_uuid_list(tool_input, "connector_playlist_ids"))
+        )
+        action_type = require_choice(tool_input, "action_type", ASSIGNMENT_ACTION_TYPES)
         action_value = require_str(tool_input, "action_value")
         choice = _replaced_ratings(tool_input)
-        playlists = [
-            await load_connector_playlist(ctx, playlist_id)
-            for playlist_id in dict.fromkeys(playlist_ids)
-        ]
-        services = {connector for connector, _ in playlists}
+        playlists = await load_connector_playlists(ctx, playlist_ids)
+        services = {playlist.connector_name for playlist in playlists}
         if len(services) != 1:
             raise ToolExecutionError(
                 "connector_playlist_ids must all be on one service. Propose one rule "
@@ -220,13 +202,13 @@ async def handle_manage_playlist_assignments(
             if action_type == "set_preference"
             else []
         )
-        names = [quoted(name) for _, name in playlists]
+        names = [quoted(playlist.display_name) for playlist in playlists]
         where = names[0] if len(names) == 1 else f"{len(names)} playlists"
         description = f"Add a rule to {where} on {connector_label(service)}"
         label = "Add rule"
         details: JsonDict = {
             "operation": operation,
-            "connector_playlist_ids": [str(i) for i in dict.fromkeys(playlist_ids)],
+            "connector_playlist_ids": [str(i) for i in playlist_ids],
             "action_type": action_type,
             "action_value": action_value,
             "replaced_ratings": choice,
@@ -300,7 +282,7 @@ async def exec_manage_playlist_assignments(
         command = CreatePlaylistAssignmentsCommand(
             user_id=user_id,
             connector_playlist_ids=require_uuid_list(details, "connector_playlist_ids"),
-            action_type=_to_action_type(str(details["action_type"])),
+            action_type=require_choice(details, "action_type", ASSIGNMENT_ACTION_TYPES),
             raw_action_value=str(details["action_value"]),
             replaced_ratings=_replaced_ratings(details),
         )
@@ -370,7 +352,7 @@ SPECS: list[dict[str, object]] = [
         "name": "manage_playlist_assignments",
         "description": (
             "Call this to propose a playlist rule, the removal of one, or its return. A rule "
-            f"gives a rating ({_RATINGS}) or a tag to each song that is in a "
+            f"gives a rating ({RATING_NAMES}) or a tag to each song that is in a "
             "service's playlist now or is added later. A song that leaves the "
             "playlist keeps what it got. One call can give several "
             "playlists of one service the same rule. A new rating rule replaces the "

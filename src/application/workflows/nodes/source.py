@@ -53,26 +53,6 @@ from .execution_context import NodeContext
 logger = get_logger(__name__)
 
 
-def _extract_library_config(
-    config: Mapping[str, JsonValue],
-) -> tuple[int, str | None, str]:
-    """Extract the config of the source of played tracks.
-
-    An omitted ``limit`` means "everything", capped at
-    DEFAULT_LIBRARY_QUERY_LIMIT — not a declared field default, so it lives
-    here. User-specified limits pass through without clamping — the command
-    validator enforces the upper bound (1M sanity guard). ``sort_by`` carries
-    a declared default the executor has already applied.
-    """
-    limit = (
-        cfg_int(config, "limit", BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT)
-        or BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT
-    )
-    connector_filter = cfg_str_or_none(config, "connector_filter")
-    sort_by = cfg_str(config, "sort_by")
-    return limit, connector_filter, sort_by
-
-
 def _build_source_tracklist(
     tracks: list[Track], playlist_name: str, source: str, source_id: str
 ) -> TrackList:
@@ -295,7 +275,14 @@ async def source_played_tracks(
     Returns:
         Dict with 'tracklist' containing played tracks and metadata.
     """
-    limit, connector_filter, sort_by_str = _extract_library_config(config)
+    # Without a limit, or with 0, it gets everything up to this cap. The command
+    # checks a limit that the user set.
+    limit = (
+        cfg_int(config, "limit", BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT)
+        or BusinessLimits.DEFAULT_LIBRARY_QUERY_LIMIT
+    )
+    connector_filter = cfg_str_or_none(config, "connector_filter")
+    sort_by = cfg_str(config, "sort_by")
     days_back = cfg_int(config, "days_back")
 
     # Get workflow context and execute use case
@@ -308,7 +295,7 @@ async def source_played_tracks(
         limit=limit,
         days_back=days_back,
         connector_filter=connector_filter,
-        sort_by=cast(PlaySortBy, sort_by_str),
+        sort_by=cast(PlaySortBy, sort_by),
     )
 
     await ctx.emit_phase_progress("query", "source", "Querying play history")
@@ -330,7 +317,7 @@ async def source_played_tracks(
         track_count=len(result.tracklist.tracks),
         days_back=days_back,
         connector_filter=connector_filter,
-        sort_by=sort_by_str,
+        sort_by=sort_by,
         execution_time_ms=result.execution_time_ms,
     )
     return {"tracklist": result.tracklist}

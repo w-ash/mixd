@@ -10,6 +10,7 @@ from src.application.use_cases._shared.connector_catalog import (
     default_connector_catalog,
 )
 from src.domain.entities.playlist_link import PlaylistLink
+from src.domain.entities.shared import JsonValue
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 # What an address has in place of the country of the user's account.
@@ -56,12 +57,25 @@ async def find_playlists(
     user_id: str,
 ) -> dict[str, PlaylistPlace]:
     """How to open each of a service's playlists, as far as mixd has read them."""
-    catalog = default_connector_catalog()
     stored = await uow.get_connector_playlist_repository().get_raw_metadata(
         service, identifiers, user_id=user_id
     )
+    return await places_of(
+        service, {i: stored.get(i, {}) for i in identifiers}, uow, user_id=user_id
+    )
+
+
+async def places_of(
+    service: str,
+    playlists: Mapping[str, Mapping[str, JsonValue]],
+    uow: UnitOfWorkProtocol,
+    *,
+    user_id: str,
+) -> dict[str, PlaylistPlace]:
+    """How to open playlists whose ``raw_metadata`` the caller has, by identifier."""
+    catalog = default_connector_catalog()
     urls = await in_users_country(
-        {i: catalog.playlist_url(service, i, stored.get(i, {})) for i in identifiers},
+        {i: catalog.playlist_url(service, i, raw) for i, raw in playlists.items()},
         service,
         uow,
         user_id=user_id,

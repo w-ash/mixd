@@ -162,7 +162,6 @@ async def _rate_by_hand(
     command = SetTrackPreferencesCommand(
         user_id=TEST_USER_ID,
         changes=[PreferenceChange(await _song(identifier), state)],
-        source="manual",
         preferred_at=at,
     )
     _ = await execute_use_case(
@@ -553,6 +552,23 @@ async def test_a_song_that_was_added_again_is_new(new_fm):
     assert (await _listed_song_counts()) == {1}
 
 
+async def test_a_first_date_is_compared_with_the_run_that_handled_the_song(new_fm):
+    """The service gave none then, so only what came after that run is new."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    now = datetime.now(UTC)
+    await _rate_by_hand("A", "hmm", now)
+
+    new_fm.dates["A"] = (now - timedelta(days=1)).isoformat()
+    _ = await _run()
+    assert await _rating("A") == HMM
+
+    new_fm.dates["A"] = (now + timedelta(days=1)).isoformat()
+    _ = await _run()
+    assert await _rating("A") == STAR
+
+
 async def _listed_song_counts() -> set[int]:
     rules = await _in_uow(
         lambda uow: uow.get_playlist_assignment_repository().list_summaries(
@@ -938,6 +954,8 @@ async def test_kept_ratings_stay_and_songs_added_later_get_the_new_one(new_fm):
 
 async def test_a_replacement_without_the_choice_changes_nothing(new_fm):
     _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
 
     with pytest.raises(ValueError, match=r"p1.*star"):
         _ = await _replace(new_fm, ["p1", "p2"], "yah", None)
@@ -947,6 +965,20 @@ async def test_a_replacement_without_the_choice_changes_nothing(new_fm):
     shown = await _preview(new_fm, ["p1", "p2"], "star")
     assert (list(shown.replaces), shown.song_count) == ([], 0)
     assert (await _replace(new_fm, ["p1", "p2"], "star", None)).created == 1
+
+
+async def test_a_replacement_without_a_song_to_change_needs_no_choice(new_fm):
+    """The user rated the only song by hand since."""
+    _ = await _rule(new_fm, "p1", "set_preference", "star")
+    new_fm.remote.songs["p1"] = ["A"]
+    _ = await _run()
+    await _rate_by_hand("A", "hmm", datetime.now(UTC))
+
+    made = await _replace(new_fm, ["p1"], "yah", None)
+
+    assert (made.created, made.changed_count) == (1, 0)
+    assert (await _listed()).action_value == "yah"
+    assert await _rating("A") == HMM
 
 
 async def test_two_rules_replaced_at_once_count_a_song_once(new_fm):

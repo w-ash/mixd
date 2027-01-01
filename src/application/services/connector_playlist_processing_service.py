@@ -41,6 +41,17 @@ def convert_songs(
     return songs
 
 
+def parse_added_at(raw: str | None) -> datetime | None:
+    """The date of a playlist's entry, if the service gives one that can be read."""
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        logger.warning("Invalid added_at of a playlist entry", added_at=raw)
+        return None
+
+
 @define(slots=True)
 class ConnectorPlaylistProcessingService:
     """Service for processing ConnectorPlaylist data into domain Playlist.
@@ -268,9 +279,9 @@ class ConnectorPlaylistProcessingService:
         playlist_entries: list[PlaylistEntry] = []
         unresolved_count = 0
 
-        for position, playlist_item in enumerate(playlist_items):
+        for playlist_item in playlist_items:
             cid = playlist_item.connector_track_identifier
-            added_at = self._parse_added_at(playlist_item.added_at, position)
+            added_at = parse_added_at(playlist_item.added_at)
             domain_track = track_id_to_domain_track.get(cid)
             if domain_track is not None:
                 playlist_entries.append(
@@ -297,17 +308,3 @@ class ConnectorPlaylistProcessingService:
                 )
 
         return playlist_entries, unresolved_count
-
-    @staticmethod
-    def _parse_added_at(raw: str | None, position: int) -> datetime | None:
-        """Parse an ISO ``added_at`` timestamp, tolerating malformed values."""
-        if not raw:
-            return None
-        try:
-            return datetime.fromisoformat(raw)
-        except (ValueError, TypeError) as e:
-            logger.warning(
-                f"Invalid added_at timestamp for position {position}: {raw}",
-                error=str(e),
-            )
-            return None

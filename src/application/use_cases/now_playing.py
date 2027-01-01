@@ -10,6 +10,7 @@ from attrs import define
 from src.application.connector_protocols import PlaybackController
 from src.application.use_cases._shared.connector_catalog import descriptors_with
 from src.application.use_cases._shared.connector_resolver import resolve_capability
+from src.application.use_cases._shared.sign_in import sign_in_error
 from src.domain.entities.connector import (
     Connection,
     ConnectorDescriptor,
@@ -52,9 +53,7 @@ def _player(
         ConnectorAuthRequiredError: The user has to sign in first.
     """
     if connection.state != "usable":
-        raise ConnectorAuthRequiredError(
-            service.name, connection.state, label=service.display_name
-        )
+        raise sign_in_error(service, connection)
     return resolve_capability(service.name, uow, PlaybackController)
 
 

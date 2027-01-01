@@ -9,10 +9,7 @@ from src.application.use_cases._shared.replaced_rules import (
     find_replaced_rules,
     require_seen_playlists,
 )
-from src.domain.entities.playlist_assignment import (
-    PlaylistRuleSummary,
-    as_rating,
-)
+from src.domain.entities.playlist_assignment import as_rating
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
@@ -24,11 +21,22 @@ class PreviewPlaylistAssignmentsCommand:
 
 
 @define(frozen=True, slots=True)
-class PreviewPlaylistAssignmentsResult:
-    """Empty: there is nothing to ask the user."""
+class ReplacedRule:
+    """A playlist's rating rule that the new one would replace."""
 
-    replaces: Sequence[PlaylistRuleSummary]
-    # Different songs that still have a rating from one of these rules.
+    connector_playlist_id: UUID
+    playlist_name: str
+    action_value: str
+
+
+@define(frozen=True, slots=True)
+class PreviewPlaylistAssignmentsResult:
+    """Empty: the new rule replaces none."""
+
+    # By service and playlist name.
+    replaces: Sequence[ReplacedRule]
+    # Different songs that still have a rating from one of these rules. Without one
+    # there is nothing to ask the user.
     song_count: int
 
 
@@ -46,20 +54,27 @@ class PreviewPlaylistAssignmentsUseCase:
         user_id, playlist_ids = command.user_id, command.connector_playlist_ids
         rating = as_rating(command.raw_action_value)
         async with uow:
-            _ = await require_seen_playlists(playlist_ids, uow, user_id=user_id)
+            labels = await require_seen_playlists(playlist_ids, uow, user_id=user_id)
             replaced = await find_replaced_rules(
                 playlist_ids, rating, uow, user_id=user_id
             )
-            summaries = (
-                await uow.get_playlist_assignment_repository().list_summaries(
-                    user_id=user_id
-                )
-                if replaced.rules
-                else []
-            )
-        ids = set(replaced.ids)
+        rules = sorted(
+            replaced.rules,
+            key=lambda rule: (
+                labels[rule.connector_playlist_id].connector_name,
+                labels[rule.connector_playlist_id].display_name.casefold(),
+            ),
+        )
         return PreviewPlaylistAssignmentsResult(
-            [rule for rule in summaries if rule.id in ids], len(replaced.songs)
+            [
+                ReplacedRule(
+                    rule.connector_playlist_id,
+                    labels[rule.connector_playlist_id].display_name,
+                    rule.action_value,
+                )
+                for rule in rules
+            ],
+            len(replaced.songs),
         )
 
 

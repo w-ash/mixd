@@ -326,6 +326,8 @@ class DBTrackLike(BaseEntity):
         UniqueConstraint(
             "user_id", "track_id", "service", name="uq_track_likes_user_track_service"
         ),
+        # A merge looks for the songs by ``track_id`` alone.
+        Index("ix_track_likes_track_id", "track_id"),
     )
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)

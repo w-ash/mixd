@@ -133,7 +133,6 @@ class TestExecSetPreferences:
         assert isinstance(command, SetTrackPreferencesCommand)
         assert command.changes == [PreferenceChange(track_id=track_id, state=state)]
         # An assistant-made preference is recorded as a manual (user) choice.
-        assert command.source == "manual"
         assert command.user_id == "user-7"
         assert seen["user_id"] == "user-7"
         assert result == {

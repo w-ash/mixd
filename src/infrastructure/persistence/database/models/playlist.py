@@ -412,7 +412,7 @@ class DBPlaylistAssignmentMember(BaseEntity):
         UniqueConstraint(
             "assignment_id", "track_id", name="uq_playlist_assignment_members_pair"
         ),
-        Index("ix_playlist_assignment_members_assignment_id", "assignment_id"),
+        Index("ix_playlist_assignment_members_track_id", "track_id"),
     )
 
     user_id: Mapped[str] = mapped_column(String(), nullable=False)

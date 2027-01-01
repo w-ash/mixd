@@ -684,9 +684,7 @@ def make_mock_playlist_assignment_repo(**overrides) -> NonCallableMagicMock:
     )
     repo.remove_assignment.return_value = overrides.pop("remove_assignment", True)
     repo.list_songs_rated_by.return_value = overrides.pop("list_songs_rated_by", [])
-    repo.get_members_for_assignments.return_value = overrides.pop(
-        "get_members_for_assignments", {}
-    )
+    repo.get_handled_songs.return_value = overrides.pop("get_handled_songs", {})
     for k, v in overrides.items():
         setattr(repo, k, v)
     return repo

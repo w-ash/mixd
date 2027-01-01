@@ -45,7 +45,10 @@ class RestorePlaylistAssignmentUseCase:
                 raise NotFoundError(f"Playlist rule {rule_id} not found")
             [summary] = [
                 rule
-                for rule in await repo.list_summaries(user_id=user_id)
+                for rule in await repo.list_summaries(
+                    user_id=user_id,
+                    connector_playlist_ids=[restored.standing.connector_playlist_id],
+                )
                 if rule.id == restored.standing.id
             ]
             if restored.standing.action_value != restored.asked.action_value:

@@ -200,7 +200,6 @@ async def _mark(
         SetTrackPreferencesCommand(
             user_id=command.user_id,
             changes=[PreferenceChange(track.id, command.preference)],
-            source="manual",
             preferred_at=command.marked_at,
         ),
         uow,

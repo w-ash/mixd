@@ -27,6 +27,7 @@ from src.application.use_cases._shared.service_ids import (
     SongsOnService,
     with_service_ids,
 )
+from src.application.use_cases._shared.time_limit import time_is_up
 from src.config import get_logger, settings
 from src.domain.entities import OperationResult, Track
 from src.domain.entities.connector import ConnectorDescriptor
@@ -142,13 +143,7 @@ class ExportLikesUseCase:
             ConnectorActionRequiredError: If the user has to connect again first.
         """
         emitter = progress_emitter or NullProgressEmitter()
-        began_at, limit = self.clock(), command.time_limit
-
-        def _is_time_up() -> bool:
-            return (
-                limit is not None and self.clock() - began_at >= limit.total_seconds()
-            )
-
+        is_time_up = time_is_up(command.time_limit, self.clock)
         async with uow:
             service = uow.get_service_connector_provider().describe(command.connector)
             await _require_permission(service, uow, user_id=command.user_id)
@@ -165,7 +160,7 @@ class ExportLikesUseCase:
                     ratings[service.name],
                     emitter,
                     operation_id,
-                    _is_time_up,
+                    is_time_up,
                 )
                 await _take_back(run)
                 return await _send_missing(run)

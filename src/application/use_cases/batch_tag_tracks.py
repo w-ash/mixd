@@ -92,17 +92,7 @@ class BatchTagTracksUseCase:
             _ = await apply_with_event_log(
                 uow,
                 changed=bool(inserted),
-                events=[
-                    TagEvent(
-                        user_id=command.user_id,
-                        track_id=t.track_id,
-                        tag=t.tag,
-                        action="add",
-                        source=command.source,
-                        tagged_at=command.tagged_at,
-                    )
-                    for t in inserted
-                ],
+                events=[TagEvent.added(tag) for tag in inserted],
                 add_events=tag_repo.add_events,
                 user_id=command.user_id,
             )

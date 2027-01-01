@@ -23,7 +23,7 @@ from attrs import define, field
 from src.application.use_cases._shared.connector_resolver import (
     resolve_playlist_reader,
 )
-from src.application.use_cases._shared.service_links import find_playlists
+from src.application.use_cases._shared.service_links import places_of
 from src.config import get_logger
 from src.domain.entities.playlist_assignment import AssignmentActionType
 from src.domain.repositories.uow import UnitOfWorkProtocol
@@ -146,9 +146,12 @@ class ListConnectorPlaylistsUseCase:
             def import_status(identifier: str) -> ImportStatus:
                 return "imported" if identifier in imported_ids else "not_imported"
 
-            places = await find_playlists(
+            places = await places_of(
                 command.connector_name,
-                [cp.connector_playlist_identifier for _, cp in identified],
+                {
+                    cp.connector_playlist_identifier: cp.raw_metadata
+                    for _, cp in identified
+                },
                 uow,
                 user_id=command.user_id,
             )
