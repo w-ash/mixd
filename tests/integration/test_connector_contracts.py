@@ -437,7 +437,7 @@ class TestLikes:
 
         results = await SERVICE_LIKES[name](remote).add_likes(songs)
 
-        assert [result.outcome for result in results] == ["liked", "failed", "liked"]
+        assert [result.outcome for result in results] == ["done", "failed", "done"]
         assert results[1].error
         assert set(remote.liked) == {"Airbag", "Lucky"}
 
@@ -465,7 +465,7 @@ class TestLikes:
             for song in _songs(name, "Airbag", "Creep", "Lucky")
         ])
 
-        assert [r.outcome for r in results] == ["removed", "failed", "removed"]
+        assert [r.outcome for r in results] == ["done", "failed", "done"]
         assert results[1].error
         assert remote.liked == dict.fromkeys(["Creep", "Kept"], _LONG_AGO)
 
@@ -482,7 +482,7 @@ class TestLikes:
             LikeToRemove(song, known)
         ])
 
-        assert result.outcome == "removed"
+        assert result.outcome == "done"
         assert remote.liked == {}
 
     @pytest.mark.parametrize("name", _declaring("likes_export"))
@@ -524,7 +524,7 @@ class TestLikes:
             LikeToRemove(song, ("Airbag",))
         ])
 
-        assert result.outcome == "removed"
+        assert result.outcome == "done"
         assert remote.disliked == {"Airbag"}
         assert remote.liked == {"Kept": _LONG_AGO}
 

@@ -24,7 +24,6 @@ from src.domain.entities.likes import (
     LikeResult,
     LikesPage,
     LikeToRemove,
-    RemovalResult,
 )
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.album_enrichment import AlbumPayload
@@ -75,7 +74,7 @@ class AppleMusicConnector:
         """Give each song a heart. Apple also adds it to the user's library."""
         return await hearts.send_hearts(self._client, songs)
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         """Take each heart back. The song stays in the user's library."""
         return await hearts.remove_hearts(self._client, likes)
 

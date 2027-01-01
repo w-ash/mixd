@@ -23,11 +23,16 @@ from uuid import UUID
 
 from attrs import define
 
+from src.application.runner import execute_use_case
 from src.application.services.operation_outcome import audit_outcome, failure_issues
 from src.application.services.operation_run_recorder import (
     finalize_run_despite_cancellation,
     start_run,
 )
+from src.application.use_cases._shared.connector_catalog import (
+    default_connector_catalog,
+)
+from src.application.use_cases._shared.sign_in import sign_in_error
 from src.application.use_cases._shared.sync_targets import (
     PollClaim,
     PollOutcome,
@@ -39,6 +44,7 @@ from src.application.use_cases._shared.sync_targets import (
     sync_targets,
 )
 from src.config import get_logger, settings
+from src.domain.entities.connector import Connection
 from src.domain.entities.operation_run import FAILED_STATUSES
 from src.domain.entities.operations import OperationResult
 from src.domain.entities.progress import ProgressEmitter
@@ -46,6 +52,7 @@ from src.domain.exceptions import (
     ConnectorAuthRequiredError,
     SyncAlreadyRunningError,
 )
+from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
 
@@ -268,6 +275,25 @@ def _known_target(target: str) -> SyncTargetSpec:
     return spec
 
 
+async def _require_permission(spec: SyncTargetSpec, user_id: str) -> None:
+    """Refuse the run if the sign-in lacks a permission that it needs.
+
+    An earlier sign-in can lack it. A schedule and the CLI ask nobody before, and the
+    service would only say that it refuses each request.
+    """
+
+    async def _ask(uow: UnitOfWorkProtocol) -> Connection:
+        async with uow:
+            return await uow.get_connection_provider().connection(
+                spec.service, user_id, spec.capability
+            )
+
+    connection = await execute_use_case(_ask, user_id=user_id)
+    if connection.state == "scope_missing":
+        service = default_connector_catalog().describe(spec.service)
+        raise sign_in_error(service, connection)
+
+
 async def _run_and_record(
     spec: SyncTargetSpec,
     user_id: str,
@@ -301,6 +327,7 @@ async def _run_and_record(
     )
 
     try:
+        await _require_permission(spec, user_id)
         result = await spec.run(user_id, options, emitter)
     except asyncio.CancelledError:
         _ = await finalize_run_despite_cancellation(

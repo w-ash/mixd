@@ -48,23 +48,21 @@ class TestLikeUnlikeRoundTrip:
         track = await track_repo.save_track(_new_track(user_id))
 
         before = datetime.now(UTC)
-        saved = await like_repo.save_track_likes_batch(
+        await like_repo.save_track_likes_batch(
             [(track.id, "spotify", None)], user_id=user_id
         )
-        assert [like.service for like in saved] == ["spotify"]
+        stored = await like_repo.get_records([track.id], "spotify", user_id=user_id)
+        assert stored.keys() == {track.id}
         # No liked_at given: the like is stamped with the time it was saved.
-        assert saved[0].liked_at is not None
-        assert before <= saved[0].liked_at <= datetime.now(UTC)
-        stored = await like_repo.get_likes([track.id], ["spotify"], user_id=user_id)
-        assert [(like.track_id, like.service) for like in stored] == [
-            (track.id, "spotify")
-        ]
+        liked_at = stored[track.id].liked_at
+        assert liked_at is not None
+        assert before <= liked_at <= datetime.now(UTC)
 
         deleted = await like_repo.delete_track_likes_batch(
             [(track.id, "spotify")], user_id=user_id
         )
         assert deleted == 1
-        assert await like_repo.get_likes([track.id], ["spotify"], user_id=user_id) == []
+        assert await like_repo.get_records([track.id], "spotify", user_id=user_id) == {}
 
     async def test_relike_is_an_upsert_on_the_same_row(self, db_session):
         uow = get_unit_of_work(db_session)
@@ -82,9 +80,8 @@ class TestLikeUnlikeRoundTrip:
             [(track.id, "spotify", liked_at)], user_id=user_id
         )
 
-        likes = await like_repo.get_likes([track.id], ["spotify"], user_id=user_id)
-        assert len(likes) == 1
-        assert likes[0].liked_at == liked_at
+        likes = await like_repo.get_records([track.id], "spotify", user_id=user_id)
+        assert likes[track.id].liked_at == liked_at
 
     @pytest.mark.owner_role(PREDICATE)
     async def test_delete_ignores_missing_rows_and_other_users(self, db_session):
@@ -112,7 +109,7 @@ class TestLikeUnlikeRoundTrip:
         )
         assert await like_repo.delete_track_likes_batch([], user_id=owner) == 0
         assert (
-            len(await like_repo.get_likes([track.id], ["spotify"], user_id=owner)) == 1
+            len(await like_repo.get_records([track.id], "spotify", user_id=owner)) == 1
         )
 
 
@@ -124,15 +121,14 @@ async def test_a_like_that_mixd_took_back_is_no_like_for_any_reader(
     song = await tracks.save_track(_new_track(TEST_USER_ID))
     like = (song.id, "lastfm")
     await likes.save_track_likes_batch([(*like, RATED)], user_id=TEST_USER_ID)
-    await likes.ask_removals([(*like, RATED)], user_id=TEST_USER_ID)
+    await likes.ask_removals([(*like, RATED, "star")], user_id=TEST_USER_ID)
 
     await likes.mark_taken_back([like], user_id=TEST_USER_ID)
     # A change of mind finds nothing to keep, and a second No nothing to take back.
     await likes.cancel_removals([like], user_id=TEST_USER_ID)
-    await likes.ask_removals([(*like, datetime.now(UTC))], user_id=TEST_USER_ID)
+    await likes.ask_removals([(*like, datetime.now(UTC), "star")], user_id=TEST_USER_ID)
 
     who = {"user_id": TEST_USER_ID}
-    assert await likes.get_likes([song.id], ["lastfm"], **who) == []
     assert await likes.count_liked_tracks_by_service(["lastfm"], **who) == {"lastfm": 0}
     assert (
         await likes.get_likes_to_take_back("lastfm", ("star",), by_id=False, **who)
@@ -145,14 +141,12 @@ async def test_a_like_that_mixd_took_back_is_no_like_for_any_reader(
     stored = (await tracks.find_tracks_by_ids([song.id]))[song.id]
     assert not stored.is_liked_on("lastfm")
     assert (await tracks.list_tracks(library="in", **who))["total"] == 0
-    assert (await likes.get_records([song.id], "lastfm", **who))[
-        song.id
-    ].removal_asked_at == RATED
+    record = (await likes.get_records([song.id], "lastfm", **who))[song.id]
+    assert record.taken_back_at is not None
+    assert record.removal_asked_at == RATED
 
     await _rate(uow, "star", song, user_id=TEST_USER_ID)
-    assert await likes.get_unsynced_likes("lastfm", ("star",), **who) == {
-        song.id: RATED
-    }
+    assert await likes.get_unsynced_likes("lastfm", ("star",), **who) == [song.id]
 
 
 @pytest.mark.parametrize(
@@ -167,7 +161,7 @@ async def test_only_a_rating_by_hand_takes_a_like_back(
     await likes.save_track_likes_batch(
         [(song.id, "lastfm", RATED)], user_id=TEST_USER_ID
     )
-    await likes.ask_removals([(song.id, "lastfm", RATED)], user_id=TEST_USER_ID)
+    await likes.ask_removals([(song.id, "lastfm", RATED, None)], user_id=TEST_USER_ID)
     rating = make_track_preference(track_id=song.id, state="hmm", source=source)
     await uow.get_preference_repository().set_preferences(
         [rating], user_id=TEST_USER_ID
@@ -213,8 +207,8 @@ class TestLikesToSend:
             "lastfm", ("star",), user_id=TEST_USER_ID
         )
 
-        assert yah_up == {rated["star"].id: RATED, rated["yah"].id: RATED}
-        assert star_only == {rated["star"].id: RATED}
+        assert set(yah_up) == {rated["star"].id, rated["yah"].id}
+        assert star_only == [rated["star"].id]
 
     async def test_the_count_says_what_each_service_lacks(self, db_session):
         uow = get_unit_of_work(db_session)
@@ -304,9 +298,9 @@ class TestLikesToSend:
 
         assert await like_repo.get_unsynced_likes(
             "lastfm", ("star",), user_id=owner
-        ) == {track.id: RATED}
+        ) == [track.id]
         assert (
-            await like_repo.get_unsynced_likes("lastfm", ("star",), user_id=other) == {}
+            await like_repo.get_unsynced_likes("lastfm", ("star",), user_id=other) == []
         )
 
 
@@ -327,7 +321,9 @@ class TestLikesToTakeBack:
         for service in ("apple", "lastfm"):
             pairs = [(song.id, service, RATED) for song in (named, nameless)]
             await likes.save_track_likes_batch(pairs, user_id=TEST_USER_ID)
-            await likes.ask_removals(pairs, user_id=TEST_USER_ID)
+            await likes.ask_removals(
+                [(*like, None) for like in pairs], user_id=TEST_USER_ID
+            )
         await uow.get_connector_repository().map_tracks_to_connectors([
             ConnectorMappingSpec(
                 track=nameless,

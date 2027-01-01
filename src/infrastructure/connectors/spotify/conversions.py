@@ -46,6 +46,11 @@ from src.infrastructure.connectors.spotify.models import (
 logger = get_logger(__name__).bind(service="spotify_conversions")
 
 
+def track_uri(spotify_id: str) -> str:
+    """How Spotify names a song in a request."""
+    return f"spotify:track:{spotify_id}"
+
+
 def spotify_artist_credits(
     artists: Iterable[SpotifyArtist],
 ) -> tuple[ConnectorArtistCredit, ...]:

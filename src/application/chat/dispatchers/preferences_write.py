@@ -36,10 +36,6 @@ from src.application.use_cases.set_track_preferences import (
     SetTrackPreferencesUseCase,
 )
 from src.domain.entities.shared import JsonDict, JsonValue
-from src.domain.entities.sourced_metadata import MetadataSource
-
-# Agent-initiated preference writes are manual edits — same source the UI uses.
-_AGENT_SOURCE: MetadataSource = "manual"
 
 _OPERATION = "set"
 
@@ -117,7 +113,6 @@ async def exec_set_preferences(action: PendingAction, user_id: str) -> JsonValue
     command = SetTrackPreferencesCommand(
         user_id=user_id,
         changes=[change],
-        source=_AGENT_SOURCE,
         preferred_at=datetime.now(UTC),
     )
     result = await commit(

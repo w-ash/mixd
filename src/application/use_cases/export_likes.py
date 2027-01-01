@@ -5,7 +5,7 @@ setting up get a like (``_shared/like_means.py``). A like is taken back only whe
 user rated the song lower by hand, which marks it; nothing else takes one back.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 import random
@@ -22,26 +22,27 @@ from src.application.use_cases._shared.connector_resolver import (
     resolve_likes_reader,
     resolve_likes_writer,
 )
-from src.application.use_cases._shared.like_means import liked_ratings
+from src.application.use_cases._shared.like_means import (
+    liked_ratings,
+    lowered_on_the_way,
+)
 from src.application.use_cases._shared.service_ids import (
     SongsOnService,
     with_service_ids,
 )
+from src.application.use_cases._shared.time_limit import time_is_up
 from src.config import get_logger, settings
 from src.domain.entities import OperationResult, Track
 from src.domain.entities.connector import ConnectorDescriptor
-from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
-from src.domain.entities.preference import PreferenceState
+from src.domain.entities.likes import LikeResult, LikeToRemove
+from src.domain.entities.preference import PreferenceState, TrackPreference
 from src.domain.entities.progress import (
     NullProgressEmitter,
     ProgressEmitter,
     create_progress_event,
     tracked_operation,
 )
-from src.domain.exceptions import (
-    ConnectorActionRequiredError,
-    ConnectorAuthRequiredError,
-)
+from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.repositories.uow import UnitOfWorkProtocol
 
 logger = get_logger(__name__)
@@ -139,19 +140,11 @@ class ExportLikesUseCase:
 
         Raises:
             ValueError: If the connector takes no likes.
-            ConnectorActionRequiredError: If the user has to connect again first.
         """
         emitter = progress_emitter or NullProgressEmitter()
-        began_at, limit = self.clock(), command.time_limit
-
-        def _is_time_up() -> bool:
-            return (
-                limit is not None and self.clock() - began_at >= limit.total_seconds()
-            )
-
+        is_time_up = time_is_up(command.time_limit, self.clock)
         async with uow:
             service = uow.get_service_connector_provider().describe(command.connector)
-            await _require_permission(service, uow, user_id=command.user_id)
             async with tracked_operation(
                 emitter, f"Exporting Likes to {service.display_name}"
             ) as operation_id:
@@ -165,30 +158,10 @@ class ExportLikesUseCase:
                     ratings[service.name],
                     emitter,
                     operation_id,
-                    _is_time_up,
+                    is_time_up,
                 )
                 await _take_back(run)
                 return await _send_missing(run)
-
-
-async def _require_permission(
-    service: ConnectorDescriptor, uow: UnitOfWorkProtocol, *, user_id: str
-) -> None:
-    """Refuse the run if the sign-in lacks the permission to change likes.
-
-    An earlier sign-in can lack it. A schedule and the CLI ask nobody before, and the
-    service would only say that it refuses each like.
-    """
-    connection = await uow.get_connection_provider().connection(
-        service.name, user_id, "likes_export"
-    )
-    if connection.state == "scope_missing":
-        raise ConnectorAuthRequiredError(
-            service.name,
-            "scope_missing",
-            label=service.display_name,
-            missing_scopes=connection.missing_scopes,
-        )
 
 
 async def _take_back(run: _Export) -> None:
@@ -230,8 +203,8 @@ async def _take_back(run: _Export) -> None:
         likes = [
             LikeToRemove(song, ids.get(song_id, ())) for song_id, song in songs.items()
         ]
-        answers = await _remove(run.writer, likes)
-        removed = [like.song.id for like, r in answers if r.outcome == "removed"]
+        answers = await _ask(run.writer.remove_likes, likes)
+        removed = [like.song.id for like, r in answers if r.outcome == "done"]
         await like_repo.mark_taken_back(
             [(song, service) for song in removed], user_id=user_id
         )
@@ -241,11 +214,7 @@ async def _take_back(run: _Export) -> None:
         run.tally.removal_errors += [
             r.error for _, r in answers if r.outcome == "failed"
         ]
-        failed_in_a_row = _failures_in_a_row(
-            failed_in_a_row,
-            [(r.outcome, r.shares_request) for _, r in answers],
-            done="removed",
-        )
+        failed_in_a_row = _failures_in_a_row(failed_in_a_row, (r for _, r in answers))
 
 
 async def _liked_again(run: _Export, marked: Sequence[UUID]) -> set[UUID]:
@@ -302,9 +271,9 @@ async def _send_missing(run: _Export) -> OperationResult:
         run.tally,
     )
     like_repo, preferences = uow.get_like_repository(), uow.get_preference_repository()
-    unsent = await like_repo.get_unsynced_likes(service, run.ratings, user_id=user_id)
+    waiting = await like_repo.get_unsynced_likes(service, run.ratings, user_id=user_id)
+    candidates = len(waiting)
     counts = await preferences.count_by_state(user_id=user_id)
-    waiting = list(unsent)
     # Else the ones that fail each time could come first each time, and hide the rest.
     random.shuffle(waiting)
     limit = run.command.max_exports
@@ -328,12 +297,8 @@ async def _send_missing(run: _Export) -> OperationResult:
         batch = waiting[tried : tried + size]
         tried += len(batch)
         rated = await preferences.get_preferences(batch, user_id=user_id)
-        liked_at = {
-            song: rated[song].preferred_at
-            for song in batch
-            if song in rated and rated[song].state in run.ratings
-        }
-        stored = await uow.get_track_repository().find_tracks_by_ids(list(liked_at))
+        wanted = [s for s in batch if s in rated and rated[s].state in run.ratings]
+        stored = await uow.get_track_repository().find_tracks_by_ids(wanted)
         there = SongsOnService(list(stored.values()), {})
         songs = there.songs
         if run.by_id:
@@ -343,19 +308,18 @@ async def _send_missing(run: _Export) -> OperationResult:
             songs, over = _within(room, there, service)
             # They have their id now, and take the place of a like that fails.
             waiting[tried:tried] = over
-        answers = await _send(run.writer, songs)
-        taken = [song.id for song, result in answers if result.outcome == "liked"]
+        answers = await _ask(run.writer.add_likes, songs)
+        taken = [song.id for song, result in answers if result.outcome == "done"]
         failed = [r.error for _, r in answers if r.outcome == "failed"]
         tally.unsendable += len(answers) - len(taken) - len(failed)
         tally.errors += [*there.unanswered.values(), *failed]
         tally.exported += len(taken)
         placed += len(taken) + sum(r.may_be_there for _, r in answers)
-        await _store_sent(run, {song: liked_at[song] for song in taken})
+        await _store_sent(run, {song: rated[song] for song in taken})
         await commit_batch(uow)
         failed_in_a_row = _failures_in_a_row(
             failed_in_a_row + bool(there.unanswered),
-            [(r.outcome, r.shares_request) for _, r in answers],
-            done="liked",
+            (r for _, r in answers),
         )
 
     checkpoints = uow.get_checkpoint_repository()
@@ -379,13 +343,13 @@ async def _send_missing(run: _Export) -> OperationResult:
         f"{run.service.display_name} Likes Export",
         tally,
         waiting=len(waiting) - tried,
-        already_there=sum(counts.get(state, 0) for state in run.ratings) - len(unsent),
-        candidates=len(unsent),
+        already_there=sum(counts.get(state, 0) for state in run.ratings) - candidates,
+        candidates=candidates,
     )
 
 
-async def _store_sent(run: _Export, liked_at: Mapping[UUID, datetime]) -> None:
-    """Put the likes that got there on record.
+async def _store_sent(run: _Export, sent: Mapping[UUID, TrackPreference]) -> None:
+    """Put the likes that got there on record, with the rating that sent each.
 
     The user can turn a song down while its like is on the way. There was no like to
     mark then, so it is marked here. The mark is dated now, because the service dates
@@ -394,34 +358,33 @@ async def _store_sent(run: _Export, liked_at: Mapping[UUID, datetime]) -> None:
     service, user_id = run.service.name, run.command.user_id
     like_repo = run.uow.get_like_repository()
     rated = await run.uow.get_preference_repository().get_preferences(
-        list(liked_at), user_id=user_id, for_update=True
+        list(sent), user_id=user_id, for_update=True
     )
-    _ = await like_repo.save_track_likes_batch(
-        [(song, service, at) for song, at in liked_at.items()], user_id=user_id
+    await like_repo.save_track_likes_batch(
+        [(song, service, rating.preferred_at) for song, rating in sent.items()],
+        user_id=user_id,
     )
     now = datetime.now(UTC)
     await like_repo.ask_removals(
         [
-            (song, service, now)
+            (song, service, now, sent[song].state)
             for song, rating in rated.items()
-            if rating.source == "manual" and rating.state not in run.ratings
+            if lowered_on_the_way(rating, run.ratings)
         ],
         user_id=user_id,
     )
 
 
-def _failures_in_a_row(
-    before: int, outcomes: Iterable[tuple[str, bool]], *, done: str
-) -> int:
+def _failures_in_a_row(before: int, results: Iterable[LikeResult]) -> int:
     """Go on counting. Songs that failed with one request count once."""
     count = before
     shared_failure_counted = False
-    for outcome, shares_request in outcomes:
-        if outcome == done:
+    for result in results:
+        if result.outcome == "done":
             count = 0
-        elif outcome == "failed":
-            count += not (shares_request and shared_failure_counted)
-            shared_failure_counted |= shares_request
+        elif result.outcome == "failed":
+            count += not (result.shares_request and shared_failure_counted)
+            shared_failure_counted |= result.shares_request
     return count
 
 
@@ -464,37 +427,21 @@ def _within(
     return [song for song in answered if song.id not in over], over
 
 
-async def _send(
-    writer: LikesWriter, songs: Sequence[Track]
-) -> list[tuple[Track, LikeResult]]:
-    """Send one batch. If it fails as a whole, each of its songs has failed."""
-    if not songs:
+async def _ask[S](
+    call: Callable[[Sequence[S]], Awaitable[Sequence[LikeResult]]], batch: Sequence[S]
+) -> list[tuple[S, LikeResult]]:
+    """Have the service change one batch. If it fails as a whole, each like has failed."""
+    if not batch:
         return []
     try:
-        return list(zip(songs, await writer.add_likes(songs), strict=True))
+        return list(zip(batch, await call(batch), strict=True))
     except ConnectorActionRequiredError:
         # The service refuses every other batch too, and the user has to act.
         raise
     except Exception as e:
-        logger.exception("Sending a batch of likes failed")
+        logger.exception("Changing a batch of likes failed")
         failed = LikeResult("failed", str(e) or type(e).__name__, may_be_there=True)
-        return [(song, failed) for song in songs]
-
-
-async def _remove(
-    writer: LikesWriter, likes: Sequence[LikeToRemove]
-) -> list[tuple[LikeToRemove, RemovalResult]]:
-    """Take one batch back. If it fails as a whole, each of its songs has failed."""
-    if not likes:
-        return []
-    try:
-        return list(zip(likes, await writer.remove_likes(likes), strict=True))
-    except ConnectorActionRequiredError:
-        raise
-    except Exception as e:
-        logger.exception("Taking back a batch of likes failed")
-        failed = RemovalResult("failed", str(e) or type(e).__name__)
-        return [(like, failed) for like in likes]
+        return [(each, failed) for each in batch]
 
 
 def _summary(

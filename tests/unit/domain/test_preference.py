@@ -82,7 +82,6 @@ class TestResolvePreferenceChange:
         new: tuple[str, str],
         *,
         at: datetime = _LATER,
-        is_new: bool = False,
     ) -> bool:
         stored = existing and TrackPreference(
             user_id="u",
@@ -96,7 +95,6 @@ class TestResolvePreferenceChange:
             new[0],  # type: ignore[arg-type]
             new[1],  # type: ignore[arg-type]
             signal_at=at,
-            is_new_signal=is_new,
         )
 
     def test_no_existing_applies(self) -> None:
@@ -104,9 +102,6 @@ class TestResolvePreferenceChange:
 
     def test_same_state_same_source_skips(self) -> None:
         assert self._applies(("star", "manual"), ("star", "manual")) is False
-
-    def test_service_import_cannot_override_manual(self) -> None:
-        assert self._applies(("nah", "manual"), ("star", "service_import")) is False
 
     def test_manual_overrides_service_import(self) -> None:
         assert self._applies(("yah", "service_import"), ("nah", "manual")) is True
@@ -138,7 +133,7 @@ class TestResolvePreferenceChange:
     def test_new_signal_raises_a_rating_by_hand(
         self, rated: str, signal: tuple[str, str]
     ) -> None:
-        assert self._applies((rated, "manual"), signal, is_new=True) is True
+        assert self._applies((rated, "manual"), signal) is True
 
     @pytest.mark.parametrize("at", [_EARLIER, _RATED])
     @pytest.mark.parametrize("rated", ["nah", "skip"])
@@ -146,21 +141,38 @@ class TestResolvePreferenceChange:
         self, rated: str, at: datetime
     ) -> None:
         new = ("yah", "service_import")
-        assert self._applies((rated, "manual"), new, at=at, is_new=True) is False
+        assert self._applies((rated, "manual"), new, at=at) is False
 
     def test_hmm_by_hand_after_the_like_is_still_raised(self) -> None:
         new = ("yah", "service_import")
-        assert self._applies(("hmm", "manual"), new, at=_EARLIER, is_new=True) is True
+        assert self._applies(("hmm", "manual"), new, at=_EARLIER) is True
 
     @pytest.mark.parametrize("source", ["manual", "playlist_assignment"])
     def test_new_like_never_lowers_a_star(self, source: str) -> None:
         new = ("yah", "service_import")
-        assert self._applies(("star", source), new, is_new=True) is False
+        assert self._applies(("star", source), new) is False
+
+    @pytest.mark.parametrize(
+        ("rated", "new"),
+        [("star", "yah"), ("star", "skip"), ("yah", "nah"), ("skip", "nah")],
+    )
+    def test_playlist_rule_never_lowers_a_rating_from_a_service(
+        self, rated: str, new: str
+    ) -> None:
+        rule = (new, "playlist_assignment")
+        assert self._applies((rated, "service_import"), rule) is False
+
+    def test_same_rating_from_a_playlist_rule_changes_nothing(self) -> None:
+        rule = ("yah", "playlist_assignment")
+        assert self._applies(("yah", "service_import"), rule) is False
+
+    def test_same_rating_by_hand_makes_it_the_users_own(self) -> None:
+        assert self._applies(("yah", "service_import"), ("yah", "manual")) is True
 
     @pytest.mark.parametrize("rated", ["nah", "skip", "yah", "star"])
     def test_automatic_hmm_replaces_no_decision(self, rated: str) -> None:
         new = ("hmm", "playlist_assignment")
-        assert self._applies((rated, "service_import"), new, is_new=True) is False
+        assert self._applies((rated, "service_import"), new) is False
 
     @pytest.mark.parametrize("decision", ["nah", "skip", "yah", "star"])
     def test_any_decision_replaces_an_automatic_hmm(self, decision: str) -> None:
@@ -214,25 +226,40 @@ class TestPlanPreferenceChanges:
             ("u", cleared, "star", None, "manual", formed),
         ]
 
-    def test_only_the_new_signals_raise_a_rating_by_hand(self) -> None:
-        new, known = uuid7(), uuid7()
-        existing = {
-            track_id: TrackPreference(
-                user_id="u",
-                track_id=track_id,
-                state="yah",
-                source="manual",
-                preferred_at=_RATED,
-            )
-            for track_id in (new, known)
-        }
+    def test_a_signal_without_a_date_is_stored_as_of_now(self) -> None:
+        song = uuid7()
+        before = datetime.now(UTC)
 
-        to_set, _ = plan_preference_changes(
-            {new: ("star", _LATER), known: ("star", _LATER)},
-            existing,
-            user_id="u",
-            source="playlist_assignment",
-            new_signals={new},
+        [rating], [event] = plan_preference_changes(
+            {song: ("yah", None)}, {}, user_id="u", source="service_import"
         )
 
-        assert [(p.track_id, p.state) for p in to_set] == [(new, "star")]
+        assert before <= rating.preferred_at <= datetime.now(UTC)
+        assert event.preferred_at == rating.preferred_at
+
+    @pytest.mark.parametrize(
+        ("undated_since", "applies"),
+        [(None, False), (_EARLIER, False), (_RATED, False), (_LATER, True)],
+    )
+    def test_a_signal_without_a_date_raises_only_an_older_nah(
+        self, undated_since: datetime | None, applies: bool
+    ) -> None:
+        song = uuid7()
+        nah = TrackPreference(
+            user_id="u",
+            track_id=song,
+            state="nah",
+            source="manual",
+            preferred_at=_RATED,
+        )
+
+        to_set, events = plan_preference_changes(
+            {song: ("yah", None)},
+            {song: nah},
+            user_id="u",
+            source="playlist_assignment",
+            undated_since=undated_since,
+        )
+
+        assert [p.state for p in to_set] == (["yah"] if applies else [])
+        assert len(events) == applies

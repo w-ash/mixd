@@ -16,8 +16,7 @@ from src.application.use_cases.export_likes import (
     ExportLikesUseCase,
 )
 from src.domain.entities import SyncCheckpoint, Track
-from src.domain.entities.connector import Connection
-from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
+from src.domain.entities.likes import LikeResult, LikeToRemove
 from src.domain.entities.preference import TrackPreference
 from src.domain.entities.progress import ProgressEmitter
 from src.domain.exceptions import ConnectorAuthRequiredError
@@ -28,7 +27,7 @@ from tests.fixtures import (
     make_tracks,
 )
 
-LIKED = LikeResult("liked")
+LIKED = LikeResult("done")
 LONG_AGO = datetime(2019, 5, 1, 12, tzinfo=UTC)
 
 
@@ -39,13 +38,13 @@ class _Writer:
         self.answer = answer
         self.batches: list[Sequence[Track]] = []
         self.removals: list[Sequence[LikeToRemove]] = []
-        self.answer_removal = lambda likes: [RemovalResult("removed")] * len(likes)
+        self.answer_removal = lambda likes: [LikeResult("done")] * len(likes)
 
     async def add_likes(self, songs: Sequence[Track]) -> list[LikeResult]:
         self.batches.append(songs)
         return self.answer(songs)
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         self.removals.append(likes)
         return self.answer_removal(likes)
 
@@ -66,12 +65,9 @@ async def _export(
         provider.describe.return_value, display_name="Last.fm"
     )
     uow = make_mock_uow(connector_provider=provider)
-    uow.get_connection_provider().connection = AsyncMock(
-        return_value=Connection(state="usable")
-    )
     songs = {song.id: song for song in make_tracks(likes)}
     like_repo = uow.get_like_repository()
-    like_repo.get_unsynced_likes.return_value = dict.fromkeys(songs, LONG_AGO)
+    like_repo.get_unsynced_likes.return_value = list(songs)
     rated = {
         song: TrackPreference(TEST_USER_ID, song, "star", "manual", LONG_AGO)
         for song in songs
@@ -328,8 +324,8 @@ async def test_a_limit_holds_back_no_removal():
 
 
 async def test_an_outage_ends_the_removals_and_keeps_every_mark():
-    def refuse(likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
-        return [RemovalResult("failed", "503")] * len(likes)
+    def refuse(likes: Sequence[LikeToRemove]) -> list[LikeResult]:
+        return [LikeResult("failed", "503")] * len(likes)
 
     writer = _Writer(lambda _: [])
     writer.answer_removal = refuse
@@ -343,7 +339,7 @@ async def test_an_outage_ends_the_removals_and_keeps_every_mark():
 
 
 async def test_a_dead_sign_in_takes_nothing_back():
-    def refuse(_: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    def refuse(_: Sequence[LikeToRemove]) -> list[LikeResult]:
         raise ConnectorAuthRequiredError("lastfm")
 
     writer = _Writer(lambda _: [])

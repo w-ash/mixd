@@ -152,13 +152,17 @@ async def test_likes(
     ) == {"spotify": 50_000}
     captured_sql.clear()
     await repo.ask_removals(
-        [(tid, "spotify", _NOW) for tid in ids], user_id=TEST_USER_ID
+        [(tid, "spotify", _NOW, "star") for tid in ids], user_id=TEST_USER_ID
     )
     # Nobody rated these songs, so every like is one to take back.
     assert await repo.count_likes_to_take_back(
         {"spotify": ("yah", "star")}, by_id=(), user_id=TEST_USER_ID
     ) == {"spotify": 50_000}
-    await repo.cancel_removals([(tid, "spotify") for tid in ids], user_id=TEST_USER_ID)
+    await repo.cancel_removals(
+        [(tid, "spotify") for tid in ids],
+        user_id=TEST_USER_ID,
+        unless_before={"spotify": ("yah",)},
+    )
     assert len(captured_sql) < 20
 
     removed = await repo.delete_track_likes_batch(

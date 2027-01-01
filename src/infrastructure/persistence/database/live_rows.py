@@ -1,4 +1,4 @@
-"""Live-by-default reads for the append-only ``track_mappings`` table (v0.10.2).
+"""Live-by-default reads for ``track_mappings`` (v0.10.2) and ``track_likes``.
 
 Migration 044 made mappings append-only: a retired mapping stays in the table
 with ``superseded_at`` set, pointing at its successor. Every reader that is not
@@ -27,6 +27,11 @@ is the targeted antidote — expire exactly the affected objects rather than
 
 Opt out per statement with ``.execution_options(include_superseded=True)``.
 
+``track_likes`` is the same case: a like that mixd took back at a service keeps its row,
+with ``taken_back_at``, and is no like for any reader. The listener leaves it out of ORM
+statements, and a Core statement says :func:`is_a_like`. Its opt-out is
+``include_taken_back``.
+
 The hard write-side guard is neither of these: it is the partial unique index
 ``uq_track_mappings_live_connector``.
 """
@@ -42,11 +47,13 @@ from sqlalchemy.orm.util import identity_key
 from src.infrastructure.persistence.database.models import (
     DatabaseModel,
     DBTrack,
+    DBTrackLike,
     DBTrackMapping,
 )
 
-# Execution option that turns the filter off for one statement.
+# Execution options that turn a filter off for one statement.
 INCLUDE_SUPERSEDED = "include_superseded"
+INCLUDE_TAKEN_BACK = "include_taken_back"
 
 
 def live_only(model_cls: type[DBTrackMapping]) -> ColumnElement[bool]:
@@ -71,8 +78,13 @@ def _live_mapping_criteria(cls: type[DBTrackMapping]) -> ColumnElement[bool]:
     return cls.superseded_at.is_(None)
 
 
+def is_a_like(model_cls: type[DBTrackLike]) -> ColumnElement[bool]:
+    """The row is a like, and not the trace of one that mixd took back."""
+    return model_cls.taken_back_at.is_(None)
+
+
 def _apply_live_rows_filter(state: ORMExecuteState) -> None:
-    """``do_orm_execute`` hook: scope ORM reads of ``DBTrackMapping`` to live rows."""
+    """``do_orm_execute`` hook: scope ORM reads of both tables to live rows."""
     if not (state.is_select and state.is_orm_statement):
         return
     if state.is_column_load or state.is_relationship_load:
@@ -80,13 +92,16 @@ def _apply_live_rows_filter(state: ORMExecuteState) -> None:
         # statement that spawned them (propagate_to_loaders); re-adding it here
         # would only duplicate the predicate.
         return
-    if state.execution_options.get(INCLUDE_SUPERSEDED, False):
-        return
-    state.statement = state.statement.options(
-        with_loader_criteria(
-            DBTrackMapping, _live_mapping_criteria, include_aliases=True
+    if not state.execution_options.get(INCLUDE_SUPERSEDED, False):
+        state.statement = state.statement.options(
+            with_loader_criteria(
+                DBTrackMapping, _live_mapping_criteria, include_aliases=True
+            )
         )
-    )
+    if not state.execution_options.get(INCLUDE_TAKEN_BACK, False):
+        state.statement = state.statement.options(
+            with_loader_criteria(DBTrackLike, is_a_like, include_aliases=True)
+        )
 
 
 def register_live_rows_filter() -> None:
@@ -141,7 +156,9 @@ def expire_mapping_identity(
 
 __all__ = [
     "INCLUDE_SUPERSEDED",
+    "INCLUDE_TAKEN_BACK",
     "expire_mapping_identity",
+    "is_a_like",
     "live_only",
     "register_live_rows_filter",
 ]

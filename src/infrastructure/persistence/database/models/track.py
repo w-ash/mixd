@@ -317,7 +317,8 @@ class DBTrackMetric(BaseEntity):
 class DBTrackLike(BaseEntity):
     """A track liked on one service.
 
-    A row with ``taken_back_at`` is no like any more, and every reader leaves it out.
+    A row with ``taken_back_at`` is no like any more, and ``live_rows.py`` leaves it out
+    of every read.
     The domain's ``TrackLike`` says what it is for.
     """
 
@@ -335,6 +336,8 @@ class DBTrackLike(BaseEntity):
     service: Mapped[str] = mapped_column(String(32))
     liked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     removal_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The rating before the request. It says nothing without ``removal_asked_at``.
+    rating_before: Mapped[str | None] = mapped_column(String(16))
     taken_back_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Relationships

@@ -35,15 +35,12 @@ from src.domain.entities.preference import (
     plan_preference_changes,
 )
 from src.domain.entities.sourced_metadata import MetadataSource
-from src.domain.exceptions import ConnectorAuthRequiredError
 from src.infrastructure.connectors import discovery
-from src.infrastructure.connectors._shared import connections
 from src.infrastructure.connectors.discovery import discover_connectors
 from src.infrastructure.persistence.repositories.factories import get_unit_of_work
 from src.infrastructure.persistence.repositories.track.preferences import (
     TrackPreferenceRepository,
 )
-from tests.fixtures.connector_transport import FakeTokenStorage
 from tests.fixtures.ratings import rate_by_hand
 from tests.fixtures.service_likes import FakeLikesService, fake_likes_config
 from tests.fixtures.tenants import TEST_USER_ID
@@ -121,7 +118,6 @@ async def _rate_automatically(
         existing,
         user_id=TEST_USER_ID,
         source=source,
-        new_signals={song},
     )
     assert to_set
     await preferences.set_preferences(to_set, user_id=TEST_USER_ID)
@@ -364,6 +360,42 @@ class TestALowerRatingByHandTakesTheLikeBack:
 
         assert _there(service) == set()
 
+    @pytest.mark.parametrize(
+        "steps",
+        [
+            ("nah", "hmm"),
+            ("skip", None),
+            ("nah", "skip", "hmm"),
+            ("hmm", "nah", "hmm"),
+            (None, "skip", "hmm"),
+        ],
+    )
+    async def test_the_steps_on_the_way_down_dont_count(
+        self,
+        db_session: AsyncSession,
+        liked: None,
+        service: FakeLikesService,
+        steps: tuple[PreferenceState | None, ...],
+    ):
+        """From Yah straight to the last one takes the like back too."""
+        for state in steps:
+            await rate_by_hand(db_session, "Song", state)
+
+        await _export(db_session)
+
+        assert _there(service) == set()
+
+    async def test_a_star_that_ends_as_a_yah_by_way_of_a_nah_counts_too(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ):
+        await _like_means(db_session, "star")
+        for state in ("star", "nah", "yah"):
+            await rate_by_hand(db_session, "Song", state)
+
+        await _export(db_session)
+
+        assert _there(service) == set()
+
     async def test_a_failure_keeps_the_like_for_the_next_export(
         self, db_session: AsyncSession, liked: None, service: FakeLikesService
     ):
@@ -445,6 +477,37 @@ class TestALikeStays:
     ):
         """The user left the like alone at the first change, and only that one asks."""
         await _like_means(db_session, "star")
+        await rate_by_hand(db_session, "Song", "hmm")
+
+        await self._nothing_goes(db_session, service)
+
+    @pytest.mark.parametrize(
+        "steps",
+        [("nah", "yah"), ("nah", "hmm"), ("nah", "skip", "hmm"), ("hmm", "nah", "hmm")],
+    )
+    async def test_when_the_song_was_rated_too_low_before_it_was_turned_down(
+        self,
+        db_session: AsyncSession,
+        liked: None,
+        service: FakeLikesService,
+        steps: tuple[PreferenceState, ...],
+    ):
+        """From Yah straight to the last one leaves the old love alone too."""
+        await _like_means(db_session, "star")
+        for state in steps:
+            await rate_by_hand(db_session, "Song", state)
+
+        await self._nothing_goes(db_session, service)
+
+    async def test_when_a_playlist_ended_the_request_before_the_steps(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ):
+        """The Yah of the playlist is what was there before the second Nah."""
+        await _like_means(db_session, "star")
+        await rate_by_hand(db_session, "Song", "star")
+        await rate_by_hand(db_session, "Song", "nah")
+        await _rate_automatically(db_session, "Song", "yah")
+        await rate_by_hand(db_session, "Song", "nah")
         await rate_by_hand(db_session, "Song", "hmm")
 
         await self._nothing_goes(db_session, service)
@@ -550,6 +613,19 @@ class TestTheUserActsWhileTheExportRuns:
         assert rating is not None
         assert rating[0] == "nah"
         await _export(db_session)
+        assert _there(service) == set()
+
+    async def test_the_steps_dont_count_for_a_like_on_its_way_either(
+        self, db_session: AsyncSession, liked: None, service: FakeLikesService
+    ):
+        await db_session.execute(text("DELETE FROM track_likes"))
+        service.on_send = lambda: rate_by_hand(db_session, "Song", "nah")
+        await _export(db_session)
+        service.on_send = None
+
+        await rate_by_hand(db_session, "Song", "hmm")
+        await _export(db_session)
+
         assert _there(service) == set()
 
     async def test_a_song_turned_down_before_its_batch_is_not_sent(
@@ -763,22 +839,6 @@ async def test_a_first_rating_by_hand_during_an_import_wins(
     assert events.all() == ["manual"]
 
 
-async def test_an_export_without_the_permission_says_to_connect_again(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-):
-    """A schedule and the CLI start it without asking first."""
-    storage = FakeTokenStorage({"access_token": "at", "scope": "user-library-read"})
-    monkeypatch.setattr(connections, "get_token_storage", lambda: storage)
-
-    with pytest.raises(
-        ConnectorAuthRequiredError, match=r"needs a new permission.*Reconnect it"
-    ):
-        await ExportLikesUseCase().execute(
-            ExportLikesCommand(user_id=TEST_USER_ID, connector="spotify"),
-            get_unit_of_work(db_session),
-        )
-
-
 class TestAMerge:
     @pytest.mark.parametrize("both_turned_down", [False, True])
     async def test_two_likes_go_only_if_the_user_asked_that_of_both(
@@ -807,6 +867,31 @@ class TestAMerge:
         assert rating is not None
         assert rating[0] == "nah"
         assert ("One" in _there(service)) is not both_turned_down
+
+    @pytest.mark.parametrize("before_two", ["star", "yah"])
+    async def test_the_steps_count_for_both_songs(
+        self, db_session: AsyncSession, service: FakeLikesService, before_two: str
+    ):
+        """One was a Star. If Two was too low for a like, its old love can be meant."""
+        service.like("One", LONG_AGO)
+        service.like("Two", LONG_AGO)
+        await _import(db_session)
+        await _like_means(db_session, "star")
+        for title, before in (("One", "star"), ("Two", before_two)):
+            await rate_by_hand(db_session, title, before)
+            await rate_by_hand(db_session, title, "nah")
+        rows = await db_session.execute(text("SELECT title, id FROM tracks"))
+        ids = dict(rows.tuples().all())
+        await (
+            get_unit_of_work(db_session)
+            .get_track_repository()
+            .move_references_to_track(ids["Two"], ids["One"])
+        )
+
+        await rate_by_hand(db_session, "One", "hmm")
+        await _export(db_session)
+
+        assert ("One" in _there(service)) is (before_two == "yah")
 
     @pytest.mark.parametrize("into", ["One", "Two"])
     async def test_a_mark_that_rests_under_a_yah_is_gone(

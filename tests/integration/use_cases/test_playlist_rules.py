@@ -162,7 +162,6 @@ async def _rate_by_hand(
     command = SetTrackPreferencesCommand(
         user_id=TEST_USER_ID,
         changes=[PreferenceChange(await _song(identifier), state)],
-        source="manual",
         preferred_at=at,
     )
     _ = await execute_use_case(

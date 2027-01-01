@@ -30,7 +30,6 @@ async def rate_by_hand(
         SetTrackPreferencesCommand(
             user_id=TEST_USER_ID,
             changes=[PreferenceChange(song, state)],
-            source="manual",
             preferred_at=at or datetime.now(UTC),
         ),
         get_unit_of_work(session),

@@ -24,7 +24,6 @@ from src.domain.entities.likes import (
     LikeResult,
     LikesPage,
     LikeToRemove,
-    RemovalResult,
 )
 from src.domain.matching.types import (
     MatchFailure,
@@ -322,17 +321,17 @@ class FakeLikesService:
                 results.append(LikeResult("failed", "refused"))
                 continue
             self.like(song.title, datetime.now(UTC))
-            results.append(LikeResult("liked"))
+            results.append(LikeResult("done"))
         return results
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         self.asked.append("likes_removal")
         if self.on_remove is not None:
             await self.on_remove()
-        results: list[RemovalResult] = []
+        results: list[LikeResult] = []
         for like in likes:
             if like.song.title in self.refuses:
-                results.append(RemovalResult("failed", "refused"))
+                results.append(LikeResult("failed", "refused"))
                 continue
             self.removed += like.service_ids
             self.likes = [
@@ -341,7 +340,7 @@ class FakeLikesService:
                 if there.song.connector_track_identifier not in like.service_ids
                 and (self.by_id or there.song.title != like.song.title)
             ]
-            results.append(RemovalResult("removed"))
+            results.append(LikeResult("done"))
         return results
 
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:

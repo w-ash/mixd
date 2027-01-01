@@ -316,13 +316,9 @@ class _Target:
         preferences = self.uow.get_preference_repository()
         preferences.get_preferences.side_effect = self._rated
 
-    async def _unsent(self, *_: object, **__: object) -> dict[UUID, datetime]:
+    async def _unsent(self, *_: object, **__: object) -> list[UUID]:
         # A query without an order gives any order.
-        return {
-            one: datetime.now(UTC)
-            for one in reversed(self.songs)
-            if one not in self.there
-        }
+        return [one for one in reversed(self.songs) if one not in self.there]
 
     async def _rated(
         self, ids: Sequence[UUID], **_: object
@@ -357,7 +353,7 @@ class _Target:
             refusal == "first try" and song.id not in self.sent
         )
         self.sent.append(song.id)
-        return LikeResult("failed", "refused") if fails else LikeResult("liked")
+        return LikeResult("failed", "refused") if fails else LikeResult("done")
 
     def export_likes(self, run: _Export) -> OperationResult:
         self.run = run

@@ -11,8 +11,9 @@ there was deleted from its record until now, and only its ``mixd`` like is left.
 on record again, so that no export likes the song there against the user's will. Only a
 song that one import from Apple Music brought is known to have had no like there.
 
-``track_likes.removal_asked_at`` marks a like that the next export takes back, and
-``taken_back_at`` one that it took back. The stored ratings can be ``skip``.
+``track_likes.removal_asked_at`` marks a like that the next export takes back,
+``rating_before`` is the rating that the song had before that, and ``taken_back_at``
+marks a like that an export took back. The stored ratings can be ``skip``.
 
 Saved workflows, and their versions, that started from the liked songs start from
 ``yah`` and ``star``. A choice of one service is dropped, because a rating has none.
@@ -206,6 +207,7 @@ def upgrade() -> None:
             "track_likes",
             sa.Column(column, sa.DateTime(timezone=True), nullable=True),
         )
+    op.add_column("track_likes", sa.Column("rating_before", sa.String(16)))
     _allow_ratings("hmm", "nah", "skip", "yah", "star")
     op.execute(sa.text(_RATE_LIKED_SONGS))
     op.execute(sa.text(_REMEMBER_TAKEN_BACK))
@@ -245,5 +247,5 @@ def downgrade() -> None:
             " WHERE action_type = 'set_preference' AND action_value = 'skip'"
         )
     )
-    op.drop_column("track_likes", "taken_back_at")
-    op.drop_column("track_likes", "removal_asked_at")
+    for column in ("taken_back_at", "rating_before", "removal_asked_at"):
+        op.drop_column("track_likes", column)

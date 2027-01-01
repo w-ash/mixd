@@ -44,7 +44,6 @@ from src.domain.entities.playlist_assignment import (
 )
 from src.domain.entities.preference import (
     PreferenceState,
-    turned_down_since,
 )
 from src.domain.entities.progress import (
     NullProgressEmitter,
@@ -379,7 +378,7 @@ async def _handle_new_songs(
     songs = _dated_songs(playlist, {key[1]: song for key, song in known.items()})
     new = _new_to_rules(rules, handled, songs)
 
-    rated = await _rate(new, uow, now, user_id=user_id)
+    rated = await _rate(new, uow, user_id=user_id)
     tagged = await _tag(new, uow, now, user_id=user_id)
     await rule_repo.record_run(
         [rule.id for rule in rules],
@@ -406,15 +405,12 @@ async def _handle_new_songs(
     return _Stored(len(rules), rated, tagged)
 
 
-async def _rate(
-    new: _NewSongs, uow: UnitOfWorkProtocol, now: datetime, *, user_id: str
-) -> int:
+async def _rate(new: _NewSongs, uow: UnitOfWorkProtocol, *, user_id: str) -> int:
     """Rate the new songs, except those that the user turned down since.
 
-    A playlist has one rating rule at most. Without a date, a ``nah`` or ``skip`` by
-    hand always stands. Gives how many songs were rated.
+    A playlist has one rating rule at most. Gives how many songs were rated.
     """
-    signals: dict[UUID, tuple[PreferenceState, datetime | None]] = {
+    signals: dict[UUID, tuple[PreferenceState | None, datetime | None]] = {
         song: (rule.as_preference_state(), added_at)
         for song, rules in new.items()
         for rule, added_at in rules
@@ -422,13 +418,8 @@ async def _rate(
     }
     repo = uow.get_preference_repository()
     rated = await repo.get_preferences(list(signals), user_id=user_id, for_update=True)
-    desired: dict[UUID, tuple[PreferenceState | None, datetime]] = {
-        song: (rating, added_at or now)
-        for song, (rating, added_at) in signals.items()
-        if not turned_down_since(rated.get(song), added_at or _EVER)
-    }
     given = await give_ratings(
-        desired, rated, uow, user_id=user_id, source="playlist_assignment"
+        signals, rated, uow, user_id=user_id, source="playlist_assignment"
     )
     return sum(rating.source == "playlist_assignment" for rating in given.values())
 

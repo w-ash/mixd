@@ -12,7 +12,7 @@ Connect both services: `mixd connectors` shows their state.
 |---|---|
 | You like a song on Spotify or Apple Music | It gets at least the rating that a like means there. That replaces Hmm and no rating, and never lowers one |
 | You rate a song high enough | The next export likes it on the service |
-| You rate a song Nah or Skip by hand | The next export takes the like back on every service. Until then, another rating cancels that |
+| You rate a song Nah or Skip by hand | The next export takes the like back on every service. Until then, a rating that is high enough for a service cancels that there. So does a lower one, if the song was rated too low for that service before the Nah or Skip |
 | You lower a rating by hand in another way, and it is too low for a service then | The next export takes the like back there. Until then, a higher rating cancels that |
 | You rate a song Nah or Skip, and mixd finds an older like of it | The rating stands, and the like is taken back |
 | You like a song again after that | It counts as a new like. On Apple Music, which gives no dates, mixd sees that only if an import ran in between |
@@ -20,6 +20,8 @@ Connect both services: `mixd connectors` shows their state.
 **You choose for each service what a like there means, Yah or Star.** It holds in both directions: a new like gives at least that rating, and mixd likes your songs from that rating up. Until you change it, it is Yah for Spotify and Apple Music, and Star for Last.fm. A new choice changes no rating and takes no like back.
 
 Nothing but a rating that you change by hand takes a like back: no new setting, no playlist, no merge of two songs. A song that was rated too low for a service already keeps its like too, unless you rate it Nah or Skip.
+
+Only the rating before and the one at the end count, not the steps between them. A Yah that becomes a Nah and then a Hmm before the next export loses its like, as it does when it goes straight to Hmm.
 
 ## Bring likes in, and send them on
 

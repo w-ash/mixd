@@ -37,7 +37,7 @@ from sqlalchemy.orm.util import identity_key
 
 from src.config import get_logger
 from src.domain.entities import Track
-from src.domain.entities.preference import PREFERENCE_ORDER
+from src.domain.entities.preference import PREFERENCE_ORDER, TURNED_DOWN
 from src.domain.entities.sourced_metadata import SOURCE_PRIORITY
 from src.domain.entities.track_mapping import SupersessionReason
 from src.domain.exceptions import (
@@ -257,11 +257,13 @@ moved_connector_plays AS (
 ),
 -- Both tracks have a row for the same service and user: the winner keeps its row,
 -- the loser's row goes. The next export takes the like back only if the user asked
--- that of both. A like that is there counts more than one that mixd took back.
+-- that of both, and knows the rating before that only if it is the same for both.
+-- A like that is there counts more than one that mixd took back.
 like_conflicts AS (
     SELECT loser.id AS loser_id, winner.id AS winner_id,
            loser.liked_at AS loser_liked_at,
            loser.removal_asked_at AS loser_asked_at,
+           loser.rating_before AS loser_rating_before,
            loser.taken_back_at AS loser_taken_back_at
     FROM track_likes loser
     JOIN track_likes winner
@@ -281,6 +283,13 @@ kept_conflict_likes AS (
             WHEN winner.taken_back_at IS NOT NULL
             THEN GREATEST(winner.removal_asked_at, loser_asked_at)
             ELSE winner.removal_asked_at
+        END,
+        rating_before = CASE
+            WHEN winner.taken_back_at IS NOT NULL AND loser_taken_back_at IS NULL
+            THEN loser_rating_before
+            WHEN loser_taken_back_at IS NULL
+             AND loser_rating_before IS DISTINCT FROM winner.rating_before
+            THEN NULL ELSE winner.rating_before
         END,
         taken_back_at = CASE
             WHEN winner.taken_back_at IS NULL OR loser_taken_back_at IS NULL
@@ -449,7 +458,7 @@ WHERE track_id = :to_id
       WHERE rated.track_id = track_likes.track_id
         AND rated.user_id = track_likes.user_id
         AND rated.source = 'manual'
-        AND rated.state IN ('nah', 'skip')
+        AND rated.state = ANY(:turned_down)
   )
 """
 
@@ -1293,7 +1302,8 @@ class TrackRepository(BaseRepository[DBTrack, Track]):
         )
         counts = _MoveReferenceCounts._make(result.one())
         _ = await self.session.execute(
-            text(_REST_MARKS_AFTER_MERGE_SQL), {"to_id": to_id}
+            text(_REST_MARKS_AFTER_MERGE_SQL),
+            {"to_id": to_id, "turned_down": list(TURNED_DOWN)},
         )
         logger.debug(
             f"Moved references: {from_id} → {to_id} "

@@ -24,7 +24,7 @@ async def test_a_song_that_is_saved_already_keeps_its_date():
 
     results = await SERVICE_LIKES["spotify"](remote).add_likes(_songs("Old", "New"))
 
-    assert [r.outcome for r in results] == ["liked", "liked"]
+    assert [r.outcome for r in results] == ["done", "done"]
     assert remote.writes == ["New"]
     assert remote.liked["Old"] == _LONG_AGO
 

@@ -7,7 +7,7 @@ carries the source timestamp from when the opinion was formed, and every
 change is logged in an append-only event record.
 """
 
-from collections.abc import Mapping, Set as AbstractSet
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID, uuid7
@@ -15,7 +15,7 @@ from uuid import UUID, uuid7
 from attrs import define, field
 
 from .shared import utc_now_factory
-from .sourced_metadata import MetadataSource, should_override
+from .sourced_metadata import MetadataSource
 
 type PreferenceState = Literal["hmm", "nah", "skip", "yah", "star"]
 
@@ -87,82 +87,77 @@ def resolve_preference_change(
     new_state: PreferenceState,
     new_source: MetadataSource,
     *,
-    signal_at: datetime,
-    is_new_signal: bool = False,
+    signal_at: datetime | None,
 ) -> bool:
     """Decide whether a proposed preference change should be applied.
 
-    ``is_new_signal`` says that the user just did something at a service: liked the
-    song, or added it to a playlist with a rule. ``signal_at`` is when.
+    An automatic change is a signal from a service: the user liked the song there, or
+    added it to a playlist with a rule. ``signal_at`` is when; None: nobody knows.
 
     The first rule that fits decides:
       - No preference yet → apply.
-      - Same state and same source → no-op.
+      - Same state → no-op, except that a manual choice makes it the user's own.
       - Manual choice → apply, also to a weaker state (the user's newer opinion).
       - An automatic ``hmm`` over a decision → no-op.
       - A decision over an automatic ``hmm`` → apply.
-      - A new signal for a stronger state → apply, also over a manual choice, except
-        a ``nah`` or ``skip`` that the user gave at the same time or later.
-      - New source of higher priority → apply.
-      - Same source, stronger state → apply.
+      - A stronger state → apply, also over a manual choice, except a ``nah`` or
+        ``skip`` that the user gave at the same time or later.
       - Otherwise → no-op.
     """
     if existing is None:
         return True
-    if existing.state == new_state and existing.source == new_source:
-        return False
     if new_source == "manual":
-        return True
-    if new_state == "hmm":
+        return existing.state != new_state or existing.source != "manual"
+    if new_state in (existing.state, "hmm"):
         return False
     if existing.state == "hmm" and existing.source != "manual":
         return True
     is_stronger = PREFERENCE_ORDER[new_state] > PREFERENCE_ORDER[existing.state]
-    if is_new_signal and is_stronger:
-        return not turned_down_since(existing, signal_at)
-    if should_override(existing.source, new_source):
-        return True
-    return existing.source == new_source and is_stronger
+    return is_stronger and not turned_down_since(existing, signal_at)
 
 
-def turned_down_since(existing: TrackPreference | None, signal_at: datetime) -> bool:
-    """Whether the user rated the song ``nah`` or ``skip`` by hand since the signal."""
+def turned_down_since(
+    existing: TrackPreference | None, signal_at: datetime | None
+) -> bool:
+    """Whether the user rated the song ``nah`` or ``skip`` by hand since the signal.
+
+    Without a date, such a rating always stands.
+    """
     return (
         existing is not None
         and existing.source == "manual"
         and existing.state in TURNED_DOWN
-        and existing.preferred_at >= signal_at
+        and (signal_at is None or existing.preferred_at >= signal_at)
     )
 
 
 def plan_preference_changes(
-    desired: Mapping[UUID, tuple[PreferenceState | None, datetime]],
+    desired: Mapping[UUID, tuple[PreferenceState | None, datetime | None]],
     existing: Mapping[UUID, TrackPreference],
     *,
     user_id: str,
     source: MetadataSource,
-    new_signals: AbstractSet[UUID] = frozenset(),
+    undated_since: datetime | None = None,
 ) -> tuple[list[TrackPreference], list[PreferenceEvent]]:
     """Give the preferences to store and one event per actual change.
 
     ``desired`` maps each track to its new state and when that opinion was
     formed. A ``None`` state clears the preference: the change has an event
-    whose ``new_state`` is ``None``, and no preference to store.
-    ``new_signals`` are the tracks where the user just did something at a service.
+    whose ``new_state`` is ``None``, and no preference to store. A change without a
+    date is dated now. ``undated_since`` is a time that no such change is older than,
+    if the caller knows one.
     """
+    now = utc_now_factory()
     to_set: list[TrackPreference] = []
     events: list[PreferenceEvent] = []
-    for track_id, (state, preferred_at) in desired.items():
+    for track_id, (state, formed_at) in desired.items():
+        preferred_at = formed_at or now
         current = existing.get(track_id)
         if state is None:
             if current is None:
                 continue
         elif resolve_preference_change(
-            current,
-            state,
-            source,
-            signal_at=preferred_at,
-            is_new_signal=track_id in new_signals,
+            current, state, source, signal_at=formed_at or undated_since
         ):
             to_set.append(
                 TrackPreference(

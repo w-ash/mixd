@@ -2,9 +2,8 @@
 
 Tags categorize tracks by what they ARE — mood, energy, context, vibe
 (``mood:chill``, ``energy:high``, ``banger``). Tags follow the shared
-patterns established by preferences (v0.7.0): ``MetadataSource`` /
-``should_override`` for source priority, an append-only event log, and
-caller-provided ``tagged_at`` source timestamps.
+patterns established by preferences (v0.7.0): a ``MetadataSource``, an
+append-only event log, and caller-provided ``tagged_at`` source timestamps.
 
 Unlike preferences (one per track), tags are many-per-track. The unique
 key is three-part ``(user_id, track_id, tag)``.

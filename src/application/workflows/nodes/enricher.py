@@ -7,6 +7,7 @@ stores numbers that a service gives, these nodes keep a yes or no in its own tab
 from collections.abc import Mapping
 
 from src.application.connector_protocols import LikesChecker
+from src.application.use_cases._shared.like_means import load_like_means
 from src.application.use_cases._shared.new_likes import is_new_like, record_new_likes
 from src.application.workflows.protocols import NodeResult
 from src.config import get_logger
@@ -62,7 +63,14 @@ def make_liked_status_enricher(service: ConnectorDescriptor) -> NodeFn:
                 for song, yes in liked.items()
                 if yes and is_new_like(records.get(song), None)
             ]
-            await record_new_likes(dict.fromkeys(new), service, uow, user_id=user_id)
+            means = await load_like_means(uow, user_id=user_id)
+            await record_new_likes(
+                dict.fromkeys(new),
+                service,
+                uow,
+                user_id=user_id,
+                means=means[service.name],
+            )
             if not gets_likes_from_mixd:
                 _ = await like_repo.delete_track_likes_batch(
                     [(song, service.name) for song in records if not liked[song]],

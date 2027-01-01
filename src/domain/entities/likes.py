@@ -32,9 +32,10 @@ class LikesPage:
     empty: int = 0
 
 
-type LikeOutcome = Literal["liked", "failed", "unsendable"]
-"""What became of one like that mixd sent to a service.
+type LikeOutcome = Literal["done", "failed", "unsendable"]
+"""What became of one like that mixd sent to a service, or took back there.
 
+``done`` — the service has it as mixd asked, also if it had it so before.
 ``failed`` — it can work the next time.
 ``unsendable`` — mixd knows too little of the song to name it to that service, the
 user dislikes the song there, or the service refuses it for good.
@@ -46,7 +47,7 @@ class LikeResult:
     """The outcome for one song."""
 
     outcome: LikeOutcome
-    # What went wrong, for a like that failed.
+    # What went wrong, for one that failed.
     error: str = ""
     # It failed with one request that was about several songs.
     shares_request: bool = False
@@ -62,23 +63,3 @@ class LikeToRemove:
     # Every id that the service has for the song. A like on one that is left out
     # would come back with the next import.
     service_ids: tuple[str, ...] = ()
-
-
-type RemovalOutcome = Literal["removed", "failed", "unsendable"]
-"""What became of one like that mixd took back.
-
-``removed`` — the user doesn't like the song there now, also if they didn't before.
-``failed`` — it can work the next time.
-``unsendable`` — mixd can't name the song to that service.
-"""
-
-
-@define(frozen=True, slots=True)
-class RemovalResult:
-    """The outcome for one song."""
-
-    outcome: RemovalOutcome
-    # What went wrong, for a removal that failed.
-    error: str = ""
-    # It failed with one request that was about several songs.
-    shares_request: bool = False

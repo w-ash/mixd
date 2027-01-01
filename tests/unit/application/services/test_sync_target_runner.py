@@ -34,10 +34,13 @@ from src.application.use_cases._shared.sync_targets import (
     SyncOptions,
     SyncTargetSpec,
 )
+from src.domain.entities.connector import Connection
 from src.domain.entities.operations import OperationResult
 from src.domain.exceptions import SyncAlreadyRunningError
+from tests.fixtures import make_mock_uow
 
 _TARGET = "lastfm:plays"
+_USABLE = Connection(state="usable")
 
 
 def _failed_result() -> OperationResult:
@@ -49,9 +52,16 @@ def _failed_result() -> OperationResult:
 
 
 @contextlib.contextmanager
-def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
-    """Register one target and stub the audit-row writers."""
+def _env(
+    spec: SyncTargetSpec,
+    *,
+    finalize: AsyncMock | None = None,
+    connection: Connection = _USABLE,
+):
+    """Register one target, and stub the audit-row writers and the user's sign-in."""
     run_id = uuid7()
+    uow = make_mock_uow()
+    uow.get_connection_provider().connection = AsyncMock(return_value=connection)
     m_finalize = finalize or AsyncMock()
     with (
         patch.object(sync_target_runner, "sync_targets", lambda: {_TARGET: spec}),
@@ -59,6 +69,9 @@ def _env(spec: SyncTargetSpec, *, finalize: AsyncMock | None = None):
             sync_target_runner, "start_run", AsyncMock(return_value=run_id)
         ) as m_start,
         patch.object(operation_run_recorder, "finalize_run", m_finalize),
+        patch.object(
+            sync_target_runner, "execute_use_case", lambda work, **_: work(uow)
+        ),
     ):
         yield run_id, m_start, m_finalize
 
@@ -108,6 +121,30 @@ class TestFailureSignals:
         with _env(_spec(run), finalize=flaky):
             outcome = await run_sync_target("u1", _TARGET, initiated_by="schedule")
         assert outcome.status == "completed"
+
+
+class TestASignInWithoutThePermission:
+    """A schedule and the CLI start a run without asking first."""
+
+    @pytest.mark.parametrize("starts", ["a schedule", "the CLI"])
+    async def test_the_run_fails_and_says_to_connect_again(self, starts: str) -> None:
+        run = AsyncMock(return_value=OperationResult(operation_name="import"))
+        lacking = Connection(state="scope_missing")
+        with _env(_spec(run), connection=lacking) as (_run_id, _m_start, m_finalize):
+            outcome = (
+                await run_sync_target("u1", _TARGET, initiated_by="schedule")
+                if starts == "a schedule"
+                else await run_sync_by_hand("u1", _TARGET, SyncOptions())
+            )
+
+        says = (
+            "Last.fm needs a new permission for this. "
+            "Reconnect it in Settings → Integrations."
+        )
+        assert outcome.status == "failed"
+        assert outcome.error_label == says
+        assert m_finalize.await_args.kwargs["issues"] == [{"message": says}]
+        run.assert_not_awaited()
 
 
 class TestCancelledRun:

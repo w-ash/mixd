@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from itertools import batched
 from typing import Final, Literal
+from uuid import UUID
 
 from attrs import define
 import httpx2
@@ -16,9 +17,10 @@ import httpx2
 from src.config import get_logger
 from src.config.constants import SpotifyConstants
 from src.domain.entities import Track
-from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
+from src.domain.entities.likes import LikeResult, LikeToRemove
 from src.infrastructure.connectors._shared.http_client import got_no_answer
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
+from src.infrastructure.connectors.spotify.conversions import track_uri
 
 logger = get_logger(__name__).bind(service="spotify_library")
 
@@ -47,11 +49,7 @@ async def save_songs(
     Raises:
         ConnectorActionRequiredError: If the user or the server's owner has to act.
     """
-    uris = {
-        song.id: _uri(spotify_id)
-        for song in songs
-        if (spotify_id := song.connector_track_identifiers.get("spotify"))
-    }
+    uris = _uris(songs)
     saved = await client.check_library_contains(list(dict.fromkeys(uris.values())))
     failures = await _change(
         client, "PUT", [uri for uri, is_saved in saved.items() if not is_saved]
@@ -69,7 +67,7 @@ async def save_songs(
             )
         failure = failures.get(uri)
         if failure is None:
-            return LikeResult("liked")
+            return LikeResult("done")
         return LikeResult(
             "failed",
             failure.error,
@@ -82,31 +80,47 @@ async def save_songs(
 
 async def remove_songs(
     client: SpotifyAPIClient, likes: Sequence[LikeToRemove]
-) -> list[RemovalResult]:
+) -> list[LikeResult]:
     """Remove each song under every id that it has, with one result for each song.
 
     Raises:
         ConnectorActionRequiredError: If the user or the server's owner has to act.
     """
-    uris = dict.fromkeys(_uri(i) for like in likes for i in like.service_ids)
+    uris = dict.fromkeys(track_uri(i) for like in likes for i in like.service_ids)
     failures = await _change(client, "DELETE", list(uris))
 
-    def _result(like: LikeToRemove) -> RemovalResult:
+    def _result(like: LikeToRemove) -> LikeResult:
         if not like.service_ids:
-            return RemovalResult("unsendable")
-        failed = [failures.get(_uri(i)) for i in like.service_ids]
+            return LikeResult("unsendable")
+        failed = [failures.get(track_uri(i)) for i in like.service_ids]
         failure = next((f for f in failed if f is not None), None)
         if failure is None:
-            return RemovalResult("removed")
-        return RemovalResult(
+            return LikeResult("done")
+        return LikeResult(
             "failed", failure.error, shares_request=failure.shares_request
         )
 
     return [_result(like) for like in likes]
 
 
-def _uri(spotify_id: str) -> str:
-    return f"spotify:track:{spotify_id}"
+async def check_songs(
+    client: SpotifyAPIClient, songs: Sequence[Track]
+) -> dict[UUID, bool]:
+    """Whether each song is saved, by the song's own id.
+
+    A song without a Spotify id is left out, and so is one whose request failed.
+    """
+    uris = _uris(songs)
+    saved = await client.check_library_contains(list(dict.fromkeys(uris.values())))
+    return {song: saved[uri] for song, uri in uris.items() if uri in saved}
+
+
+def _uris(songs: Sequence[Track]) -> dict[UUID, str]:
+    return {
+        song.id: track_uri(spotify_id)
+        for song in songs
+        if (spotify_id := song.connector_track_identifiers.get("spotify"))
+    }
 
 
 async def _change(

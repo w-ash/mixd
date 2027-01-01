@@ -143,8 +143,6 @@ class TrackMapper(BaseModelMapper[DBTrack, Track]):
             )
 
         for like in active_likes:
-            if like.taken_back_at is not None:
-                continue
             service = like.service
             if service not in connector_metadata:
                 connector_metadata[service] = {}

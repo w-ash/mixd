@@ -25,7 +25,6 @@ from src.domain.entities.likes import (
     LikeResult,
     LikesPage,
     LikeToRemove,
-    RemovalResult,
 )
 from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
@@ -112,7 +111,7 @@ class LikesWriter(Protocol):
         """
         ...
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         """Take each like back, with one result for each, in the order given.
 
         A song is ``removed`` when the like is gone from every id that it has there,

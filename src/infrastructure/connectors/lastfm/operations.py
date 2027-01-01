@@ -23,7 +23,7 @@ from attrs import define, field
 
 from src.config import get_logger, settings
 from src.domain.entities import Track
-from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
+from src.domain.entities.likes import LikeResult, LikeToRemove
 from src.domain.entities.track import UNKNOWN_ARTIST
 from src.domain.exceptions import ConnectorActionRequiredError
 from src.domain.matching.batch_answers import BatchAnswers
@@ -327,7 +327,7 @@ class LastFMOperations:
                     error=str(exc),
                 )
                 return LikeResult("failed", str(exc), may_be_there=got_no_answer(exc))
-            return LikeResult("liked")
+            return LikeResult("done")
 
         # track.love is a write endpoint: keep bursts modest regardless of the
         # read-path concurrency setting; the client rate limiter paces the rest.
@@ -338,17 +338,17 @@ class LastFMOperations:
             unwrap=(ConnectorActionRequiredError,),
         )
 
-    async def unlove_tracks(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def unlove_tracks(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         """Take the love of every song back, with one result for each, in order.
 
         Last.fm knows a song by its names, so each spelling that it has for the song
         goes, and the one that mixd loves it by.
         """
 
-        async def _unlove(like: LikeToRemove) -> RemovalResult:
+        async def _unlove(like: LikeToRemove) -> LikeResult:
             names = _names_on_lastfm(like)
             if not names:
-                return RemovalResult("unsendable")
+                return LikeResult("unsendable")
             try:
                 for artist, title in names:
                     await self.client.unlove_track(artist, title)
@@ -360,8 +360,8 @@ class LastFMOperations:
                     title=like.song.title,
                     error=str(exc),
                 )
-                return RemovalResult("failed", str(exc))
-            return RemovalResult("removed")
+                return LikeResult("failed", str(exc))
+            return LikeResult("done")
 
         return await bounded_fan_out(
             likes,

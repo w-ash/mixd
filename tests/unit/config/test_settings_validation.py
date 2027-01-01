@@ -98,7 +98,7 @@ class TestConnectorAPIConfigNesting:
 
     def test_spotify_overrides(self):
         config = APIConfig()
-        assert config.spotify.batch_size == 50
+        assert config.spotify.batch_size == 40
         assert config.spotify.concurrency == 50
         assert config.spotify.retry_count == 6
         assert config.spotify.retry_base_delay == 1.0

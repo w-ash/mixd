@@ -24,7 +24,6 @@ from src.domain.entities.likes import (
     LikeResult,
     LikesPage,
     LikeToRemove,
-    RemovalResult,
 )
 from src.domain.entities.playback import Playback, PlaybackAction
 from src.domain.entities.shared import JsonValue
@@ -57,6 +56,7 @@ from src.infrastructure.connectors.spotify.conversions import (
     spotify_album_payload,
 )
 from src.infrastructure.connectors.spotify.library_writes import (
+    check_songs,
     remove_songs,
     save_songs,
 )
@@ -227,7 +227,7 @@ class SpotifyConnector:
     async def create_playlist(
         self, name: str, description: str, *, public: bool = False
     ) -> ConnectorPlaylist:
-        """Create an empty, private playlist and give its id."""
+        """Create an empty playlist."""
         return await self._playlist_writes.create_playlist(
             name, description, public=public
         )
@@ -257,19 +257,8 @@ class SpotifyConnector:
     # User Library Operations - Delegate to client/operations
 
     async def check_likes(self, songs: Sequence[Track]) -> dict[UUID, bool]:
-        """Whether each song is saved in the user's library, by the song's own id.
-
-        A song without a Spotify id is left out, and so is one whose request failed.
-        """
-        uris = {
-            song.id: f"spotify:track:{spotify_id}"
-            for song in songs
-            if (spotify_id := song.connector_track_identifiers.get("spotify"))
-        }
-        saved = await self._client.check_library_contains(
-            list(dict.fromkeys(uris.values()))
-        )
-        return {song: saved[uri] for song, uri in uris.items() if uri in saved}
+        """Whether each song is saved in the user's library, by the song's own id."""
+        return await check_songs(self._client, songs)
 
     async def get_likes(self, cursor: str | None = None) -> LikesPage:
         """Read one page of the user's saved tracks, the latest first."""
@@ -279,7 +268,7 @@ class SpotifyConnector:
         """Save every song in the user's library, which is a like on Spotify."""
         return await save_songs(self._client, songs)
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         """Take every song out of the user's library, under each of its ids."""
         return await remove_songs(self._client, likes)
 

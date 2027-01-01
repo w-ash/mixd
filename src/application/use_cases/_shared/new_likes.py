@@ -2,20 +2,14 @@
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Final
 from uuid import UUID
 
 from src.application.use_cases._shared.given_ratings import give_ratings
-from src.application.use_cases._shared.like_means import load_like_means
+from src.application.use_cases._shared.like_means import turned_down_after_like
 from src.domain.entities.connector import ConnectorDescriptor
-from src.domain.entities.preference import (
-    PreferenceState,
-    turned_down_since,
-)
+from src.domain.entities.preference import LikeMeans
 from src.domain.entities.track import TrackLike
 from src.domain.repositories.uow import UnitOfWorkProtocol
-
-_EVER: Final = datetime.min.replace(tzinfo=UTC)
 
 
 def is_new_like(
@@ -49,13 +43,14 @@ async def record_new_likes(
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
+    means: LikeMeans,
     set_after: datetime | None = None,
 ) -> None:
     """Store new likes, by song with the date of each, and rate the songs by them.
 
-    A song gets at least the rating that a like there means to the user. If the user
-    turned it down by hand after the like, that rating stands, and the next export
-    takes the like back where mixd sends likes to the service.
+    A song gets at least ``means``, the rating that a like there means to the user. If
+    the user turned it down by hand after the like, that rating stands, and the next
+    export takes the like back where mixd sends likes to the service.
 
     A service that gives no date leaves the order open: then a song that was turned
     down keeps both, its rating and the like. ``set_after`` settles it, if the caller
@@ -65,23 +60,22 @@ async def record_new_likes(
     """
     if not likes:
         return
-    means = (await load_like_means(uow, user_id=user_id))[service.name]
     # The ratings are locked before the likes, as a change by hand does it.
     rated = await uow.get_preference_repository().get_preferences(
         list(likes), user_id=user_id, for_update=True
     )
     now = datetime.now(UTC)
-    desired: dict[UUID, tuple[PreferenceState | None, datetime]] = {
-        song: (means, liked_at or now)
-        for song, liked_at in likes.items()
-        if liked_at or not turned_down_since(rated.get(song), set_after or _EVER)
-    }
     rated |= await give_ratings(
-        desired, rated, uow, user_id=user_id, source="service_import"
+        {song: (means, liked_at) for song, liked_at in likes.items()},
+        rated,
+        uow,
+        user_id=user_id,
+        source="service_import",
+        undated_since=set_after,
     )
 
     like_repo = uow.get_like_repository()
-    _ = await like_repo.save_track_likes_batch(
+    await like_repo.save_track_likes_batch(
         [(song, service.name, liked_at) for song, liked_at in likes.items()],
         user_id=user_id,
     )
@@ -89,9 +83,9 @@ async def record_new_likes(
         await like_repo.ask_removals(
             [
                 # Dated by the rating, so that a like set after it is a new one.
-                (song, service.name, rated[song].preferred_at)
-                for song, (_, liked_at) in desired.items()
-                if turned_down_since(rated.get(song), liked_at)
+                (song, service.name, rated[song].preferred_at, None)
+                for song, liked_at in likes.items()
+                if turned_down_after_like(rated.get(song), liked_at or now)
             ],
             user_id=user_id,
         )

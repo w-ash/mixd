@@ -326,14 +326,14 @@ class APIConfig(BaseModel):
     )
     spotify: ConnectorAPIConfig = Field(
         default_factory=lambda: ConnectorAPIConfig(
-            batch_size=50,
+            batch_size=40,
             concurrency=50,
             rate_limit=12.0,
             retry_count=6,
             retry_base_delay=1.0,
             retry_max_delay=60.0,
         ),
-        description="Spotify API tuning. Higher retry count + delay to survive rate limit windows during large library imports. Rate limit raised from 5/s after measuring zero 429s at a sustained 5.9/s burst; Spotify meters over an unpublished rolling 30s window, so the rate is self-correcting rather than exact — a 429 both honors Retry-After and brakes every concurrent caller via ConnectorRateLimiter.pause_for.",
+        description="Spotify API tuning. batch_size is the most that /me/library takes in one request. Higher retry count + delay to survive rate limit windows during large library imports. Rate limit raised from 5/s after measuring zero 429s at a sustained 5.9/s burst; Spotify meters over an unpublished rolling 30s window, so the rate is self-correcting rather than exact — a 429 both honors Retry-After and brakes every concurrent caller via ConnectorRateLimiter.pause_for.",
     )
     # MusicBrainz sends X-RateLimit-{Limit,Remaining,Reset} but must NOT get a
     # rate_remaining_header: the header is undocumented, the window is ~1-2s,

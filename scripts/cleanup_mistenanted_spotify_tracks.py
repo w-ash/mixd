@@ -111,7 +111,10 @@ import typer
 from scripts._owner_target import confirm_repair_target
 from src.config import get_logger, setup_script_logger
 from src.config.constants import BusinessLimits
-from src.infrastructure.persistence.database.live_rows import INCLUDE_SUPERSEDED
+from src.infrastructure.persistence.database.live_rows import (
+    INCLUDE_SUPERSEDED,
+    INCLUDE_TAKEN_BACK,
+)
 from src.infrastructure.persistence.database.models import (
     DBConnectorPlay,
     DBMatchReview,
@@ -279,7 +282,10 @@ async def _sizing_report(user: str, track_ids: Sequence[UUID]) -> dict[str, int]
     # Dependents the import path never writes for freshly created canonicals —
     # each is expected ≈0, and a non-zero count is worth reading before --apply.
     expected_empty_tables = {
-        "track_likes_expected_0": _user_scoped(DBTrackLike, DBTrackLike.track_id),
+        # Also the likes that mixd took back: their rows stand in the way too.
+        "track_likes_expected_0": lambda batch: _user_scoped(
+            DBTrackLike, DBTrackLike.track_id
+        )(batch).execution_options(**{INCLUDE_TAKEN_BACK: True}),
         "playlist_tracks_expected_0": lambda batch: (
             select(func.count())
             .select_from(DBPlaylistTrack)

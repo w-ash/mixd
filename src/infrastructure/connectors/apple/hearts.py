@@ -19,7 +19,6 @@ from src.domain.entities.likes import (
     LikeResult,
     LikesPage,
     LikeToRemove,
-    RemovalResult,
 )
 from src.domain.exceptions import (
     ConnectorActionRequiredError,
@@ -145,31 +144,21 @@ async def send_hearts(
         if apple_id is None:
             return LikeResult("unsendable")
         if apple_id not in ratings:
-            return LikeResult(
-                "failed",
-                _NO_RATING_TOLD,
-                shares_request=True,
-            )
+            return LikeResult("failed", _NO_RATING_TOLD, shares_request=True)
         if ratings[apple_id] == _DISLIKED:
             return LikeResult("unsendable")
         if ratings[apple_id] == _LIKED:
-            return LikeResult("liked")
+            return LikeResult("done")
         try:
             await client.like_song(apple_id)
-        except httpx2.HTTPStatusError as error:
-            status = error.response.status_code
-            if status in _REFUSED_FOR_GOOD:
+        except (httpx2.HTTPError, ServiceUnavailableError) as error:
+            if (
+                isinstance(error, httpx2.HTTPStatusError)
+                and error.response.status_code in _REFUSED_FOR_GOOD
+            ):
                 return LikeResult("unsendable")
-            return LikeResult(
-                "failed",
-                f"Apple Music refused it (HTTP {status})",
-                may_be_there=got_no_answer(error),
-            )
-        except httpx2.RequestError:
-            return LikeResult("failed", "Apple Music did not answer", may_be_there=True)
-        except ServiceUnavailableError as error:
-            return LikeResult("failed", str(error))
-        return LikeResult("liked")
+            return _failed(error)
+        return LikeResult("done")
 
     return await bounded_fan_out(
         songs,
@@ -181,7 +170,7 @@ async def send_hearts(
 
 async def remove_hearts(
     client: AppleMusicAPIClient, likes: Sequence[LikeToRemove]
-) -> list[RemovalResult]:
+) -> list[LikeResult]:
     """Take the heart from each id of a song, with one result for each song.
 
     Apple has one request that deletes a rating, whatever it says. So only an id that
@@ -196,24 +185,18 @@ async def remove_hearts(
         list(dict.fromkeys(apple_id for like in likes for apple_id in like.service_ids))
     )
 
-    async def _remove(like: LikeToRemove) -> RemovalResult:
+    async def _remove(like: LikeToRemove) -> LikeResult:
         if not like.service_ids:
-            return RemovalResult("unsendable")
+            return LikeResult("unsendable")
         if any(apple_id not in ratings for apple_id in like.service_ids):
-            return RemovalResult("failed", _NO_RATING_TOLD, shares_request=True)
+            return LikeResult("failed", _NO_RATING_TOLD, shares_request=True)
         try:
             for apple_id in like.service_ids:
                 if ratings[apple_id] == _LIKED:
                     await client.unlike_song(apple_id)
-        except httpx2.HTTPStatusError as error:
-            return RemovalResult(
-                "failed", f"Apple Music refused it (HTTP {error.response.status_code})"
-            )
-        except httpx2.RequestError:
-            return RemovalResult("failed", "Apple Music did not answer")
-        except ServiceUnavailableError as error:
-            return RemovalResult("failed", str(error))
-        return RemovalResult("removed")
+        except (httpx2.HTTPError, ServiceUnavailableError) as error:
+            return _failed(error)
+        return LikeResult("done")
 
     return await bounded_fan_out(
         likes,
@@ -221,6 +204,18 @@ async def remove_hearts(
         concurrency=settings.api.apple.concurrency,
         unwrap=(ConnectorActionRequiredError,),
     )
+
+
+def _failed(error: httpx2.HTTPError | ServiceUnavailableError) -> LikeResult:
+    """A change of one song that can work the next time."""
+    match error:
+        case httpx2.HTTPStatusError():
+            why = f"Apple Music refused it (HTTP {error.response.status_code})"
+        case httpx2.HTTPError():
+            why = "Apple Music did not answer"
+        case ServiceUnavailableError():
+            why = str(error)
+    return LikeResult("failed", why, may_be_there=got_no_answer(error))
 
 
 async def check_hearts(

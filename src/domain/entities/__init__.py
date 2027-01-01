@@ -79,7 +79,7 @@ from .schedule import (
 from .shared import MetricValue, ensure_utc, utc_now_factory
 
 # Sourced metadata (shared by preferences, tags, playlist metadata)
-from .sourced_metadata import SOURCE_PRIORITY, MetadataSource, should_override
+from .sourced_metadata import SOURCE_PRIORITY, MetadataSource
 
 # Summary metrics
 from .summary_metrics import SummaryMetric, SummaryMetricCollection
@@ -194,6 +194,5 @@ __all__ = [
     "is_various_artists",
     "normalize_tag",
     "parse_tag",
-    "should_override",
     "utc_now_factory",
 ]

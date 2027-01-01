@@ -16,7 +16,7 @@ from attrs import define, field
 from src.config import BusinessLimits, get_logger, settings
 from src.domain.entities import ConnectorTrack, Track
 from src.domain.entities.connector import LikeTraits, StoredSignIn
-from src.domain.entities.likes import LikeResult, LikeToRemove, RemovalResult
+from src.domain.entities.likes import LikeResult, LikeToRemove
 from src.domain.entities.shared import JsonValue
 from src.domain.matching.batch_answers import BatchAnswers
 from src.infrastructure.connectors.lastfm.client import LastFMAPIClient
@@ -107,7 +107,7 @@ class LastFMConnector:
         """Love every song. A like of mixd is a love on Last.fm."""
         return await self._operations.love_tracks(songs)
 
-    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[RemovalResult]:
+    async def remove_likes(self, likes: Sequence[LikeToRemove]) -> list[LikeResult]:
         """Take the love of every song back, under each name that it has there."""
         return await self._operations.unlove_tracks(likes)
 

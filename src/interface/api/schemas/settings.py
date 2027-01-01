@@ -1,12 +1,8 @@
 """Schemas for user settings endpoints."""
 
-from typing import Literal
-
 from pydantic import BaseModel, Field
 
-# What a like means on a service. A new like there gives a song at least this rating,
-# and mixd likes the songs there that have it or a better one.
-type LikeMeans = Literal["yah", "star"]
+from src.domain.entities.preference import LikeMeans
 
 
 class UserSettingsResponse(BaseModel):

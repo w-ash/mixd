@@ -28,13 +28,10 @@ from src.infrastructure.connectors._shared.playlist_writes import (
 from src.infrastructure.connectors.spotify.client import SpotifyAPIClient
 from src.infrastructure.connectors.spotify.conversions import (
     convert_spotify_playlist_to_connector,
+    track_uri,
 )
 
 logger = get_logger(__name__).bind(service="spotify_playlist_writes")
-
-
-def _uri(song_id: str) -> str:
-    return f"spotify:track:{song_id}"
 
 
 def _as_requests(
@@ -93,7 +90,7 @@ class SpotifyPlaylistWrites:
 
         async def _add(batch: list[str]) -> str:
             return await self.client.playlist_add_items(
-                playlist_id, [_uri(song_id) for song_id in batch]
+                playlist_id, [track_uri(song_id) for song_id in batch]
             )
 
         return await add_in_batches(song_ids, self._most, _add, report)
@@ -134,11 +131,11 @@ class SpotifyPlaylistWrites:
             case PlaylistEditType.ADD:
                 return await self.client.playlist_add_items(
                     playlist_id,
-                    [_uri(edit.song_id) for edit in request],
+                    [track_uri(edit.song_id) for edit in request],
                     first.position,
                 )
             case PlaylistEditType.REMOVE:
-                uris = dict.fromkeys(_uri(edit.song_id) for edit in request)
+                uris = dict.fromkeys(track_uri(edit.song_id) for edit in request)
                 return await self.client.playlist_remove_items(playlist_id, [*uris])
             case PlaylistEditType.MOVE:
                 stood = (

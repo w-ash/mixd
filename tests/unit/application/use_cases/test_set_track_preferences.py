@@ -22,13 +22,10 @@ from tests.fixtures import make_mock_uow, make_track_preference
 _CHOSEN_AT = datetime(2024, 10, 1, tzinfo=UTC)
 
 
-def _cmd(
-    *changes: tuple[UUID, str | None], source: str = "manual"
-) -> SetTrackPreferencesCommand:
+def _cmd(*changes: tuple[UUID, str | None]) -> SetTrackPreferencesCommand:
     return SetTrackPreferencesCommand(
         user_id="default",
         changes=[PreferenceChange(track_id=tid, state=state) for tid, state in changes],
-        source=source,
         preferred_at=_CHOSEN_AT,
     )
 
@@ -133,22 +130,6 @@ class TestNothingToWrite:
         assert result.changed_count == 0
         assert _written(uow) == []
         assert _events(uow) == []
-
-    async def test_refused_import_reports_the_stored_state(self) -> None:
-        """The priority matrix is domain-tested; here the refusal is reported."""
-        track_id = uuid7()
-        uow = _uow(
-            make_track_preference(track_id=track_id, state="nah"), owned={track_id}
-        )
-
-        result = await SetTrackPreferencesUseCase().execute(
-            _cmd((track_id, "star"), source="service_import"), uow
-        )
-
-        assert result.outcomes == [
-            PreferenceOutcome(track_id=track_id, state="nah", changed=False)
-        ]
-        assert _written(uow) == []
 
     async def test_one_track_not_owned_rejects_the_whole_batch(self) -> None:
         mine, not_mine = uuid7(), uuid7()

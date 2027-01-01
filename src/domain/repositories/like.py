@@ -16,6 +16,10 @@ from src.domain.entities import (
 )
 from src.domain.entities.preference import PreferenceState
 
+type LikeRequest = tuple[UUID, str, datetime, PreferenceState | None]
+"""A like to take back: the song, the service, when the user turned the song down, and
+its rating before that. No rating also stands for one that nobody knows."""
+
 
 class LikeRepositoryProtocol(Protocol):
     """Repository interface for like persistence operations."""
@@ -25,7 +29,7 @@ class LikeRepositoryProtocol(Protocol):
         likes: list[tuple[UUID, str, datetime | None]],
         *,
         user_id: str,
-    ) -> Awaitable[list[TrackLike]]:
+    ) -> Awaitable[None]:
         """Insert or refresh like rows in bulk.
 
         A refreshed one is a like again: not to be taken back, nor taken back already.
@@ -34,9 +38,6 @@ class LikeRepositoryProtocol(Protocol):
             likes: List of (track_id, service, liked_at) tuples. A ``None``
                 ``liked_at`` is stamped with the current time.
             user_id: Owner's user ID.
-
-        Returns:
-            List of saved TrackLike domain objects.
         """
         ...
 
@@ -58,12 +59,6 @@ class LikeRepositoryProtocol(Protocol):
         """
         ...
 
-    def get_likes(
-        self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str
-    ) -> Awaitable[list[TrackLike]]:
-        """The likes of these songs on the given services, with their dates."""
-        ...
-
     def count_liked_tracks_by_service(
         self,
         services: Sequence[str],
@@ -83,11 +78,8 @@ class LikeRepositoryProtocol(Protocol):
 
     def get_unsynced_likes(
         self, service: str, states: Collection[PreferenceState], *, user_id: str
-    ) -> Awaitable[dict[UUID, datetime]]:
-        """The songs with one of these ratings and no like on the service.
-
-        Gives when the user formed each opinion, which is the date of its like.
-        """
+    ) -> Awaitable[list[UUID]]:
+        """The songs with one of these ratings and no like on the service."""
         ...
 
     def count_likes_to_send(
@@ -150,18 +142,27 @@ class LikeRepositoryProtocol(Protocol):
         ...
 
     def ask_removals(
-        self, likes: Sequence[tuple[UUID, str, datetime]], *, user_id: str
+        self, likes: Sequence[LikeRequest], *, user_id: str
     ) -> Awaitable[None]:
-        """Mark (track_id, service) pairs, for the next export to take back.
+        """Mark likes, for the next export to take back. One with no row is ignored.
 
-        The date says when the user turned the song down. Pairs with no row are ignored.
+        A like that waits for that already gets the new date and keeps its earlier
+        rating: the request goes on, until something else has rated the song.
         """
         ...
 
     def cancel_removals(
-        self, likes: Sequence[tuple[UUID, str]], *, user_id: str
+        self,
+        likes: Sequence[tuple[UUID, str]],
+        *,
+        user_id: str,
+        unless_before: Mapping[str, Collection[PreferenceState]] | None = None,
     ) -> Awaitable[None]:
-        """Clear the marks of these likes."""
+        """Clear the marks of these likes.
+
+        ``unless_before`` has ratings for each service: a like stays marked if the song
+        had one of them before the request.
+        """
         ...
 
     def cancel_removals_of_rated(

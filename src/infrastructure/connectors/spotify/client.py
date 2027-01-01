@@ -731,23 +731,24 @@ class SpotifyAPIClient(BaseAPIClient):
         Raises:
             httpx2.HTTPError: If it failed. It can have worked all the same.
         """
+        data = await self._write(
+            operation, self._request_json, method, path, None, body
+        )
+        return data or {}
+
+    async def _write[*Ts, R](
+        self, operation: str, impl: Callable[[*Ts], Awaitable[R]], *args: *Ts
+    ) -> R | None:
+        """Send one change, once, and raise if it failed."""
         try:
-            data = await self._api_call(
-                operation,
-                self._request_json,
-                method,
-                path,
-                None,
-                body,
-                suppress=(),
-                repeat=False,
+            return await self._api_call(
+                operation, impl, *args, suppress=(), repeat=False
             )
         except httpx2.HTTPStatusError as exc:
             surfaced = self._surface_suppressed_error(exc)
             if surfaced is not None:
                 raise surfaced from exc
             raise
-        return data or {}
 
     async def create_playlist(
         self, name: str, description: str, *, public: bool = False
@@ -889,22 +890,12 @@ class SpotifyAPIClient(BaseAPIClient):
         Raises:
             httpx2.HTTPError: If Spotify refused it or gave no answer.
         """
-        try:
-            _ = await self._api_call(
-                "save_to_spotify_library"
-                if method == "PUT"
-                else "remove_from_spotify_library",
-                self._change_library_impl,
-                method,
-                uris,
-                suppress=(),
-                repeat=False,
-            )
-        except httpx2.HTTPStatusError as exc:
-            surfaced = self._surface_suppressed_error(exc)
-            if surfaced is not None:
-                raise surfaced from exc
-            raise
+        operation = (
+            "save_to_spotify_library"
+            if method == "PUT"
+            else "remove_from_spotify_library"
+        )
+        _ = await self._write(operation, self._change_library_impl, method, uris)
 
     async def _change_library_impl(self, method: str, uris: str) -> None:
         """Pure implementation without retry logic."""

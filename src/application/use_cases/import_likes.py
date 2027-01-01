@@ -16,11 +16,13 @@ from src.application.services.track_resolution import TrackResolutionService
 from src.application.use_cases._shared.after_import import complete_after_import
 from src.application.use_cases._shared.batch_commit import commit_batch
 from src.application.use_cases._shared.connector_resolver import resolve_likes_reader
+from src.application.use_cases._shared.like_means import load_like_means
 from src.application.use_cases._shared.new_likes import is_new_like, record_new_likes
 from src.config import get_logger
 from src.domain.entities import OperationResult
 from src.domain.entities.likes import LikesPage
 from src.domain.entities.operations import UNSET, checkpoint_time
+from src.domain.entities.preference import LikeMeans
 from src.domain.entities.progress import (
     NullProgressEmitter,
     ProgressEmitter,
@@ -129,6 +131,7 @@ class ImportLikesUseCase:
         )
         read_until = None if command.force else last_complete
 
+        means = (await load_like_means(uow, user_id=command.user_id))[command.connector]
         tally = _Tally()
         pages = seen = total = 0
         shrank = False
@@ -144,7 +147,7 @@ class ImportLikesUseCase:
                 )
             )
             page = await reader.get_likes(cursor)
-            await self._save_page(page, command, uow, tally, last_complete)
+            await self._save_page(page, command, uow, tally, last_complete, means)
             await commit_batch(uow)
 
             seen += len(page.songs) + page.empty
@@ -196,6 +199,7 @@ class ImportLikesUseCase:
         uow: UnitOfWorkProtocol,
         tally: _Tally,
         last_complete: datetime | None,
+        means: LikeMeans,
     ) -> None:
         """Store the likes of one page that are new here.
 
@@ -255,6 +259,7 @@ class ImportLikesUseCase:
             uow.get_service_connector_provider().describe(service),
             uow,
             user_id=user_id,
+            means=means,
             set_after=last_complete,
         )
         tally.imported += len(new)

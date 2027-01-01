@@ -14,8 +14,10 @@ from sqlalchemy import (
     ColumnElement,
     String,
     and_,
+    case,
     delete,
     exists,
+    false,
     func,
     or_,
     select,
@@ -28,7 +30,12 @@ from src.config import get_logger
 from src.domain.entities import TrackLike
 from src.domain.entities.preference import PreferenceState
 from src.domain.entities.track import UNKNOWN_ARTIST
-from src.infrastructure.persistence.database.live_rows import live_only
+from src.domain.repositories.like import LikeRequest
+from src.infrastructure.persistence.database.live_rows import (
+    INCLUDE_TAKEN_BACK,
+    is_a_like,
+    live_only,
+)
 from src.infrastructure.persistence.database.models import (
     DBResolutionNegative,
     DBTrack,
@@ -62,8 +69,10 @@ TrackLikeMapper = SimpleMapperFactory.create(
 
 type _Rows = type[DBTrackLike | DBTrackPreference]
 
-# The row is a like, and not the trace of one that mixd took back.
-_IS_A_LIKE = DBTrackLike.taken_back_at.is_(None)
+_RATES_THE_SONG = and_(
+    DBTrackPreference.user_id == DBTrackLike.user_id,
+    DBTrackPreference.track_id == DBTrackLike.track_id,
+)
 
 
 def _is_rated(states: Collection[PreferenceState]) -> ColumnElement[bool]:
@@ -73,10 +82,8 @@ def _is_rated(states: Collection[PreferenceState]) -> ColumnElement[bool]:
 def _not_liked_on(service: str) -> ColumnElement[bool]:
     """No like of the rated song exists on ``service``."""
     return ~exists().where(
-        DBTrackLike.user_id == DBTrackPreference.user_id,
-        DBTrackLike.track_id == DBTrackPreference.track_id,
+        _RATES_THE_SONG,
         DBTrackLike.service == service,
-        _IS_A_LIKE,
     )
 
 
@@ -109,6 +116,16 @@ def _has_an_artist(song: _Rows) -> ColumnElement[bool]:
     return exists().where(DBTrack.id == song.track_id, first != UNKNOWN_ARTIST)
 
 
+def _rated_by_itself_since() -> ColumnElement[bool]:
+    """A service or a playlist has rated the song since the request."""
+    return exists().where(
+        DBTrackPreferenceEvent.user_id == DBTrackLike.user_id,
+        DBTrackPreferenceEvent.track_id == DBTrackLike.track_id,
+        DBTrackPreferenceEvent.source != "manual",
+        DBTrackPreferenceEvent.created_at > DBTrackLike.removal_asked_at,
+    )
+
+
 def _is_to_take_back(
     service: str, states: Collection[PreferenceState], *, by_id: bool
 ) -> ColumnElement[bool]:
@@ -118,23 +135,14 @@ def _is_to_take_back(
     came from a service or a playlist after the request ends it, also when that rating
     is gone again.
     """
-    rating = and_(
-        DBTrackPreference.user_id == DBTrackLike.user_id,
-        DBTrackPreference.track_id == DBTrackLike.track_id,
-    )
     return and_(
         DBTrackLike.service == service,
-        _IS_A_LIKE,
         DBTrackLike.removal_asked_at.is_not(None),
         ~exists().where(
-            rating, or_(_is_rated(states), DBTrackPreference.source != "manual")
+            _RATES_THE_SONG,
+            or_(_is_rated(states), DBTrackPreference.source != "manual"),
         ),
-        ~exists().where(
-            DBTrackPreferenceEvent.user_id == DBTrackLike.user_id,
-            DBTrackPreferenceEvent.track_id == DBTrackLike.track_id,
-            DBTrackPreferenceEvent.source != "manual",
-            DBTrackPreferenceEvent.created_at > DBTrackLike.removal_asked_at,
-        ),
+        ~_rated_by_itself_since(),
         _has_an_id(DBTrackLike, service) if by_id else _has_an_artist(DBTrackLike),
     )
 
@@ -149,18 +157,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             model_class=DBTrackLike,
             mapper=TrackLikeMapper(),
         )
-
-    @db_operation("get_likes")
-    async def get_likes(
-        self, track_ids: Sequence[UUID], services: Sequence[str], *, user_id: str
-    ) -> list[TrackLike]:
-        """The likes of these songs on the given services, with their dates."""
-        return await self.find_by([
-            self.model_class.track_id.in_(track_ids),
-            self.model_class.user_id == user_id,
-            self.model_class.service.in_(services),
-            _IS_A_LIKE,
-        ])
 
     @db_operation("count_liked_tracks_by_service")
     async def count_liked_tracks_by_service(
@@ -182,7 +178,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             .where(
                 DBTrackLike.service.in_(services),
                 DBTrackLike.user_id == user_id,
-                _IS_A_LIKE,
             )
             .group_by(DBTrackLike.service)
         )
@@ -193,16 +188,16 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
     @db_operation("get_unsynced_likes")
     async def get_unsynced_likes(
         self, service: str, states: Collection[PreferenceState], *, user_id: str
-    ) -> dict[UUID, datetime]:
+    ) -> list[UUID]:
         """The songs with one of these ratings and no like on the service."""
-        rows = await self.session.execute(
-            select(DBTrackPreference.track_id, DBTrackPreference.preferred_at).where(
+        songs = await self.session.scalars(
+            select(DBTrackPreference.track_id).where(
                 DBTrackPreference.user_id == user_id,
                 _is_rated(states),
                 _not_liked_on(service),
             )
         )
-        return dict(rows.tuples().all())
+        return list(songs)
 
     @db_operation("count_likes_to_send")
     async def count_likes_to_send(
@@ -284,11 +279,16 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         """What is on record for each song, also the likes that mixd took back."""
         if not track_ids:
             return {}
-        records = await self.find_by([
-            DBTrackLike.track_id.in_(track_ids),
-            DBTrackLike.user_id == user_id,
-            DBTrackLike.service == service,
-        ])
+        rows = await self.session.scalars(
+            select(DBTrackLike)
+            .where(
+                DBTrackLike.track_id.in_(track_ids),
+                DBTrackLike.user_id == user_id,
+                DBTrackLike.service == service,
+            )
+            .execution_options(**{INCLUDE_TAKEN_BACK: True})
+        )
+        records = await self.mapper.map_collection(list(rows))
         return {record.track_id: record for record in records}
 
     @db_operation("mark_taken_back")
@@ -308,10 +308,8 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         )
 
     @db_operation("ask_removals")
-    async def ask_removals(
-        self, likes: Sequence[tuple[UUID, str, datetime]], *, user_id: str
-    ) -> None:
-        """Mark likes, for the next export to take back. Pairs with no row are ignored."""
+    async def ask_removals(self, likes: Sequence[LikeRequest], *, user_id: str) -> None:
+        """Mark likes, for the next export to take back. One with no row is ignored."""
         if not likes:
             return
         asked = batch_table(
@@ -320,8 +318,12 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
                 DBTrackLike.track_id,
                 DBTrackLike.service,
                 DBTrackLike.removal_asked_at,
+                DBTrackLike.rating_before,
             ],
             likes,
+        )
+        goes_on = and_(
+            DBTrackLike.removal_asked_at.is_not(None), ~_rated_by_itself_since()
         )
         await self.session.execute(
             update(DBTrackLike)
@@ -329,25 +331,46 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
                 DBTrackLike.user_id == user_id,
                 DBTrackLike.track_id == asked.c.track_id,
                 DBTrackLike.service == asked.c.service,
-                _IS_A_LIKE,
+                is_a_like(DBTrackLike),
             )
-            .values(removal_asked_at=asked.c.removal_asked_at)
+            .values(
+                removal_asked_at=asked.c.removal_asked_at,
+                rating_before=case(
+                    (goes_on, DBTrackLike.rating_before), else_=asked.c.rating_before
+                ),
+            )
         )
 
     @db_operation("cancel_removals")
     async def cancel_removals(
-        self, likes: Sequence[tuple[UUID, str]], *, user_id: str
+        self,
+        likes: Sequence[tuple[UUID, str]],
+        *,
+        user_id: str,
+        unless_before: Mapping[str, Collection[PreferenceState]] | None = None,
     ) -> None:
-        """Clear the marks of these likes."""
+        """Clear the marks of these likes, but for some ratings before the request."""
         if not likes:
             return
+        stays = or_(
+            false(),
+            *(
+                and_(
+                    DBTrackLike.service == service,
+                    DBTrackLike.rating_before.is_not(None),
+                    DBTrackLike.rating_before.in_(states),
+                )
+                for service, states in (unless_before or {}).items()
+            ),
+        )
         await self.session.execute(
             update(DBTrackLike)
             .where(
                 DBTrackLike.user_id == user_id,
                 DBTrackLike.removal_asked_at.is_not(None),
-                _IS_A_LIKE,
+                is_a_like(DBTrackLike),
                 in_batch([DBTrackLike.track_id, DBTrackLike.service], likes),
+                ~stays,
             )
             .values(removal_asked_at=None)
         )
@@ -363,12 +386,8 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
                 DBTrackLike.user_id == user_id,
                 DBTrackLike.service == service,
                 DBTrackLike.removal_asked_at.is_not(None),
-                _IS_A_LIKE,
-                exists().where(
-                    DBTrackPreference.user_id == DBTrackLike.user_id,
-                    DBTrackPreference.track_id == DBTrackLike.track_id,
-                    _is_rated(states),
-                ),
+                is_a_like(DBTrackLike),
+                exists().where(_RATES_THE_SONG, _is_rated(states)),
             )
             .values(removal_asked_at=None)
         )
@@ -379,7 +398,7 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
         likes: list[tuple[UUID, str, datetime | None]],
         *,
         user_id: str,
-    ) -> list[TrackLike]:
+    ) -> None:
         """Insert or refresh like rows in bulk.
 
         A refreshed one is a like again: not to be taken back, nor taken back already.
@@ -388,9 +407,6 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             likes: List of (track_id, service, liked_at) tuples. A ``None``
                 ``liked_at`` is stamped with the current time.
             user_id: Owner's user ID.
-
-        Returns:
-            List of saved TrackLike domain objects.
         """
         now = datetime.now(UTC)
         entities: list[dict[str, object]] = [
@@ -405,12 +421,10 @@ class TrackLikeRepository(BaseRepository[DBTrackLike, TrackLike]):
             for track_id, service, liked_at in likes
         ]
 
-        if not entities:
-            return []
-
-        return await self.bulk_upsert(
+        _ = await self.bulk_upsert(
             entities=entities,
             lookup_keys=["user_id", "track_id", "service"],
+            return_models=False,
         )
 
     @db_operation("delete_track_likes_batch")

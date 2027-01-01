@@ -14,14 +14,19 @@ from src.domain.repositories.uow import UnitOfWorkProtocol
 
 
 async def give_ratings(
-    desired: Mapping[UUID, tuple[PreferenceState | None, datetime]],
+    desired: Mapping[UUID, tuple[PreferenceState | None, datetime | None]],
     rated: Mapping[UUID, TrackPreference],
     uow: UnitOfWorkProtocol,
     *,
     user_id: str,
     source: MetadataSource,
+    undated_since: datetime | None = None,
 ) -> dict[UUID, TrackPreference]:
-    """Store the ratings that the songs get. Each is new: the user just asked for it.
+    """Store the ratings that the songs get, each with the date of its signal.
+
+    A ``nah`` or ``skip`` that the user gave by hand since the signal stands. If a
+    signal has no date, it always stands, or only if it was given since
+    ``undated_since``.
 
     ``rated`` has the ratings of these songs, locked. No lock holds a rating that isn't
     there yet, so the user can rate a song for the first time meanwhile. That rating
@@ -31,7 +36,11 @@ async def give_ratings(
     """
     repo = uow.get_preference_repository()
     to_set, events = plan_preference_changes(
-        desired, rated, user_id=user_id, source=source, new_signals=desired.keys()
+        desired,
+        rated,
+        user_id=user_id,
+        source=source,
+        undated_since=undated_since,
     )
     first = [rating for rating in to_set if rating.track_id not in rated]
     added = await repo.add_first_preferences(first, user_id=user_id)
@@ -53,8 +62,12 @@ async def give_ratings(
         for song, rating in meanwhile.items()
         if rating.source != "manual"
     }
-    return (
-        given
-        | meanwhile
-        | await give_ratings(again, meanwhile, uow, user_id=user_id, source=source)
+    given_again = await give_ratings(
+        again,
+        meanwhile,
+        uow,
+        user_id=user_id,
+        source=source,
+        undated_since=undated_since,
     )
+    return given | meanwhile | given_again
