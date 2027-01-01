@@ -89,6 +89,7 @@ const NODE_TYPES: NodeTypeInfoSchema[] = [
         required: false,
         default: 100,
         options: [],
+        visible_when: { connector: ["apple"] },
       },
     ],
   },

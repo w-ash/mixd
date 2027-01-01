@@ -2,6 +2,7 @@ import { HelpCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { isNotFound } from "#/api/client";
+import { capitalize } from "#/lib/format";
 
 import { EmptyState } from "./EmptyState";
 import { QueryErrorState } from "./QueryErrorState";
@@ -33,7 +34,7 @@ export function DetailFallback({
   const heading = !error
     ? `Loading ${noun}`
     : isGone
-      ? `${noun[0].toUpperCase()}${noun.slice(1)} not found`
+      ? `${capitalize(noun)} not found`
       : `Failed to load ${noun}`;
 
   return (

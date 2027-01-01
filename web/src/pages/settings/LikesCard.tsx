@@ -10,16 +10,13 @@ import {
   useGetSettingsApiV1SettingsGet,
   usePatchSettingsApiV1SettingsPatch,
 } from "#/api/generated/settings/settings";
-import { useRunSyncTargetApiV1SyncTargetsTargetRunPost } from "#/api/generated/sync/sync";
 import { ConnectorIcon } from "#/components/shared/ConnectorIcon";
 import { PreferenceBadge } from "#/components/shared/PreferenceToggle";
 import { SegmentedControl } from "#/components/ui/segmented-control";
 import { Switch } from "#/components/ui/switch";
-import { useImportOperation } from "#/hooks/useImportOperation";
 import { getConnectorLabel } from "#/lib/connector-brand";
 import { formatCount } from "#/lib/format";
 import { pluralSuffix } from "#/lib/pluralize";
-import { SYNC_KIND_COPY } from "#/lib/sync-target";
 import {
   describeWaitingLikes,
   ExportLikesDialog,
@@ -27,6 +24,7 @@ import {
   waitingLikes,
 } from "#/pages/settings/ExportLikesDialog";
 import { OperationPanel } from "#/pages/settings/OperationCard";
+import { useSyncPanel } from "#/pages/settings/useSyncPanel";
 
 const CHOICES = [
   {
@@ -91,33 +89,6 @@ interface LikesSyncProps {
   means: LikeMeans | undefined;
 }
 
-/** One direction: what the sync does, its button, progress and schedule. */
-function useLikesSync({ target, checkpoint, means }: LikesSyncProps) {
-  const operation = useImportOperation(
-    useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
-    target.label,
-  );
-  const service = getConnectorLabel(target.service);
-  const kind = target.kind === "likes_export" ? "likes_export" : "likes";
-  const copy = SYNC_KIND_COPY[kind];
-  return {
-    operation,
-    panel: {
-      connector: target.service,
-      description: means
-        ? DIRECTION_COPY[kind][means](service)
-        : copy.describe(service),
-      checkpoint,
-      operationId: operation.operationId,
-      runId: operation.runId,
-      operationType: `sync:${target.id}`,
-      isPending: operation.isPending,
-      triggerLabel: copy.action,
-      target,
-    },
-  };
-}
-
 function DirectionTitle({
   id,
   icon: Icon,
@@ -140,19 +111,22 @@ function DirectionTitle({
 const DIRECTION = "border-t border-border-muted p-5";
 
 /** The service's likes into mixd. */
-function LikesImport(props: LikesSyncProps) {
-  const { target, checkpoint } = props;
+function LikesImport({ target, checkpoint, means }: LikesSyncProps) {
   const [startAgain, setStartAgain] = useState(false);
-  const { operation, panel } = useLikesSync(props);
+  const { operation, panel } = useSyncPanel(target, checkpoint);
   const title = useId();
+  const service = getConnectorLabel(target.service);
 
   return (
     <section aria-labelledby={title} className={DIRECTION}>
       <OperationPanel
         {...panel}
+        description={
+          means ? DIRECTION_COPY.likes[means](service) : panel.description
+        }
         heading={
           <DirectionTitle id={title} icon={ArrowDownLeft}>
-            {`Likes from ${getConnectorLabel(target.service)}`}
+            {`Likes from ${service}`}
           </DirectionTitle>
         }
         onTrigger={() =>
@@ -203,15 +177,16 @@ function LikesProgress({ checkpoint }: { checkpoint: CheckpointStatusSchema }) {
 
 /** The user's ratings out to the service. */
 function LikesExport({
+  target,
+  checkpoint,
+  means,
   isCounting,
-  ...props
 }: LikesSyncProps & {
   /** True until the checkpoints have loaded, or failed to. */
   isCounting: boolean;
 }) {
-  const { target, checkpoint } = props;
   const [isAsking, setIsAsking] = useState(false);
-  const { operation, panel } = useLikesSync(props);
+  const { operation, panel } = useSyncPanel(target, checkpoint);
   const title = useId();
   const waiting = waitingLikes(checkpoint);
 
@@ -219,6 +194,13 @@ function LikesExport({
     <section aria-labelledby={title} className={DIRECTION}>
       <OperationPanel
         {...panel}
+        description={
+          means
+            ? DIRECTION_COPY.likes_export[means](
+                getConnectorLabel(target.service),
+              )
+            : panel.description
+        }
         heading={
           <DirectionTitle id={title} icon={ArrowUpRight}>
             {target.label}

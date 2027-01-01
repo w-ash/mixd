@@ -22,8 +22,6 @@ export interface LibraryFilterState {
   tags?: string[];
   /** AND → match all tags, OR → match any. Defaults to AND. */
   tagMode?: TagMatchMode;
-  /** Maximum tracks to include in the resulting playlist. */
-  limit?: number;
 }
 
 export interface SerializerMeta {
@@ -53,7 +51,6 @@ export function filtersToWorkflowDef(
 ): WorkflowDefSchemaInput {
   const id = toWorkflowId(meta.name);
   const tasks: WorkflowTaskDefSchemaInput[] = [];
-  const limit = state.limit ?? DEFAULT_LIMIT;
 
   const tags = state.tags ?? [];
 
@@ -66,7 +63,7 @@ export function filtersToWorkflowDef(
       states: state.preference ? [state.preference] : WANTED,
       sort_by: "rated_at_desc",
       // A limit before the tag filter would lose songs that have the tag.
-      ...(tags.length === 0 && { limit }),
+      ...(tags.length === 0 && { limit: DEFAULT_LIMIT }),
     },
   });
 
@@ -94,7 +91,7 @@ export function filtersToWorkflowDef(
   tasks.push({
     id: "limit",
     type: "selector.limit_tracks",
-    config: { count: limit, method: "first" },
+    config: { count: DEFAULT_LIMIT, method: "first" },
     upstream: [lastTaskId],
   });
 

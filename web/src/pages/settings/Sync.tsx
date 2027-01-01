@@ -11,10 +11,7 @@ import type {
   CheckpointStatusSchema,
   SyncTargetSchema,
 } from "#/api/generated/model";
-import {
-  useListSyncTargetsApiV1SyncTargetsGet,
-  useRunSyncTargetApiV1SyncTargetsTargetRunPost,
-} from "#/api/generated/sync/sync";
+import { useListSyncTargetsApiV1SyncTargetsGet } from "#/api/generated/sync/sync";
 import { STALE } from "#/api/query-client";
 import { PageHeader } from "#/components/layout/PageHeader";
 import { FileUpload } from "#/components/shared/FileUpload";
@@ -22,16 +19,15 @@ import { QueryStates } from "#/components/shared/QueryStates";
 import { SectionHeader } from "#/components/shared/SectionHeader";
 import { BlocksSkeleton } from "#/components/shared/skeletons";
 import { SegmentedControl } from "#/components/ui/segmented-control";
-import { useImportOperation } from "#/hooks/useImportOperation";
-import { getConnectorLabel } from "#/lib/connector-brand";
 import { isSettled } from "#/lib/import-queue";
 import { claimRunToast } from "#/lib/operation-toast-ledger";
-import { IMPORT_MODE_COPY, SYNC_KIND_COPY } from "#/lib/sync-target";
+import { IMPORT_MODE_COPY } from "#/lib/sync-target";
 import { toasts } from "#/lib/toasts";
 import { ImportQueueManifest } from "#/pages/settings/ImportQueueManifest";
 import { LikesCard } from "#/pages/settings/LikesCard";
 import { OperationCard } from "#/pages/settings/OperationCard";
 import { PlaylistRulesSection } from "#/pages/settings/PlaylistRulesSection";
+import { useSyncPanel } from "#/pages/settings/useSyncPanel";
 
 // ─── Import Operations ──────────────────────────────────────────
 
@@ -44,27 +40,15 @@ function PlaysCard({
   checkpoint: CheckpointStatusSchema | undefined;
 }) {
   const [mode, setMode] = useState(target.modes[0]);
-  const operation = useImportOperation(
-    useRunSyncTargetApiV1SyncTargetsTargetRunPost(),
-    target.label,
-  );
-  const copy = SYNC_KIND_COPY.plays;
+  const { operation, panel } = useSyncPanel(target, checkpoint);
 
   return (
     <OperationCard
-      connector={target.service}
+      {...panel}
       title={target.label}
-      description={copy.describe(getConnectorLabel(target.service))}
-      checkpoint={checkpoint}
-      operationId={operation.operationId}
-      runId={operation.runId}
-      operationType={`sync:${target.id}`}
-      isPending={operation.isPending}
       onTrigger={() =>
         operation.trigger({ target: target.id, data: mode ? { mode } : {} })
       }
-      triggerLabel={copy.action}
-      target={target}
     >
       {mode && (
         <div>

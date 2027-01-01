@@ -1,5 +1,6 @@
 import type { AlbumSummarySchema } from "#/api/generated/model/albumSummarySchema";
 import type { AlbumTrackSchema } from "#/api/generated/model/albumTrackSchema";
+import { capitalize } from "#/lib/format";
 
 /** The size of the cover in the header of an album's or a track's page. */
 export const HERO_COVER_SIZE = "size-28 sm:size-48";
@@ -11,7 +12,7 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 const typeLabel = (type: string): string =>
-  TYPE_LABELS[type] ?? type[0].toUpperCase() + type.slice(1);
+  TYPE_LABELS[type] ?? capitalize(type);
 
 /** The kind of release, such as "EP" or "Album, Live". Null until a service states it. */
 export function albumTypeLabel({

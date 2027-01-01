@@ -463,6 +463,7 @@ export const appleStep: ApiMocks = {
             "Only for a service that can't remove songs. A run that would add more adds none and says so, because you would have to take them out by hand.",
           default: 100,
           min: 1,
+          visible_when: { connector: ["apple"] },
         }),
       ],
     },
@@ -487,9 +488,7 @@ export const publicStep: ApiMocks = {
     },
   }),
   "GET /workflows/nodes": json([
-    ...NODE_TYPES.filter(
-      ({ type }) => type !== "destination.create_playlist",
-    ),
+    ...NODE_TYPES.filter(({ type }) => type !== "destination.create_playlist"),
     {
       type: "destination.create_playlist",
       category: "destination",

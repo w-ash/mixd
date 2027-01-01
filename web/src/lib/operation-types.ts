@@ -12,6 +12,7 @@ import type { OperationRunSummarySchema } from "#/api/generated/model/operationR
 import type { SyncKind } from "#/api/generated/model/syncKind";
 import { getConnectorLabel } from "#/lib/connector-brand";
 
+import { capitalize } from "./format";
 import { pluralize } from "./pluralize";
 
 /** A group that the server filters activity by. It decides what is in each. */
@@ -67,9 +68,7 @@ function summarize(
     const count = counts[key];
     return typeof count === "number" && count > 0 ? [say(count)] : [];
   });
-  if (done.length === 0) return null;
-  const text = done.join(", ");
-  return text[0].toUpperCase() + text.slice(1);
+  return done.length === 0 ? null : capitalize(done.join(", "));
 }
 
 const PLAY_COUNT_KEYS = ["track_plays", "connector_plays", "raw_plays"];
