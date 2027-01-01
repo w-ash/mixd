@@ -112,6 +112,8 @@ class TestPlaysHistogramEndpoint:
         assert [(b["bucket_start"][:10], b["count"]) for b in body["bins"]] == [
             ("2026-06-01", 2),
             ("2026-06-02", 1),
+            ("2026-06-03", 0),
+            ("2026-06-04", 0),
         ]
 
     async def test_an_empty_day_is_one_of_the_users_days(
@@ -129,6 +131,8 @@ class TestPlaysHistogramEndpoint:
             ("2026-06-02T00:00:00", 1),
             ("2026-06-03T00:00:00", 0),
             ("2026-06-04T00:00:00", 1),
+            # The range ends at noon there.
+            ("2026-06-05T00:00:00", 0),
         ]
 
     async def test_unknown_timezone_is_rejected_not_a_500(
