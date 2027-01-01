@@ -5,7 +5,7 @@ The domain calls it a ``PlaylistAssignment``.
 """
 
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -15,6 +15,9 @@ from src.domain.entities.playlist_assignment import (
     validate_action_value,
 )
 from src.interface.api.schemas.imports import OperationStartedResponse
+
+# What happens to the songs that still have the rating of a replaced rule.
+type ReplacedRatings = Literal["change", "keep"]
 
 
 class CreateAssignmentsRequest(BaseModel):
@@ -27,15 +30,39 @@ class CreateAssignmentsRequest(BaseModel):
     connector_playlist_ids: list[UUID] = Field(min_length=1, max_length=200)
     action_type: AssignmentActionType
     action_value: str
-    # Leave the songs that are in the playlists now as they are, and give the
-    # rating or tag only to songs added later. Undo of a removed rule asks this,
-    # because the songs kept what the rule gave them.
-    only_songs_added_later: bool = False
+    # Required if the rule replaces another rating rule (the preview says so), and
+    # refused with 422 if it is missing then. Ratings by hand stay in both cases.
+    replaced_ratings: ReplacedRatings | None = None
 
     @model_validator(mode="after")
     def _normalize_action_value(self) -> Self:
         self.action_value = validate_action_value(self.action_type, self.action_value)
         return self
+
+
+class AssignmentPreviewRequest(BaseModel):
+    """Body for POST /playlist-assignments/preview: the rating rule to be made."""
+
+    connector_playlist_ids: list[UUID] = Field(min_length=1, max_length=200)
+    action_value: str
+
+
+class ReplacedRuleSchema(BaseModel):
+    """A rating rule that the new one would replace."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    connector_playlist_id: UUID
+    playlist_name: str
+    action_value: str
+
+
+class AssignmentPreviewResponse(BaseModel):
+    """The rules that a new rating rule replaces. Empty: there is nothing to ask."""
+
+    replaces: list[ReplacedRuleSchema]
+    # Different songs that still have a rating from one of these rules.
+    song_count: int
 
 
 class AssignmentSchema(BaseModel):
@@ -50,11 +77,14 @@ class AssignmentSchema(BaseModel):
     image_url: str | None = None
     action_type: AssignmentActionType
     action_value: str
-    # How many songs the rule has handled and still finds in the playlist.
+    # How many songs the rule has handled.
     song_count: int = 0
     last_run_at: datetime | None = None
     # False: the user's account no longer shows the playlist.
     accessible: bool = True
+    # Since when the service gives no songs for the playlist. It is deleted or empty.
+    # Null: the last run read it.
+    unreadable_since: datetime | None = None
 
 
 class AssignmentListResponse(BaseModel):
@@ -70,3 +100,5 @@ class CreateAssignmentsResponse(BaseModel):
 
     assignments: list[AssignmentSchema]
     operation: OperationStartedResponse | None
+    # How many songs of the replaced rules have the new rating now.
+    changed_count: int = 0

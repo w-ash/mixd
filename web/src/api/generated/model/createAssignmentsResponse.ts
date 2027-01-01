@@ -17,4 +17,5 @@ import type { OperationStartedResponse } from './operationStartedResponse.ts';
 export interface CreateAssignmentsResponse {
   assignments: AssignmentSchema[];
   operation: OperationStartedResponse | null;
+  changed_count?: number;
 }

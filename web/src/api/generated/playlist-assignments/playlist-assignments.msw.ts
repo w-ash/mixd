@@ -20,6 +20,18 @@ import type {
 } from '../model/assignmentListResponse.ts';
 
 import type {
+  AssignmentPreviewRequest
+} from '../model/assignmentPreviewRequest.ts';
+
+import type {
+  AssignmentPreviewResponse
+} from '../model/assignmentPreviewResponse.ts';
+
+import type {
+  AssignmentSchema
+} from '../model/assignmentSchema.ts';
+
+import type {
   CreateAssignmentsRequest
 } from '../model/createAssignmentsRequest.ts';
 
@@ -29,10 +41,12 @@ import type {
 
 import {
   getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock,
-  getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock
+  getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock,
+  getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseMock,
+  getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseMock
 } from './playlist-assignments.faker.ts';
 
-export { getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock, getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock } from './playlist-assignments.faker.ts';
+export { getListAssignmentsApiV1PlaylistAssignmentsGetResponseMock, getCreateAssignmentsApiV1PlaylistAssignmentsPostResponseMock, getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseMock, getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseMock } from './playlist-assignments.faker.ts';
 
 
 export const getListAssignmentsApiV1PlaylistAssignmentsGetMockHandler = (overrideResponse?: AssignmentListResponse | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AssignmentListResponse> | AssignmentListResponse), options?: RequestHandlerOptions) => {
@@ -59,6 +73,30 @@ export const getCreateAssignmentsApiV1PlaylistAssignmentsPostMockHandler = (over
   }, options)
 }
 
+export const getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMockHandler = (overrideResponse?: AssignmentPreviewResponse | ((info: Parameters<HttpResponseResolver<PathParams, AssignmentPreviewRequest>>[0]) => Promise<AssignmentPreviewResponse> | AssignmentPreviewResponse), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, AssignmentPreviewRequest>('*/api/v1/playlist-assignments/preview', async (info: Parameters<HttpResponseResolver<PathParams, AssignmentPreviewRequest>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMockHandler = (overrideResponse?: AssignmentSchema | ((info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => Promise<AssignmentSchema> | AssignmentSchema), options?: RequestHandlerOptions) => {
+  return http.post<{ assignmentId: string }>('*/api/v1/playlist-assignments/:assignmentId/restore', async (info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
   return http.delete<{ assignmentId: string }>('*/api/v1/playlist-assignments/:assignmentId', async (info: Parameters<HttpResponseResolver<{ assignmentId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
@@ -71,5 +109,7 @@ export const getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHa
 export const getPlaylistAssignmentsMock = () => [
   getListAssignmentsApiV1PlaylistAssignmentsGetMockHandler(),
   getCreateAssignmentsApiV1PlaylistAssignmentsPostMockHandler(),
+  getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMockHandler(),
+  getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMockHandler(),
   getDeleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteMockHandler()
 ]

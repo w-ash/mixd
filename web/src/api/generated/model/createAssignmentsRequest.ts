@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.13.3.1
  */
 import type { AssignmentActionType } from './assignmentActionType.ts';
+import type { ReplacedRatings } from './replacedRatings.ts';
 
 /**
  * Body for POST /playlist-assignments: the same rule for several playlists.
@@ -21,5 +22,5 @@ export interface CreateAssignmentsRequest {
   connector_playlist_ids: string[];
   action_type: AssignmentActionType;
   action_value: string;
-  only_songs_added_later?: boolean;
+  replaced_ratings?: ReplacedRatings | null;
 }

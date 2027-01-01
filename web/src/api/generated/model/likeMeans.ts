@@ -6,10 +6,10 @@
  * OpenAPI spec version: 0.13.3.1
  */
 
-export type LikesFrom = typeof LikesFrom[keyof typeof LikesFrom];
+export type LikeMeans = typeof LikeMeans[keyof typeof LikeMeans];
 
 
-export const LikesFrom = {
+export const LikeMeans = {
   yah: 'yah',
   star: 'star',
 } as const;

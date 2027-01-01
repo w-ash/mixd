@@ -4,16 +4,18 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# The lowest rating that mixd sends to a service as a like.
-type LikesFrom = Literal["yah", "star"]
+# What a like means on a service. A new like there gives a song at least this rating,
+# and mixd likes the songs there that have it or a better one.
+type LikeMeans = Literal["yah", "star"]
 
 
 class UserSettingsResponse(BaseModel):
     """Full user settings object."""
 
     theme_mode: str
-    # One entry for each service that mixd can send likes to, by its registry name.
-    likes_from: dict[str, LikesFrom] = Field(default_factory=dict)
+    # One entry for each service that mixd reads likes from or sends them to, by its
+    # registry name.
+    like_means: dict[str, LikeMeans] = Field(default_factory=dict)
 
 
 class UserSettingsPatch(BaseModel):
@@ -21,4 +23,4 @@ class UserSettingsPatch(BaseModel):
 
     theme_mode: str | None = None
     # Only the services to change. The others keep their setting.
-    likes_from: dict[str, LikesFrom] | None = None
+    like_means: dict[str, LikeMeans] | None = None

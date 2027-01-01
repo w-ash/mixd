@@ -21,4 +21,5 @@ export interface AssignmentSchema {
   song_count?: number;
   last_run_at?: string | null;
   accessible?: boolean;
+  unreadable_since?: string | null;
 }

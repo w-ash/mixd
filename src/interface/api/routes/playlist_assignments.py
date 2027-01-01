@@ -23,6 +23,8 @@ from src.application.use_cases.list_playlist_assignments import (
 from src.interface.api.deps import get_current_user_id
 from src.interface.api.schemas.playlist_assignments import (
     AssignmentListResponse,
+    AssignmentPreviewRequest,
+    AssignmentPreviewResponse,
     AssignmentSchema,
     CreateAssignmentsRequest,
     CreateAssignmentsResponse,
@@ -59,7 +61,6 @@ async def create_assignments(
             body.connector_playlist_ids,
             body.action_type,
             body.action_value,
-            only_songs_added_later=body.only_songs_added_later,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
@@ -68,6 +69,29 @@ async def create_assignments(
         assignments=[AssignmentSchema.model_validate(r) for r in result.assignments],
         operation=await launch_sync_of_saved(user_id, target),
     )
+
+
+@router.post("/preview")
+async def preview_assignments(
+    body: AssignmentPreviewRequest,
+    user_id: str = Depends(get_current_user_id),
+) -> AssignmentPreviewResponse:
+    """Tell which rating rules a new one would replace. Changes nothing."""
+    raise HTTPException(
+        status_code=501, detail=f"Not built: {user_id} {body.action_value}"
+    )
+
+
+@router.post("/{assignment_id}/restore")
+async def restore_assignment(
+    assignment_id: UUID,
+    user_id: str = Depends(get_current_user_id),
+) -> AssignmentSchema:
+    """Bring a removed rule back as it was, with the songs that it handled.
+
+    409 if the playlist has another rating rule since.
+    """
+    raise HTTPException(status_code=501, detail=f"Not built: {user_id} {assignment_id}")
 
 
 @router.delete("/{assignment_id}", status_code=204)

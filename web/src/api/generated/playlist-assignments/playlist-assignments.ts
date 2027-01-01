@@ -29,6 +29,18 @@ import type {
 } from '../model/assignmentListResponse.ts';
 
 import type {
+  AssignmentPreviewRequest
+} from '../model/assignmentPreviewRequest.ts';
+
+import type {
+  AssignmentPreviewResponse
+} from '../model/assignmentPreviewResponse.ts';
+
+import type {
+  AssignmentSchema
+} from '../model/assignmentSchema.ts';
+
+import type {
   CreateAssignmentsRequest
 } from '../model/createAssignmentsRequest.ts';
 
@@ -302,6 +314,198 @@ export const useCreateAssignmentsApiV1PlaylistAssignmentsPost = <TError = HTTPVa
         TContext
       > => {
       return useMutation(useCreateAssignmentsApiV1PlaylistAssignmentsPostMutationOptions(options), queryClient);
+    }
+    export type previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse200 = {
+  data: AssignmentPreviewResponse
+  status: 200
+}
+
+export type previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseSuccess = (previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse200) & {
+  headers: Headers;
+};
+export type previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseError = (previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse422) & {
+  headers: Headers;
+};
+
+export type previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse = (previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseSuccess | previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponseError)
+
+export const getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostUrl = () => {
+
+
+
+
+  return `/api/v1/playlist-assignments/preview`
+}
+
+/**
+ * Tell which rating rules a new one would replace. Changes nothing.
+ * @summary Preview Assignments
+ */
+export const previewAssignmentsApiV1PlaylistAssignmentsPreviewPost = async (assignmentPreviewRequest: AssignmentPreviewRequest, options?: Parameters<typeof customFetch>[1]): Promise<previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse> => {
+
+  return customFetch<previewAssignmentsApiV1PlaylistAssignmentsPreviewPostResponse>(getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(assignmentPreviewRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationKey = () => ['previewAssignmentsApiV1PlaylistAssignmentsPreviewPost'] as const;
+
+export const usePreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>, TError,PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>, TError,PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables, TContext> => {
+
+const mutationKey = getPreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>, PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  previewAssignmentsApiV1PlaylistAssignmentsPreviewPost(data,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/playlist-assignments/preview` });
+
+
+  return  customOptions}
+
+    export type PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationResult = NonNullable<Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>>
+    export type PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationBody = AssignmentPreviewRequest
+    export type PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationError = HTTPValidationError
+    export type PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables = {data: AssignmentPreviewRequest}
+
+    /**
+ * Tell which rating rules a new one would replace. Changes nothing.
+ * @summary Preview Assignments
+ */
+export const usePreviewAssignmentsApiV1PlaylistAssignmentsPreviewPost = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>, TError,PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewAssignmentsApiV1PlaylistAssignmentsPreviewPost>>,
+        TError,
+        PreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationVariables,
+        TContext
+      > => {
+      return useMutation(usePreviewAssignmentsApiV1PlaylistAssignmentsPreviewPostMutationOptions(options), queryClient);
+    }
+    export type restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse200 = {
+  data: AssignmentSchema
+  status: 200
+}
+
+export type restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseSuccess = (restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse200) & {
+  headers: Headers;
+};
+export type restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseError = (restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse422) & {
+  headers: Headers;
+};
+
+export type restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse = (restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseSuccess | restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponseError)
+
+export const getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostUrl = (assignmentId: string,) => {
+
+
+
+
+  return `/api/v1/playlist-assignments/${assignmentId}/restore`
+}
+
+/**
+ * Bring a removed rule back as it was, with the songs that it handled.
+ *
+ * 409 if the playlist has another rating rule since.
+ * @summary Restore Assignment
+ */
+export const restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost = async (assignmentId: string, options?: Parameters<typeof customFetch>[1]): Promise<restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse> => {
+
+  return customFetch<restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostResponse>(getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostUrl(assignmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationKey = () => ['restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost'] as const;
+
+export const useRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>, TError,RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>, TError,RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables, TContext> => {
+
+const mutationKey = getRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>, RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables> = (props) => {
+          const {assignmentId} = props ?? {};
+
+          return  restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost(assignmentId,requestOptions)
+        }
+
+
+
+        const customOptions = withCacheTags({...mutationOptions, mutationFn}, { url: `/api/v1/playlist-assignments/{assignmentId}/restore` });
+
+
+  return  customOptions}
+
+    export type RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationResult = NonNullable<Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>>
+
+    export type RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationError = HTTPValidationError
+    export type RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables = {assignmentId: string}
+
+    /**
+ * Bring a removed rule back as it was, with the songs that it handled.
+ *
+ * 409 if the playlist has another rating rule since.
+ * @summary Restore Assignment
+ */
+export const useRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>, TError,RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePost>>,
+        TError,
+        RestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationVariables,
+        TContext
+      > => {
+      return useMutation(useRestoreAssignmentApiV1PlaylistAssignmentsAssignmentIdRestorePostMutationOptions(options), queryClient);
     }
     export type deleteAssignmentApiV1PlaylistAssignmentsAssignmentIdDeleteResponse204 = {
   data: void

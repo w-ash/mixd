@@ -1616,6 +1616,92 @@
         }
       }
     },
+    "/api/v1/playlist-assignments/preview": {
+      "post": {
+        "tags": [
+          "playlist-assignments"
+        ],
+        "summary": "Preview Assignments",
+        "description": "Tell which rating rules a new one would replace. Changes nothing.",
+        "operationId": "preview_assignments_api_v1_playlist_assignments_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playlist-assignments/{assignment_id}/restore": {
+      "post": {
+        "tags": [
+          "playlist-assignments"
+        ],
+        "summary": "Restore Assignment",
+        "description": "Bring a removed rule back as it was, with the songs that it handled.\n\n409 if the playlist has another rating rule since.",
+        "operationId": "restore_assignment_api_v1_playlist_assignments__assignment_id__restore_post",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Assignment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentSchema"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/playlist-assignments/{assignment_id}": {
       "delete": {
         "tags": [
@@ -6965,6 +7051,53 @@
         ],
         "title": "AssignmentListResponse"
       },
+      "AssignmentPreviewRequest": {
+        "properties": {
+          "connector_playlist_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Connector Playlist Ids"
+          },
+          "action_value": {
+            "type": "string",
+            "title": "Action Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connector_playlist_ids",
+          "action_value"
+        ],
+        "title": "AssignmentPreviewRequest",
+        "description": "Body for POST /playlist-assignments/preview: the rating rule to be made."
+      },
+      "AssignmentPreviewResponse": {
+        "properties": {
+          "replaces": {
+            "items": {
+              "$ref": "#/components/schemas/ReplacedRuleSchema"
+            },
+            "type": "array",
+            "title": "Replaces"
+          },
+          "song_count": {
+            "type": "integer",
+            "title": "Song Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "replaces",
+          "song_count"
+        ],
+        "title": "AssignmentPreviewResponse",
+        "description": "The rules that a new rating rule replaces. Empty: there is nothing to ask."
+      },
       "AssignmentSchema": {
         "properties": {
           "id": {
@@ -7024,6 +7157,18 @@
             "type": "boolean",
             "title": "Accessible",
             "default": true
+          },
+          "unreadable_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable Since"
           }
         },
         "type": "object",
@@ -8243,10 +8388,15 @@
             "type": "string",
             "title": "Action Value"
           },
-          "only_songs_added_later": {
-            "type": "boolean",
-            "title": "Only Songs Added Later",
-            "default": false
+          "replaced_ratings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacedRatings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8276,6 +8426,11 @@
                 "type": "null"
               }
             ]
+          },
+          "changed_count": {
+            "type": "integer",
+            "title": "Changed Count",
+            "default": 0
           }
         },
         "type": "object",
@@ -8951,7 +9106,7 @@
         "title": "LibraryTrackSchema",
         "description": "Track in library list views \u2014 lightweight with summary fields."
       },
-      "LikesFrom": {
+      "LikeMeans": {
         "type": "string",
         "enum": [
           "yah",
@@ -11416,6 +11571,38 @@
         "title": "ReplacedAnswersSchema",
         "description": "What an answer about two artists replaced, which undoes it.\n\nA client sends it back as it is: an answer is about whole groups, so it can\nreplace answers about artists that the client did not name."
       },
+      "ReplacedRatings": {
+        "type": "string",
+        "enum": [
+          "change",
+          "keep"
+        ]
+      },
+      "ReplacedRuleSchema": {
+        "properties": {
+          "connector_playlist_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Connector Playlist Id"
+          },
+          "playlist_name": {
+            "type": "string",
+            "title": "Playlist Name"
+          },
+          "action_value": {
+            "type": "string",
+            "title": "Action Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connector_playlist_id",
+          "playlist_name",
+          "action_value"
+        ],
+        "title": "ReplacedRuleSchema",
+        "description": "A rating rule that the new one would replace."
+      },
       "ResolveReviewRequest": {
         "properties": {
           "action": {
@@ -12775,11 +12962,11 @@
             ],
             "title": "Theme Mode"
           },
-          "likes_from": {
+          "like_means": {
             "anyOf": [
               {
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/LikesFrom"
+                  "$ref": "#/components/schemas/LikeMeans"
                 },
                 "type": "object"
               },
@@ -12787,7 +12974,7 @@
                 "type": "null"
               }
             ],
-            "title": "Likes From"
+            "title": "Like Means"
           }
         },
         "type": "object",
@@ -12800,12 +12987,12 @@
             "type": "string",
             "title": "Theme Mode"
           },
-          "likes_from": {
+          "like_means": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/LikesFrom"
+              "$ref": "#/components/schemas/LikeMeans"
             },
             "type": "object",
-            "title": "Likes From"
+            "title": "Like Means"
           }
         },
         "type": "object",

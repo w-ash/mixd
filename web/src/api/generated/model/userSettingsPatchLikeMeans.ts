@@ -5,6 +5,6 @@
  * Personal music metadata hub
  * OpenAPI spec version: 0.13.3.1
  */
-import type { LikesFrom } from './likesFrom.ts';
+import type { LikeMeans } from './likeMeans.ts';
 
-export type UserSettingsPatchLikesFrom = {[key: string]: LikesFrom} | null;
+export type UserSettingsPatchLikeMeans = {[key: string]: LikeMeans} | null;
